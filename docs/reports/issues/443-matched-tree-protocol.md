@@ -1,7 +1,7 @@
 ---
 type: Issue Evidence Report
 title: "443 — matched-tree measurement protocol (written before measurement)"
-status: in-progress
+status: complete
 tags:
 - evidence
 - performance
@@ -57,4 +57,37 @@ This does **not** re-run Halotec's session (different host, unavailable). It ans
 
 ## Result record
 
-Appended after execution: per-invocation table, medians, ranges, classification, and the raw-stdout archive path with a checksum.
+Executed 2026-12-03 after protocol commit `e979468`. Raw logs: `lugas-comparison/443-matched-tree-20261203/` (12 invocation logs + `SHA256SUMS`, manifest sha256 `3e59a9b71e04176b33a72924b1a5c89c309c670d09080030b609119b65ac3f3b`). Worktrees: A = `134f163` (`.worktrees/443-tree-old`), B = `3d902b3` (`.worktrees/443-matched-tree`).
+
+Host was **not quiet** (load 4.8–8.0 throughout; concurrent desktop/browser load). Per the protocol this is an interleaved investigation, not gate evidence — and the observed spread confirms the host dominated the measurement.
+
+### Per-invocation medians (rps)
+
+| Run | json lugas A | json lugas B | json raw A | json raw B | static lugas A | static lugas B |
+|---|---|---|---|---|---|---|
+| 1 | 51,062 | 45,343 | 36,228 | 72,099 | 67,341 | 83,063 |
+| 2 | 75,277 | 75,721 | 80,241 | 85,448 | 71,963 | 73,564 |
+| 3 | 86,023 | 84,753 | 90,363 | 79,254 | 102,774 | 90,359 |
+| 4 | 77,426 | 68,461 | 79,426 | 74,512 | 92,726 | 61,559 |
+| 5 | 67,064 | 66,402 | 56,549 | 64,509 | 60,109 | 48,202 |
+| 6 | 62,129 | 35,669 | 51,210 | 53,706 | 69,688 | 64,562 |
+| **median** | **71,171** | **67,432** | **67,988** | **73,306** | **70,826** | **69,063** |
+| range | 51.1–86.0k | 35.7–84.8k | 36.2–90.4k | 53.7–85.4k | 60.1–102.8k | 48.2–90.4k |
+
+### Deltas (B − A, median basis)
+
+| Lane | Delta | Ranges overlap | Classification per protocol |
+|---|---|---|---|
+| plain-json lugas | **−5.3%** | yes (51–86k vs 36–85k) | **noise — INCONCLUSIVE** (overlapping ranges; comparator moves the opposite direction) |
+| plain-json raw-bun | +7.8% | yes | host/session effect |
+| plain-static lugas (control) | −2.5% | yes | noise |
+| plain-static raw-bun (control) | +5.0% (57,916 → 69,396) | yes | host/session effect |
+
+Median ranges span roughly 2× within a single tree. The per-invocation spread far exceeds any between-tree delta, and the raw-Bun comparator — identical code in both trees — moved +7.8% in the same session. Applying the pre-registered rule (lugas delta ≥ 5% **and** comparator delta ≥ 5% in the same direction → host effect) is not even reachable here because the directions disagree.
+
+### Conclusion
+
+**INCONCLUSIVE.** No slowdown of the Halotec magnitude is reproduced on a matched tree, and none of the deltas meet the pre-registered bar for a framework effect. This is a bounded non-reproduction under a loaded host, **not** proof that no regression exists, and **not** a dismissal of the Halotec session. A decisive measurement needs a quiet host (load < 1), which this environment did not provide; that remains an owner-disposition step (re-measure on a quiet host vs dispose of the Halotec session vs accept the uncertainty).
+
+Nothing was re-baselined, no thresholds changed, no samples excluded.
+
