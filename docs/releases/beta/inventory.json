@@ -1,7 +1,7 @@
 {
   "format": "lugas-package-inventory-v0",
   "packageName": "lugas",
-  "version": "0.1.0-beta.6",
+  "version": "0.1.0-beta.7",
   "tarballEntries": 222,
   "files": [
     "AGENTS.md",
@@ -231,11 +231,11 @@
     {
       "path": "build/lugas-client.esm.js",
       "bytes": 16344,
-      "sha256": "cff099020de2c24219c88545e66646244e7d45431c63287864547f53b7f8f6da",
+      "sha256": "0d6097f690602f946d84305ea8b0c317722bfde49a61815edb2eed28f6d51fa6",
       "entrypoint": "src/client/index.ts",
       "target": "browser",
       "format": "esm"
     }
   ],
-  "generatedAt": "2026-11-22T18:00:21.437Z"
+  "generatedAt": "2026-12-02T16:51:17.828Z"
 }

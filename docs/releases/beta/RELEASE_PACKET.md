@@ -1,10 +1,10 @@
-# LugasJS v0.1.0-beta.6 Release Packet
+# LugasJS v0.1.0-beta.7 Release Packet
 
-**Candidate Version:** `0.1.0-beta.6`\
-**Package Source Commit:** `8de2da488ae9dedd0a4428653944597e2f6c3429`\
-**Attestation Commit:** `8de2da488ae9dedd0a4428653944597e2f6c3429` (`8de2da4`)
+**Candidate Version:** `0.1.0-beta.7`\
+**Package Source Commit:** `3d902b3903bc0a77a95af1f1082f0b7d5217924f`\
+**Attestation Commit:** `3d902b3903bc0a77a95af1f1082f0b7d5217924f` (`3d902b3`)
 
-**Generated:** 2026-11-22T18:02:02.482Z\
+**Generated:** 2026-12-02T16:54:40.962Z\
 **Runtime:** Bun 1.4.0 · TypeScript 7.0.2 · Linux x86-64 / macOS arm64 / Windows x64\
 **Package:** `lugas` (unscoped) · License: Apache-2.0 · Repo: `ther12k/lugas`
 
@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-This packet contains the complete source, package, evidence, and governance artifacts for the **LugasJS v0.1.0-beta.6** release candidate. All milestones (M0–M9, the complete ODR-0010 battery sequence) are complete with zero waivers; the full verification gate was executed by the packet builder at assembly time, and the tracker was last verified free of open P0/P1 defects at packet assembly (the owner re-verifies at publication — see CHECKLIST.md).
+This packet contains the complete source, package, evidence, and governance artifacts for the **LugasJS v0.1.0-beta.7** release candidate. All milestones (M0–M9, the complete ODR-0010 battery sequence) are complete with zero waivers; the full verification gate was executed by the packet builder at assembly time, and the tracker was last verified free of open P0/P1 defects at packet assembly (the owner re-verifies at publication — see CHECKLIST.md).
 
 Publication remains strictly gated on owner approval in **M8-GATE**.
 
@@ -24,7 +24,7 @@ Publication remains strictly gated on owner approval in **M8-GATE**.
 |---|---|---|
 | Product Name | **LugasJS** (shortened to **Lugas**) | ADR-0001 |
 | Package Name | **`lugas`** (unscoped) | ODR-0001 (`docs/owner-decisions/naming-assets.md`) |
-| Version | **`0.1.0-beta.6`** | SemVer beta candidate |
+| Version | **`0.1.0-beta.7`** | SemVer beta candidate |
 | Repository | **`ther12k/lugas`** | GitHub |
 | License | **Apache-2.0** (full text in `LICENSE`) | ODR-0002, `NOTICE` |
 | Security Policy | GitHub Private Advisories (48h SLA) | `SECURITY.md` |
@@ -69,10 +69,10 @@ The release-mode performance gate was executed at assembly time on the recorded 
 
 | Scenario / Metric | Release Floor | Alert Floor | Target | Candidate Measured | Result |
 |---|---|---|---|---|---|
-| `plain-static` | 30,000 rps | 40,000 rps | 60,000 rps | **120,680 rps** (-17.9% vs raw Bun) | ✅ Exceeded |
-| `plain-json` | 25,000 rps | 35,000 rps | 50,000 rps | **100,543 rps** | ✅ Exceeded |
-| `validated-post` | 15,000 rps | 20,000 rps | 30,000 rps | **59,628 rps** | ✅ Exceeded (9.5% validated overhead vs raw Bun) |
-| Typecheck Duration | — | — | < 2500ms | **1282ms** | ✅ Measured on candidate |
+| `plain-static` | 30,000 rps | 40,000 rps | 60,000 rps | **103,520 rps** (-8.1% vs raw Bun) | ✅ Exceeded |
+| `plain-json` | 25,000 rps | 35,000 rps | 50,000 rps | **85,261 rps** | ✅ Exceeded |
+| `validated-post` | 15,000 rps | 20,000 rps | 30,000 rps | **51,005 rps** | ✅ Exceeded (13.7% validated overhead vs raw Bun) |
+| Typecheck Duration | — | — | < 2500ms | **1246ms** | ✅ Measured on candidate |
 | Client Bundle Size | — | — | < 25,000 B | **16589 B** | ✅ Measured on candidate |
 
 ---
@@ -118,7 +118,7 @@ The release-mode performance gate was executed at assembly time on the recorded 
 To publish this release candidate to npm after M8-GATE approval:
 
 ```bash
-npm publish ./docs/releases/beta/lugas-0.1.0-beta.6.tgz \
+npm publish ./docs/releases/beta/lugas-0.1.0-beta.7.tgz \
   --access public \
   --tag beta \
   --registry=https://registry.npmjs.org/
