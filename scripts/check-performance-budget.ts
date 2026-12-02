@@ -432,8 +432,18 @@ function main() {
   // Typecheck budget — measured, not just printed (#282). Executed whenever
   // any scenario evidence was evaluated or in release mode.
   if (skippedScenarios < Object.keys(baselines.thresholds).length || RELEASE_MODE) {
-    const tscBin = resolve(ROOT, "node_modules", ".bin", "tsc");
-    if (!existsSync(tscBin)) {
+    // Windows installs the binary as `tsc.cmd` (npm/bun with PATHEXT); the
+    // extensionless path never exists there, so this check would fail closed
+    // on every Windows release run for the wrong reason. Resolve the actual
+    // executable per platform (2026-12-03, caught by the Windows matrix cell).
+    const tscCandidates =
+      process.platform === "win32"
+        ? ["tsc.cmd", "tsc.exe", "tsc"]
+        : ["tsc"];
+    const tscBin = tscCandidates
+      .map((name) => resolve(ROOT, "node_modules", ".bin", name))
+      .find((p) => existsSync(p));
+    if (tscBin === undefined) {
       if (RELEASE_MODE) {
         // Fail closed: a release gate that never measured the typecheck
         // budget must not print PASS (#M6R3).

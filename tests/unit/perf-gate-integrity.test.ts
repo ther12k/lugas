@@ -119,9 +119,19 @@ function buildSandbox() {
     // Release mode fails closed when the typecheck budget cannot be measured,
     // which happens BEFORE the evidence write — sandboxes that exercise the
     // write need a tsc that succeeds so the run reaches it.
-    mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
-    writeFileSync(join(root, "node_modules", ".bin", "tsc"), "#!/bin/sh\nexit 0\n");
-    chmodSync(join(root, "node_modules", ".bin", "tsc"), 0o755);
+    //
+    // Platform-specific shim: the checker resolves `node_modules/.bin/tsc`
+    // and spawns it. A `#!/bin/sh` file is not executable on Windows CI (no
+    // shebang support), so Windows gets a `.cmd` batch file, which is what
+    // npm/bun generate there anyway.
+    const binDir = join(root, "node_modules", ".bin");
+    mkdirSync(binDir, { recursive: true });
+    if (process.platform === "win32") {
+      writeFileSync(join(binDir, "tsc.cmd"), "@echo off\r\nexit /b 0\r\n");
+    } else {
+      writeFileSync(join(binDir, "tsc"), "#!/bin/sh\nexit 0\n");
+      chmodSync(join(binDir, "tsc"), 0o755);
+    }
   }
   return {
     root,
