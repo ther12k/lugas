@@ -74,28 +74,47 @@ function main() {
   const buns = strategy?.bun ?? [];
   check("workflow declares a 3×2 matrix", oses.length === 3 && buns.length === 2, `${oses.length} OS × ${buns.length} Bun`);
 
-  // Runner-image → platform mapping with no silent fallback (#294).
-  const platformOf = (runnerOS: string): "linux" | "macos" | "windows" | null => {
-    if (runnerOS.startsWith("ubuntu")) return "linux";
-    if (runnerOS.startsWith("macos")) return "macos";
-    if (runnerOS.startsWith("windows")) return "windows";
+  // Runner-image → (platform, documented column) mapping with no silent
+  // fallback (#294). #482: two Linux runners now exist, so the mapping must
+  // identify the DOC COLUMN, not just the platform — otherwise both Linux
+  // cells would validate the same column and the arm64 one would go
+  // unchecked. An unknown image still FAILs rather than defaulting.
+  const columnOf = (
+    runnerOS: string,
+  ): { platform: string; arch: "x64" | "arm64"; column: string } | null => {
+    if (runnerOS === "ubuntu-latest") return { platform: "linux", arch: "x64", column: "Linux x86-64" };
+    if (/^ubuntu-\d/m.test(runnerOS) || runnerOS.includes("arm")) {
+      return { platform: "linux", arch: "arm64", column: "Linux arm64" };
+    }
+    if (runnerOS.startsWith("macos")) return { platform: "macos", arch: "arm64", column: "macOS arm64" };
+    if (runnerOS.startsWith("windows")) return { platform: "windows", arch: "x64", column: "Windows x64" };
     return null;
   };
-  const mappings = new Map(oses.map((o) => [o, platformOf(o)]));
+  const mappings = new Map(oses.map((o) => [o, columnOf(o)]));
   check(
     "all runner images map to an explicit platform",
     oses.length > 0 && [...mappings.values()].every((v) => v !== null),
-    [...mappings.entries()].map(([k, v]) => `${k}→${v ?? "UNKNOWN"}`).join(", "),
+    [...mappings.entries()].map(([k, v]) => `${k}→${v ? `${v.platform}/${v.arch}` : "UNKNOWN"}`).join(", "),
   );
-  // Arch columns must match what those runners actually are.
-  const expectedArchLinux = oses.some((o) => o.startsWith("ubuntu"));
-  check(
-    "doc Linux column arch matches ubuntu runner (x86-64 documented)",
-    !expectedArchLinux || doc.includes("Linux x86-64"),
-    "column header",
-  );
-  const macosArmDocumented = doc.includes("macOS arm64");
-  check("doc macOS column documents arm64 arch", macosArmDocumented, "column header");
+  // Every documented column must be backed by a real matrix cell, and vice
+  // versa — a column header with no runner that produces it is drift.
+  for (const [runner, mapped] of mappings) {
+    if (mapped === null) continue;
+    check(
+      `doc column "${mapped.column}" backs runner ${runner}`,
+      doc.includes(mapped.column),
+      "column header",
+    );
+  }
+  const documentedColumns = ["Linux x86-64", "Linux arm64", "macos arm64", "macOS arm64", "Windows x64"];
+  for (const col of documentedColumns) {
+    if (!doc.includes(col)) continue;
+    const backed = [...mappings.values()].some((m) => m?.column === col);
+    check(`documented column "${col}" has a matrix cell`, backed, backed ? "backed" : "no runner produces it");
+  }
+  // (#482) The old arch-header checks named macOS unconditionally; column ↔
+  // runner backing is now enforced by the loop above, which is the real
+  // invariant. What remains is that a Windows cell must be documented as x64.
   const windowsDocumented = doc.includes("Windows x64");
   check("doc Windows column documents x64 arch", windowsDocumented, "column header");
 
@@ -130,27 +149,34 @@ function main() {
     .map(parseRow)
     .filter((cells) => cells[0] === "Server core");
 
-  // Columns from separator row: ["Bun", "Linux x86-64", ...] etc. Positional:
-  // col index 2=linux, 3=macos, 4=windows after the component column.
+  // Columns are resolved from the header by NAME (#482): positional indices
+  // broke as soon as the macOS column became arm64 Linux. The header row is
+  // the source of truth for which column a runner is validated against.
+  const headerCells = parseRow(lines[headerIdx]!);
+  const colIndex = (name: string): number => headerCells.findIndex((c) => c === name);
   const declaredBuns = new Set(buns);
-  const IDX = { selector: 1, exact: 2, linux: 3, macos: 4, windows: 5 };
   for (const bun of buns) {
     const row = rawRows.find((cells) => {
-      const m = cells[IDX.selector]?.match(/\*\*([^*]+)\*\*/);
-      return m?.[1] === bun || cells[IDX.selector]?.startsWith(`**${bun} `);
+      const m = cells[1]?.match(/\*\*([^*]+)\*\*/);
+      return m?.[1] === bun || cells[1]?.startsWith(`**${bun} `);
     });
     if (!row) {
       check(`doc row for Bun ${bun}`, false, "missing from runtime table");
       continue;
     }
-    for (const [osRunner, plat] of mappings) {
-      if (plat === null) continue;
-      const mark = row[IDX[plat]];
+    for (const [osRunner, mapped] of mappings) {
+      if (mapped === null) continue;
+      const idx = colIndex(mapped.column);
+      if (idx === -1) {
+        check(`cell ${osRunner}/${bun}`, false, `doc has no "${mapped.column}" column`);
+        continue;
+      }
+      const mark = row[idx];
       check(`cell ${osRunner}/${bun} green`, mark === "✅", mark ?? "(empty)");
     }
   }
   for (const cells of rawRows) {
-    const m = cells[IDX.selector]?.match(/\*\*([^*]+)\*\*/);
+    const m = cells[1]?.match(/\*\*([^*]+)\*\*/);
     const v = m?.[1];
     if (v && !declaredBuns.has(v)) {
       check(`doc row ${v} matches workflow matrix`, false, `not in [${[...declaredBuns].join(", ")}]`);
