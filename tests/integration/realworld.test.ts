@@ -56,6 +56,18 @@ describe("auth (cookies + guards)", () => {
     expect(body.user.name).toBe("ada");
   });
 
+  test("login as an unknown user is a 404 problem, not a crash", async () => {
+    const res = await fetch(new URL("/auth/login", base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "nobody-by-that-name" }),
+    });
+    // Bun's sqlite .get() miss is null; an `=== undefined` guard crashed to 500.
+    expect(res.status).toBe(404);
+    const problem = (await res.json()) as { title: string };
+    expect(problem.title).toBe("Unknown user");
+  });
+
   test("logout revokes the session", async () => {
     const res = await fetch(new URL("/auth/logout", base), {
       method: "POST",
@@ -124,6 +136,24 @@ describe("users CRUD + validation", () => {
 
     const gone = await fetch(new URL(`/users/${created.id}`, base));
     expect(gone.status).toBe(404);
+  });
+
+  test("writes against a missing user answer 404, not a false 200", async () => {
+    // Bun's sqlite `.all()` resolves [] (never undefined) on no match, so an
+    // `=== undefined` guard around it is dead code — the branch this exercises.
+    const missing = 999_999;
+    const patch = await fetch(new URL(`/users/${missing}`, base), {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ name: "ghost" }),
+    });
+    expect(patch.status).toBe(404);
+
+    const remove = await fetch(new URL(`/users/${missing}`, base), {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect(remove.status).toBe(404);
   });
 
   test("duplicate email is 409 problem details", async () => {
