@@ -514,8 +514,34 @@ function main() {
       alerts,
     };
     mkdirSync(resolve(ROOT, "docs", "releases", "beta"), { recursive: true });
+    // Attested-evidence guard (2026-12-03): this write silently replaced the
+    // COMMITTED attestation file during an unrelated release-mode run — the
+    // new file described the running HEAD instead of the attested commit, and
+    // nothing forced anyone to re-check SHA256SUMS before publishing. Refuse
+    // unless the existing file already belongs to this attestation, or the
+    // run explicitly asks to replace an attested set.
+    const evidenceOutPath = resolve(ROOT, "docs", "releases", "beta", "release-evidence.json");
+    if (existsSync(evidenceOutPath) && process.env.LUGAS_PERF_REPLACE_ATTESTED !== "1") {
+      let previousAttestation: string | null = null;
+      try {
+        const previous = JSON.parse(readFileSync(evidenceOutPath, "utf8")) as { attestationCommit?: string | null };
+        previousAttestation = previous.attestationCommit ?? null;
+      } catch {
+        previousAttestation = null;
+      }
+      const nowAttestation = evidence.attestationCommit ?? null;
+      if (previousAttestation !== null && previousAttestation !== nowAttestation) {
+        console.error(
+          `✗ refusing to overwrite attested release evidence: file records attestationCommit ${previousAttestation}, this run would write ${nowAttestation ?? "(none)"}.\n` +
+          `  That file is part of the committed attested set (docs/releases/beta/SHA256SUMS).\n` +
+          `  Run the gate on the attested commit, re-run the rehearsal + packet builder to mint a new set,\n` +
+          `  or set LUGAS_PERF_REPLACE_ATTESTED=1 to replace it deliberately.`,
+        );
+        process.exit(1);
+      }
+    }
     writeFileSync(
-      resolve(ROOT, "docs", "releases", "beta", "release-evidence.json"),
+      evidenceOutPath,
       JSON.stringify(evidence, null, 2) + "\n",
     );
     console.log(`Release evidence written to docs/releases/beta/release-evidence.json`);

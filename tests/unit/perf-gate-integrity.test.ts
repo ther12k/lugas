@@ -9,7 +9,7 @@
  * - release mode fails on any missing archive or stale commit.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -20,9 +20,12 @@ const ROOT = resolve(import.meta.dir, "../..");
  * process, so synthetic archives must claim the baseline — CI's 1.4.x cell
  * intentionally runs a newer patch than the calibrated 1.4.0.
  */
-const BASELINE_BUN = (JSON.parse(
+const BASELINE_ENV = (JSON.parse(
   readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
-) as { environment: { bunVersion: string } }).environment.bunVersion;
+) as { environment: { bunVersion: string; cpuModel?: string } }).environment;
+const BASELINE_BUN = BASELINE_ENV.bunVersion;
+/** Baseline CPU, so synthetic archives do not trip the #478 cpu alert. */
+const BASELINE_CPU = BASELINE_ENV.cpuModel ?? "baseline-cpu";
 const CHECKER = resolve(ROOT, "scripts/check-performance-budget.ts");
 
 type Row = { scenario: string; framework: string; samples: Array<{ rps: number; p50us: number; p95us: number; p99us: number }> };
@@ -113,6 +116,12 @@ function buildSandbox() {
     writeFileSync(join(root, "scripts", "release", "candidate-version.ts"), cv);
     const bl = readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8");
     writeFileSync(join(root, "benchmarks", "baselines", "m5-accepted.json"), bl);
+    // Release mode fails closed when the typecheck budget cannot be measured,
+    // which happens BEFORE the evidence write — sandboxes that exercise the
+    // write need a tsc that succeeds so the run reaches it.
+    mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(join(root, "node_modules", ".bin", "tsc"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(root, "node_modules", ".bin", "tsc"), 0o755);
   }
   return {
     root,
@@ -264,7 +273,7 @@ describe("perf gate integrity (M6R2)", () => {
     const hostEnv = {
       platform: process.platform,
       arch: process.arch,
-      cpuModel: "test-cpu",
+      cpuModel: BASELINE_CPU,
       loadAverageBefore: [1, 2, 3],
       loadAverageAfter: [1, 2, 3],
     };
@@ -450,6 +459,83 @@ describe("perf gate integrity (M6R2)", () => {
       const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
       expect(proc.exitCode).toBe(1);
       expect(out).toContain("records no bunVersion");
+    } finally {
+      sb.cleanup();
+    }
+  });
+  /**
+   * A release-mode run used to rewrite the committed attestation file in
+   * place — silently replacing attestationCommit with the running HEAD while
+   * the tarball stayed attested. Nothing forced a SHA256SUMS re-check before
+   * publish, so this test pins the refusal.
+   */
+  function writeAttestedEvidence(withAttestation: string | null): void {
+    const dir = join(ROOT, "docs", "releases", "beta");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, "release-evidence.json");
+    writeFileSync(path, JSON.stringify({
+      format: "lugas-release-evidence-v2",
+      attestationCommit: withAttestation,
+      packageSourceCommit: "candidate-sha",
+    }, null, 2));
+  }
+
+  test("release mode refuses to overwrite an attested evidence file for a different commit", () => {
+    const sb = buildSandbox();
+    const evidencePath = join(sb.root, "docs", "releases", "beta", "release-evidence.json");
+    mkdirSync(join(sb.root, "docs", "releases", "beta"), { recursive: true });
+    writeFileSync(evidencePath, JSON.stringify({
+      format: "lugas-release-evidence-v2",
+      attestationCommit: "attested-commit-sha",
+      packageSourceCommit: "candidate-sha",
+    }, null, 2));
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 16000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("refusing to overwrite attested release evidence");
+      // The committed file must be byte-identical after the refused run.
+      const after = JSON.parse(readFileSync(evidencePath, "utf8")) as { attestationCommit?: string };
+      expect(after.attestationCommit).toBe("attested-commit-sha");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("LUGAS_PERF_REPLACE_ATTESTED=1 allows deliberate replacement", () => {
+    const sb = buildSandbox();
+    const evidencePath = join(sb.root, "docs", "releases", "beta", "release-evidence.json");
+    mkdirSync(join(sb.root, "docs", "releases", "beta"), { recursive: true });
+    writeFileSync(evidencePath, JSON.stringify({
+      format: "lugas-release-evidence-v2",
+      attestationCommit: "attested-commit-sha",
+      packageSourceCommit: "candidate-sha",
+    }, null, 2));
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 16000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha", LUGAS_PERF_REPLACE_ATTESTED: "1" },
+      });
+      expect(proc.exitCode).toBe(0);
+      const after = JSON.parse(readFileSync(evidencePath, "utf8")) as { attestationCommit?: string };
+      expect(after.attestationCommit).not.toBe("attested-commit-sha");
     } finally {
       sb.cleanup();
     }
