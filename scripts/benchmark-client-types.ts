@@ -31,7 +31,7 @@ function cpuModel(): string {
 function bundleSize() {
   const entry = resolve(ROOT, "tests/package/client-browser/browser-fixture.ts");
   // M6R6.1: per-run temp dir instead of the hardcoded /tmp path — the runner
-  // must execute on every supported platform (CI runs it on Windows/macOS).
+  // must execute on every supported platform (CI runs it on Windows and arm64 Linux).
   const outDir = mkdtempSync(join(tmpdir(), "m5-005-bundle-"));
 
   execSync(`bun build ${JSON.stringify(entry)} --target=browser --outdir=${JSON.stringify(outDir)}`, {

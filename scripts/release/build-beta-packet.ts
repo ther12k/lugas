@@ -421,7 +421,7 @@ function main() {
 **Attestation Commit:** \`${attestationSha}\` (\`${attestationSha.slice(0, 7)}\`)
 
 **Generated:** ${timestamp}\\
-**Runtime:** Bun ${bunVersion} · TypeScript 7.0.2 · Linux x86-64 / macOS arm64 / Windows x64\\
+**Runtime:** Bun ${bunVersion} · TypeScript 7.0.2 · Linux x86-64 / Linux arm64 / Windows x64\\
 **Package:** \`lugas\` (unscoped) · License: Apache-2.0 · Repo: \`ther12k/lugas\`
 
 ---
@@ -496,7 +496,7 @@ ${PERF_DEFERRED
 
 ## 6. Compatibility & Platform Support
 
-- **Supported Platforms:** Linux x86-64, macOS arm64, Windows x64.
+- **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed (see docs/compatibility.md).
 - **Runtime:** Bun 1.4.0 and latest 1.4.x patch release.
 - **Type Checking:** TypeScript 7.0.2 pinned strict mode.
 - **Validators:** Standard Schema v1 (Zod ^4.4.3, Valibot ^1.4.2, spec 1.1.0 contract).

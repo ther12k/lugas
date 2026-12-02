@@ -218,7 +218,7 @@ git worktree remove .worktrees/<ISSUE-ID>
 
 ## Current limitations
 
-- macOS/Windows untested (Linux x86-64 only in CI).
+- macOS untested and unclaimed (matrix covers Linux x86-64, Linux arm64, Windows x64).
 - \`.d.ts\` declarations deferred to release tooling.
 - Opaque browser redirects not exercised.
 `;

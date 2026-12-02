@@ -53,9 +53,9 @@ Other TypeScript versions are untested; strict-mode flags in use include
 | Valibot | ^1.4.2 | 1.4.2 | ✅ unit/integration suites (linux-x64) |
 | Any Standard Schema v1 implementation | spec ^1.1.0 | 1.1.0 | ✅ structural conformance suite (linux-x64) |
 
-Validator coverage on macOS/Windows follows the CI matrix (typecheck +
+Validator coverage on arm64 and Windows follows the CI matrix (typecheck +
 conformance + security only); validator-specific integration suites execute
-on Linux CI.
+on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
 
 ## Browser client (`lugas/client`)
 
