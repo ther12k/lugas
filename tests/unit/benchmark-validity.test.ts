@@ -90,7 +90,14 @@ describe("runner failure semantics (M6R2 #281, M6R6.1 #311)", () => {
       };
       expect(written.format).toBe("lugas-client-benchmark-v2");
       expect(written.env?.commit).toBe(execSync("git rev-parse HEAD", { encoding: "utf8" }).trim());
-      expect(written.env?.bunVersion).toBe(process.versions.bun);
+      // The runner stamps what IT ran on (Bun.version inside the spawned
+      // process), not the parent test process. `bun run` resolves `bun` from
+      // PATH, so on a CI cell whose PATH bun differs from the test's runtime
+      // these legitimately differ — the binding must record the producer.
+      const childBun = new TextDecoder()
+        .decode(Bun.spawnSync(["bun", "--version"], { stdout: "pipe" }).stdout)
+        .trim();
+      expect(written.env?.bunVersion).toBe(childBun);
       expect(written.env?.platform).toBe(process.platform);
       expect(written.env?.arch).toBe(process.arch);
       expect(typeof written.env?.cpuModel).toBe("string");
