@@ -91,3 +91,22 @@ Median ranges span roughly 2× within a single tree. The per-invocation spread f
 
 Nothing was re-baselined, no thresholds changed, no samples excluded.
 
+## Second execution — quiet host (decisive)
+
+The laptop could not provide a quiet host; **instabox linux-box** did (AMD EPYC, 4 vCPU, 8 GiB, Bun 1.4.4, load 0.0–1.9, no competing work). Same pre-registered protocol, same interleaved order, 6 invocations per tree, identified trees A = `134f163`, B = `d308d1c`. Judge the result by the rule as written — the loaded-host run above is retained, not discarded.
+
+| Lane | A median | B median | Δ (B−A) | Overlap |
+|---|---|---|---|---|
+| **plain-json lugas** | 77,060 | **78,938** | **+2.4%** | yes |
+| plain-json raw-bun | 81,450 | 80,479 | −1.2% | yes |
+| plain-static lugas (control) | 108,576 | 105,636 | −2.7% | yes |
+| plain-static raw-bun (control) | 91,603 | 90,093 | −1.6% | yes |
+
+Per-invocation values: json lugas A `[69487, 76593, 79244, 71471, 82773, 77527]`, B `[77483, 80393, 76460, 74689, 91128, 83206]`; everything else moves within −1.2…−2.7%.
+
+**Classification: no framework effect, and no regression.** The newer tree is marginally *faster* on the lane in question, all controls are flat or slightly negative, and no range separates the trees. A cross-machine comparison (laptop i5/Bun 1.4.0 vs EPYC/Bun 1.4.4) earlier in the same day showed `plain-json` Lugas −12.8% against a **flat raw-Bun comparator** — that number is hardware+Bun, not the source delta, and is superseded here.
+
+Raw logs: `lugas-comparison/quiet-host-instabox-20261203/matched-tree/` (manifest sha256 `db915e5467bd064be222c27ca3077e47adb1ad93dc463a4404b9fe25da745ec5`).
+
+Recommended disposition (owner): close #443 as *no reproducible regression*; the Halotec observation was a loaded-host measurement on an ancestor tree.
+
