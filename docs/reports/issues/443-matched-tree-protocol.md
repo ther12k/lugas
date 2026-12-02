@@ -1,0 +1,60 @@
+---
+type: Issue Evidence Report
+title: "443 — matched-tree measurement protocol (written before measurement)"
+status: in-progress
+tags:
+- evidence
+- performance
+- protocol
+---
+
+# 443 matched-tree protocol — pre-registered
+
+Issue: [#443](https://github.com/ther12k/lugas/issues/443). Review amendment: LR2-02 (protocol committed before measurements; ≥5 independent invocations per tree per lane; matched source identities; disclose source differences; bounded conclusions).
+
+**This file is committed BEFORE any qualifying measurement runs.** Timestamp and commit SHA of this file are the pre-registration record. Any deviation is appended below as a dated deviation note, never edited into the rules.
+
+## Question
+
+Does the plain-JSON lane (`plain-json`: sync JSON response, 8 concurrent workers, 2 s per sample) differ between the **Halotec-observed tree** `134f163` and the **beta.7 candidate tree** `3d902b3`, when measured on the same host, same runner bytes, in interleaved order?
+
+Secondary (comparator sanity): does the raw-Bun comparator lane behave the same way? A Lugas-only delta without a comparator delta is a framework finding; a proportional delta in both is a host/session effect.
+
+This does **not** re-run Halotec's session (different host, unavailable). It answers whether the same code delta is reproducible as a slowdown on a matched second host.
+
+## Source identities (verified)
+
+- `134f163` — merge of PR #436 (CA-23 beta.5 discharge). This is the tree the Halotec beta.6 session measured. It is an **ancestor** of the attested beta.6 and of beta.7.
+- `3d902b3` — beta.7 package source commit (attested, tagged-pending, unpublished).
+- Source delta between them: 11 files, +372/−90 (compression +125, lifecycle +98, websocket-hub +60, openapi +42, serve +36, telemetry +33, prepared-app +28, logging +20, cors +8, diagnostics +5, app +7).
+- `scripts/benchmark-plain.ts` is **byte-identical** in both trees (`git show <tree>:scripts/benchmark-plain.ts | diff` → empty). The measured route fixtures are therefore the only variable.
+
+## Method
+
+1. Two worktrees, both at the exact commits above, each with `bun install --frozen-lockfile` from the same lockfile (identical).
+2. Each invocation runs `scripts/benchmark-plain.ts` **unmodified** in its own tree. One invocation = one process = one full 5-run measurement of both lanes (lugas and raw-bun) for both scenarios (`plain-static`, `plain-json`).
+3. **Interleaved order** A,B,A,B,… alternating — 6 invocations per tree (12 total), so lane-level pairing is preserved even if host load drifts monotonically. A = `134f163`, B = `3d902b3`.
+4. Each invocation archives nothing (results are captured from stdout); the repository's own `results.json` is left alone. Raw stdout per invocation is retained.
+5. The only metric compared is `plain-json` median rps per invocation, per lane. `plain-static` is recorded as a control (no reason for it to differ).
+6. Host readiness recorded before/after each invocation (`/proc/loadavg`), plus the timestamps.
+
+## Analysis rules (fixed now)
+
+- Per tree: median of the 6 invocation medians; report min–max range.
+- Delta: `(medianB − medianA) / medianA × 100%`.
+- **Classification thresholds set in advance:**
+  - `|delta| < 5%` with overlapping ranges → **noise** (this host's session floor was measured at ~4% in the 2026-11-27 second-host session).
+  - `|delta| ≥ 5%` and non-overlapping ranges, **comparator delta < 2%** → **framework effect** (report as bounded observation, needs third-host confirmation before any code change).
+  - Lugas delta ≥ 5% **and** comparator delta ≥ 5% in the same direction → **host/session effect**, not attributable to Lugas.
+- No sample may be excluded. If an invocation crashes, it is retained as a failure row with its log; ≥5 successful invocations per tree are still required, and a crash in either tree forces INCONCLUSIVE.
+- No threshold changes, no baseline edits, no re-baselining. Results are recorded as evidence only.
+
+## Limits stated in advance
+
+- Different host from Halotec: a non-reproduction here is a **bounded observation**, not proof of universal absence.
+- Loaded-host numbers are not release evidence (see `docs/performance-gates.md`). This run is an investigation, not a gate.
+- 6 invocations × 5 samples = 30 samples per tree per lane; internal samples within one invocation are not independent (shared warmup/JIT state), so the invocation is the unit of analysis.
+
+## Result record
+
+Appended after execution: per-invocation table, medians, ranges, classification, and the raw-stdout archive path with a checksum.
