@@ -2,6 +2,18 @@
 
 All notable changes to Lugas are documented here. The project is pre-1.0 and the public API may still evolve based on beta feedback.
 
+## [0.1.0-beta.7] — attested 2026-12-02, not tagged, not published
+
+Successor candidate selected on the qualification gate ([#442](https://github.com/ther12k/lugas/issues/442)). The attested artifact set is committed at `d308d1c` ([RELEASE_PACKET.md](docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `3d902b3`, and the release-mode performance gate passed on a quiet host (0 blocking failures, 0 alerts). The tag and npm publication remain separate, explicit owner approvals — the `beta` dist-tag still resolves `0.1.0-beta.5`.
+
+### Fixed
+
+- `defineApp()` unknown-config-key diagnostics (`LUGAS_APP_002`) now derive their "allowed keys" hint from the accepted-key set instead of a hand-maintained list that had drifted as `spa`, `secureHeaders`, `health`, `telemetry`, `compression`, and `etag` landed ([#445](https://github.com/ther12k/lugas/issues/445)).
+
+### Documentation
+
+- `assets.dirs` documents its Linux ≥ 5.6 kernel floor (native directory mounts use `openat2(RESOLVE_IN_ROOT)`; macOS and Windows fail closed with `LUGAS_ASSET_004`). No source change — runtime enforcement is recorded as a revisit trigger in [ADR-0018](docs/okf/decisions/0018-opt-in-public-asset-serving.md).
+
 ## [0.1.0-beta.6] — attested 2026-11-23, tagged, not yet published
 
 Changes for `0.1.0-beta.6`. The candidate packet is attested and committed at `ecafad9` ([RELEASE_PACKET.md](docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `8de2da4`, and the tag `v0.1.0-beta.6` is pushed. npm publication is owner-controlled and still pending — the `beta` dist-tag resolves `0.1.0-beta.5` until the owner publication sequence runs.
