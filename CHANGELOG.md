@@ -13,6 +13,7 @@ Successor candidate selected on the qualification gate ([#442](https://github.co
 ### Documentation
 
 - `assets.dirs` documents its Linux ≥ 5.6 kernel floor (native directory mounts use `openat2(RESOLVE_IN_ROOT)`; macOS and Windows fail closed with `LUGAS_ASSET_004`). No source change — runtime enforcement is recorded as a revisit trigger in [ADR-0018](docs/okf/decisions/0018-opt-in-public-asset-serving.md).
+- Post-attestation (not part of the attested `3d902b3` bytes): the compatibility matrix's macOS cell was replaced with `ubuntu-24.04-arm` after the macOS runner pool repeatedly cancelled cells with zero steps, and macOS is no longer claimed as supported. See [docs/compatibility.md](docs/compatibility.md) and [#482](https://github.com/ther12k/lugas/pull/482).
 
 ## [0.1.0-beta.6] — attested 2026-11-23, tagged, not yet published
 
