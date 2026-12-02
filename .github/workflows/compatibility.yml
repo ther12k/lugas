@@ -12,7 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # #482: macOS was replaced by arm64 Linux. The macOS runner pool
+        # starved repeatedly — cells were cancelled with zero steps after
+        # ~15 minutes queued, across several runs including the beta.7
+        # attestation push — so the matrix was not actually producing macOS
+        # evidence. `ubuntu-24.04-arm` keeps real arm64 coverage on a
+        # runner that actually schedules. macOS is no longer matrix-verified
+        # and is no longer claimed as supported.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
         bun: ["1.4.0", "1.4.x"]
     runs-on: ${{ matrix.os }}
     steps:

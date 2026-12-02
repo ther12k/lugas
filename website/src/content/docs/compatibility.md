@@ -13,10 +13,18 @@ The CLI is verified per-platform in the same matrix (`tests/cli/` covers process
 
 Resolved patch values below are lock/CI-resolved; the "1.4.x latest patch" selector resolves at matrix run time and the exact version is archived per cell in CI ([matrix evidence](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md)).
 
-| Server core / CLI | Declared selector | Exact tested | Linux x86-64 | macOS arm64 | Windows x64 |
+| Server core / CLI | Declared selector | Exact tested | Linux x86-64 | Linux arm64 | Windows x64 |
 |---|---|---|---|---|---|
 | Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |
 | Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |
+
+macOS is **not** part of the matrix and is not claimed as supported. It was
+replaced by arm64 Linux (#482) after the macOS runner pool repeatedly
+cancelled cells with zero steps — no macOS evidence was being produced, so
+the previous ✅ could not be backed. Historical macOS results for beta.6
+remain in the attested packet and in
+[`reports/m6-compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md); they do not
+apply to later candidates.
 
 Bun outside **1.4.x (patch releases)** is unsupported: through its own 1.x line, Lugas pins to Bun 1.4 only (native `Bun.serve({ routes })` method-map semantics, spawn timeout properties, filesystem semantics). Other Bun majors are neither tested nor claimed.
 

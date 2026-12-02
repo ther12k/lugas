@@ -149,7 +149,7 @@ describe("verifier mutation tests (#294)", () => {
 
   test("unknown runner image FAILs instead of silently meaning Windows", () => {
     const sb = buildSandbox((root) => {
-      patch(root, ".github/workflows/compatibility.yml", "os: [ubuntu-latest, macos-latest, windows-latest]", "os: [ubuntu-latest, macos-latest, freebsd-latest]");
+      patch(root, ".github/workflows/compatibility.yml", "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]", "os: [ubuntu-latest, ubuntu-24.04-arm, freebsd-latest]");
     });
     try {
       const r = runSandbox(sb);
@@ -173,6 +173,68 @@ describe("verifier mutation tests (#294)", () => {
       const r = runSandbox(sb);
       expect(r.code).toBe(1);
       expect(r.output).toContain("matches workflow matrix");
+    } finally {
+      sb.cleanup();
+    }
+  });
+});
+
+describe("matrix platform swap (#482)", () => {
+  test("an arm64 Linux cell is validated against its own doc column, not the x64 one", () => {
+    const sb = buildSandbox((root) => {
+      // Break ONLY the arm64 cell of the 1.4.0 row. Unfiltered split indices:
+      // 0 empty, 1 component, 2 selector, 3 exact, 4 x86-64, 5 arm64.
+      patch(
+        root,
+        "docs/compatibility.md",
+        "| Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |",
+        "| Server core | **1.4.0** | 1.4.0 | ✅ | ❌ | ✅ |",
+      );
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      // Named cell must be the arm runner — this is the assertion that would
+      // have silently passed when two Linux runners both mapped to "linux".
+      expect(r.output).toContain("cell ubuntu-24.04-arm/1.4.0 green");
+      expect(r.output).not.toContain("cell ubuntu-latest/1.4.0 green: ❌");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("a doc column with no runner producing it FAILs", () => {
+    const sb = buildSandbox((root) => {
+      // Re-declare the retired macOS column while the matrix has no macOS cell.
+      patch(
+        root,
+        "docs/compatibility.md",
+        "| Linux x86-64 | Linux arm64 | Windows x64 |",
+        "| Linux x86-64 | Linux arm64 | macOS arm64 | Windows x64 |",
+      );
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain('documented column "macOS arm64" has a matrix cell');
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("dropping the arm64 runner from the matrix FAILs the arch claim", () => {
+    const sb = buildSandbox((root) => {
+      patch(
+        root,
+        ".github/workflows/compatibility.yml",
+        "os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]",
+        "os: [ubuntu-latest, windows-latest]",
+      );
+    });
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("workflow declares a 3×2 matrix");
     } finally {
       sb.cleanup();
     }
