@@ -9,7 +9,7 @@
  * - release mode fails on any missing archive or stale commit.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -369,6 +369,78 @@ describe("perf gate integrity (M6R2)", () => {
       expect(proc.exitCode).toBe(0);
       expect(out).toContain("legacy unbound archive ignored");
       expect(out).not.toContain("999999");
+    } finally {
+      sb.cleanup();
+    }
+  });
+  /** Rewrite every archive's bunVersion so the synthetic evidence claims a foreign runtime. */
+  function forceArchiveBun(rd: string, bunVersion: string): void {
+    for (const rel of [["m5-plain", "results.json"], ["m5-validated", "results.json"]] as const) {
+      const p = join(rd, rel[0], rel[1]);
+      const data = JSON.parse(readFileSync(p, "utf8")) as { env: Record<string, unknown> };
+      writeFileSync(p, JSON.stringify({ ...data, env: { ...data.env, bunVersion } }));
+    }
+    const clientPath = join(rd, "m5-client-types", "results.json");
+    if (existsSync(clientPath)) {
+      const c = JSON.parse(readFileSync(clientPath, "utf8")) as { env?: Record<string, unknown> };
+      writeFileSync(clientPath, JSON.stringify({ ...c, env: { ...c.env, bunVersion } }));
+    }
+  }
+
+  test("release mode fails when the archive was measured on a non-baseline Bun (#478)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      // buildSandbox copies the real baselines file, so the baseline Bun is known.
+      const baselineBun = (JSON.parse(
+        readFileSync(join(sb.root, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
+      ) as { environment: { bunVersion: string } }).environment.bunVersion;
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: "0.0.1-foreign", platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 16000 },
+      });
+      forceArchiveBun(rd, "0.0.1-foreign");
+
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain(`≠ baseline bun ${baselineBun}`);
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode fails closed when the archive records no bunVersion (#478)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 16000 },
+      });
+      // Drop bunVersion entirely from the throughput archives.
+      for (const rel of [["m5-plain", "results.json"], ["m5-validated", "results.json"]] as const) {
+        const p = join(rd, rel[0], rel[1]);
+        const data = JSON.parse(readFileSync(p, "utf8")) as { env: Record<string, unknown> };
+        const { bunVersion: _dropped, ...rest } = data.env;
+        void _dropped;
+        writeFileSync(p, JSON.stringify({ ...data, env: rest }));
+      }
+
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("records no bunVersion");
     } finally {
       sb.cleanup();
     }

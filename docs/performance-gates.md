@@ -20,6 +20,16 @@ recorded in the baselines file (CPU model, memory, and Bun version are
 pinned there) and are not meaningful on other hardware or under other
 conditions.
 
+- **Enforced bindings.** Release mode fails on an archive whose commit,
+  platform/arch, or **Bun version** disagrees with the requirement — Bun is
+  compared against `baselines.environment.bunVersion`, not against whichever
+  runtime invokes the gate (#478). A differing `cpuModel` is reported as an
+  alert: the numbers remain comparable only if you accept the hardware
+  difference, which is a policy call, and failing on it outright would forbid
+  legitimate second-host corroboration. Evidence from a different Bun is
+  rejected rather than merely noted, because that is a different compiler
+  and runtime generating the samples.
+
 - **Quiet host required.** Throughput and typecheck-budget evidence must be
   captured on an idle machine — no concurrent builds, tests, soak jobs, or
   other significant load. The typecheck budget is a single-shot measurement

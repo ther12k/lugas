@@ -75,7 +75,9 @@ interface Thresholds {
 
 interface Baselines {
   version: number;
-  environment: { bunVersion?: string; platform?: string; arch?: string };
+  // #478: cpuModel is present in the committed baselines file and is now
+  // compared (as an alert) — the type previously omitted it.
+  environment: { bunVersion?: string; platform?: string; arch?: string; cpuModel?: string };
   thresholds: Thresholds;
   typecheckBudgetMs: number;
   clientBundleMaxBytes: number;
@@ -300,13 +302,36 @@ function main() {
         failures++;
         continue;
       }
-      if (
-        baselines.environment?.platform &&
-        env.bunVersion &&
-        baselines.environment.bunVersion &&
-        env.bunVersion !== process.versions.bun
-      ) {
-        console.warn(`⚠ ${scenario}: archive bun ${env.bunVersion} ≠ running ${process.versions.bun}`);
+      // #478: budgets are calibrated on the BASELINE host recorded in
+      // m5-accepted.json, so evidence produced by a different runtime is not
+      // comparable. The previous check compared the archive to the *running*
+      // Bun, which only caught runner drift — a foreign-Bun archive passed as
+      // long as the gate ran on a third Bun. Compare to the baseline instead.
+      const baselineBun = baselines.environment?.bunVersion;
+      if (baselineBun) {
+        if (!env.bunVersion) {
+          console.error(
+            `✗ ${scenario}: archive records no bunVersion — budgets are calibrated on Bun ${baselineBun}; unbound evidence is not comparable`,
+          );
+          failures++;
+          continue;
+        }
+        if (env.bunVersion !== baselineBun) {
+          console.error(
+            `✗ ${scenario}: archive bun ${env.bunVersion} ≠ baseline bun ${baselineBun} — budgets are host-relative to the baseline runtime (docs/performance-gates.md); re-measure on the baseline or record an owner-authorized deviation`,
+          );
+          failures++;
+          continue;
+        }
+      }
+      // #478: cpuModel is recorded for audit. Budgets are host-relative, so a
+      // differing CPU is an alert, not a silent pass. Making it a failure
+      // needs an explicit owner decision (it would forbid any second host).
+      const baselineCpu = baselines.environment?.cpuModel;
+      if (baselineCpu && env.cpuModel && env.cpuModel !== baselineCpu) {
+        console.warn(
+          `⚠ ${scenario}: archive cpu "${env.cpuModel}" ≠ baseline cpu "${baselineCpu}" — budgets are calibrated on the baseline host`,
+        );
         alerts++;
       }
       // M6R6.1 #311: enforce the platform/arch binding the header contract
@@ -375,6 +400,12 @@ function main() {
           failures++;
         } else if (client.env.platform !== process.platform || client.env.arch !== process.arch) {
           console.error(`✗ client bundle: archive environment ${client.env.platform ?? "?"}/${client.env.arch ?? "?"} ≠ this host ${process.platform}/${process.arch} — cross-machine evidence`);
+          failures++;
+        } else if (baselines.environment?.bunVersion && client.env.bunVersion !== baselines.environment.bunVersion) {
+          // #478: same baseline-runtime binding as the throughput archives —
+          // bundle bytes are toolchain-dependent, so a foreign Bun's build is
+          // not comparable to the calibrated cap.
+          console.error(`✗ client bundle: archive bun ${client.env.bunVersion ?? "(none)"} ≠ baseline bun ${baselines.environment.bunVersion} — budgets are host-relative to the baseline runtime`);
           failures++;
         } else if (rawBytes > baselines.clientBundleMaxBytes) {
           console.error(`✗ client bundle: ${rawBytes}B > max ${baselines.clientBundleMaxBytes}B`);
