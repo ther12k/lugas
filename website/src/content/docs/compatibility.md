@@ -3,8 +3,10 @@ title: "Compatibility"
 description: "Supported Bun, TypeScript, validator, and platform combinations."
 ---
 This table is generated from CI results (`compatibility.yml`) run against
-`main`, which carries the attested `v0.1.0-beta.6` candidate content — the
-six-cell matrix was green on both at attestation. Unsupported combinations are
+`main` — the six-cell matrix was green on `bd656a5` (2026-12-03) after the
+macOS→arm64-Linux swap. It describes `main` and future candidates; the
+attested beta.7 packet is immutable and keeps its own historical statement
+(at which point the retired Apple column was still green). Unsupported combinations are
 explicit; support is not implied by broad semver ranges.
 
 ## Runtime (server core + CLI + testing helpers)
@@ -65,8 +67,9 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
 
 ## How this was verified
 
-- Matrix: `.github/workflows/compatibility.yml` — 3 OS × 2 Bun = 6 cells,
-  all green. Historical M6 evidence remains in
+- Matrix: `.github/workflows/compatibility.yml` — 3 OS × 2 Bun = 6 cells
+  (ubuntu-latest, ubuntu-24.04-arm, windows-latest), all green on `bd656a5`.
+  Historical M6 evidence (including the retired macOS cells) remains in
   [`docs/reports/m6-compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md).
   The later asset-security matrix run
   [34087764865](https://github.com/ther12k/lugas/actions/runs/34087764865)
@@ -76,7 +79,10 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
   historical M6 matrix result.
   Pre-PR M6 candidate evidence remains
   [33000006619](https://github.com/ther12k/lugas/actions/runs/33000006619) @ `5324aee`.
-- Local deep verification (full `bun run verify`: typecheck, 605 tests incl.
-  security/integration/conformance/docs/golden): linux-x64, Bun 1.4.0, TS 7.0.2.
+- Local deep verification (full `bun run verify`: build, typecheck, the complete
+  test suite incl. security/integration/conformance/docs/golden, and the perf
+  gate): linux-x64, Bun 1.4.0, TS 7.0.2. The exact test count is deliberately
+  not stated here — it changes every commit and would rot (this line said 605
+  while the suite had grown past 1,040). Trust `bun test` output, not this doc.
 - Matrix cells run: `bun install --frozen-lockfile`, `bun run typecheck`,
   unit+conformance tests, security tests.
