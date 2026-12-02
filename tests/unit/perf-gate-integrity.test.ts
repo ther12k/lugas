@@ -14,6 +14,15 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
+/**
+ * The Bun version the committed baselines file was calibrated on (#478). The
+ * gate now compares archives against this value, not against the local
+ * process, so synthetic archives must claim the baseline — CI's 1.4.x cell
+ * intentionally runs a newer patch than the calibrated 1.4.0.
+ */
+const BASELINE_BUN = (JSON.parse(
+  readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
+) as { environment: { bunVersion: string } }).environment.bunVersion;
 const CHECKER = resolve(ROOT, "scripts/check-performance-budget.ts");
 
 type Row = { scenario: string; framework: string; samples: Array<{ rps: number; p50us: number; p95us: number; p99us: number }> };
@@ -26,7 +35,7 @@ function writePlainArchive(
 ): void {
   mkdirSync(join(resultsDir, "m5-plain"), { recursive: true });
   const env = {
-    bunVersion: process.versions.bun,
+    bunVersion: BASELINE_BUN,
     ...(envCommit !== undefined ? { commit: envCommit } : {}),
     ...envExtra,
   };
@@ -53,7 +62,7 @@ function writeValidatedArchive(
   envCommit?: string,
 ): void {
   mkdirSync(join(resultsDir, "m5-validated"), { recursive: true });
-  const env = { bunVersion: process.versions.bun, ...(envCommit !== undefined ? { commit: envCommit } : {}) };
+  const env = { bunVersion: BASELINE_BUN, ...(envCommit !== undefined ? { commit: envCommit } : {}) };
   const mk = () => ({ rps, p50us: 40, p95us: 45, p99us: 50 });
   writeFileSync(
     join(resultsDir, "m5-validated", "results.json"),
@@ -295,7 +304,7 @@ describe("perf gate integrity (M6R2)", () => {
       writeBoundArchives(rd, "candidate-sha");
       writeClientArchive(rd, {
         format: "lugas-client-benchmark-v2",
-        env: { commit: "deadbeef-stale", bunVersion: process.versions.bun, platform: process.platform, arch: process.arch },
+        env: { commit: "deadbeef-stale", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
         bundle: { rawBytes: 14000 },
       });
       const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
@@ -324,7 +333,7 @@ describe("perf gate integrity (M6R2)", () => {
       ], "candidate-sha", { platform: foreignPlatform, arch: process.arch });
       writeClientArchive(rd, {
         format: "lugas-client-benchmark-v2",
-        env: { commit: "candidate-sha", bunVersion: process.versions.bun, platform: process.platform, arch: process.arch },
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
         bundle: { rawBytes: 14000 },
       });
       const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
@@ -340,7 +349,7 @@ describe("perf gate integrity (M6R2)", () => {
       writeBoundArchives(rd, "candidate-sha");
       writeClientArchive(rd, {
         format: "lugas-client-benchmark-v2",
-        env: { commit: "candidate-sha", bunVersion: process.versions.bun, platform: otherPlatform, arch: process.arch },
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: otherPlatform, arch: process.arch },
         bundle: { rawBytes: 14000 },
       });
       const proc2 = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
