@@ -2,7 +2,26 @@
 
 All notable changes to Lugas are documented here. The project is pre-1.0 and the public API may still evolve based on beta feedback.
 
-## [0.1.0-beta.7] — attested 2026-12-02, not tagged, not published
+## [0.1.0-beta.8] — candidate, not yet attested
+
+Re-cut from `main` after beta.7 was found to ship a support claim the matrix no
+longer backs. beta.7 was **attested but never tagged or published**; its
+artifacts are preserved under
+[`docs/releases/superseded/beta7/`](docs/releases/superseded/beta7/) with
+post-freeze notes.
+
+### Documentation
+
+- The package `README.md` (rendered as the npm package page) no longer claims
+  macOS arm64 support. The compatibility matrix's macOS cell was replaced with
+  `ubuntu-24.04-arm` after the macOS runners repeatedly cancelled cells with
+  zero steps, so no macOS evidence was being produced ([#482](https://github.com/ther12k/lugas/pull/482)). Source is unchanged — `src/` is byte-identical to beta.7.
+
+### Tooling (not shipped)
+
+- Release-mode performance gate binds archives to the **baseline** Bun runtime rather than whichever Bun invokes it, and refuses to overwrite committed attested evidence belonging to a different commit (#478, #481).
+
+## [0.1.0-beta.7] — attested 2026-12-02, superseded unpublished
 
 Successor candidate selected on the qualification gate ([#442](https://github.com/ther12k/lugas/issues/442)). The attested artifact set is committed at `d308d1c` ([RELEASE_PACKET.md](docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `3d902b3`, and the release-mode performance gate passed on a quiet host (0 blocking failures, 0 alerts). The tag and npm publication remain separate, explicit owner approvals — the `beta` dist-tag still resolves `0.1.0-beta.5`.
 
