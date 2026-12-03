@@ -13,6 +13,31 @@
 Baseline thresholds are stored in `benchmarks/baselines/m5-accepted.json`.
 Updates require a PR with justification referencing new evidence.
 
+## Baseline host history
+
+| Baseline | Host | Bun | Recorded |
+|---|---|---|---|
+| v1–v2 | 13th Gen Intel Core i5-13420H (maintainer laptop, 15 GiB) | 1.4.0 | thresholds derived at M5 (`d4e87c3`); typecheck budget recalibrated 2026-09-11 |
+| v3 | 4 vCPU `AMD EPYC` KVM guest (dedicated sandbox, 8 GiB) | 1.4.0 | 2026-12-04, host move; thresholds **unchanged** |
+
+The v3 move was made because the laptop stopped being an idle measurement
+host, and release mode reports a differing `cpuModel` as an alert that the
+packet builder refuses — so evidence is acceptable only from the recorded
+host. The thresholds were **confirmed** on the new host, not re-derived: two
+independent 5-run rounds at `44de4d1` (steal 0.01%) measured plain-static
+140,975 / 140,779 rps, plain-json 104,455 / 103,795 rps and validated-post
+59,633 / 58,470 rps — every sample above target — and 7 standalone
+`tsc --noEmit` runs took 1372–1591 ms (median 1497 ms) against the 2500 ms
+budget.
+
+Two limits of the v3 anchor:
+
+- The guest reports the generic model string `AMD EPYC` — no SKU, no
+  frequency. A different EPYC host passes the `cpuModel` comparison; only the
+  throughput targets and the typecheck budget can catch a slower one.
+- The unchanged targets are well below what this host measures (about
+  43–50%). Raising them is an owner decision and is not part of the host move.
+
 ## Measurement conditions
 
 Budgets are **host-relative**: they are calibrated on the baseline host

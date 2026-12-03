@@ -47,6 +47,36 @@ The attested bytes were not rebuilt or modified; only their location changed. Th
 
 None in source risk: `src/` at `3d902b3` is byte-identical to the beta.8 branch. beta.8 differs in documentation, evidence, and release tooling.
 
+## Baseline host move (2026-12-04)
+
+The attestation needs quiet-host benchmarks, and the laptop is no longer one
+(load 13–37 from unrelated work). Three cloud hosts were measured before this
+one and rejected — none could produce stable numbers:
+
+| Host | Finding |
+|---|---|
+| `velqu-bench`, `linux-box` (4 vCPU EPYC, shared, another session's tests running) | plain-json swung 36k–46k rps between runs; validated-post measured 18,289 rps (below the 30,000 target) and typecheck 4,300 ms (over the 2,500 ms budget) |
+| Oracle `opc` (1 vCPU Neoverse-N1) | raw-Bun comparator moved 5,645 → 10,141 rps on identical code: one vCPU collapses under 8 workers |
+
+A dedicated sandbox (`lugas-bench`, spare account, nothing else on it) was
+stable at `44de4d1` with Bun 1.4.0, steal 0.01%:
+
+| Scenario (lugas median) | Round 1 | Round 2 | Target | Margin |
+|---|---|---|---|---|
+| plain-static | 140,975 | 140,779 | 60,000 | 2.35× |
+| plain-json | 104,455 | 103,795 | 50,000 | 2.08× |
+| validated-post | 59,633 | 58,470 | 30,000 | 1.95× |
+
+Round-to-round agreement 0.1% / 0.6% / 2.0%. Seven standalone `tsc --noEmit`
+runs: 1372–1591 ms, median 1497 ms (budget 2500). Client bundle 16,589 B.
+
+**Decision (owner, 2026-12-03): re-anchor the baseline host to this box.**
+`benchmarks/baselines/m5-accepted.json` v3 records it. Thresholds, the
+typecheck budget and the bundle cap are **unchanged** — the new host meets
+every current target with about 2× headroom, so nothing needed to be relaxed,
+and re-deriving tighter targets is a separate decision (see
+`docs/performance-gates.md`, "Baseline host history").
+
 ## Gates beta.8 still needs (not executed)
 
 1. Quiet-host benchmarks bound to the beta.8 source commit.

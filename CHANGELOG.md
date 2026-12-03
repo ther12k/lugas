@@ -20,6 +20,7 @@ post-freeze notes.
 ### Tooling (not shipped)
 
 - Release-mode performance gate binds archives to the **baseline** Bun runtime rather than whichever Bun invokes it, and refuses to overwrite committed attested evidence belonging to a different commit (#478, #481).
+- Performance budgets' baseline host moved from the maintainer laptop to a dedicated 4 vCPU `AMD EPYC` sandbox. Thresholds, typecheck budget and client-bundle cap are unchanged — confirmed on the new host with ~2× headroom, not re-derived ([baseline host history](docs/performance-gates.md#baseline-host-history)).
 
 ## [0.1.0-beta.7] — attested 2026-12-02, superseded unpublished
 
