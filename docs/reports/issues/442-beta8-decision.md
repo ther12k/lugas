@@ -72,28 +72,62 @@ runs: 1372–1591 ms, median 1497 ms (budget 2500). Client bundle 16,589 B.
 
 **Decision (owner, 2026-12-03): re-anchor the baseline host to this box.**
 `benchmarks/baselines/m5-accepted.json` v3 records it. Thresholds, the
-typecheck budget and the bundle cap are **unchanged** — the new host meets
-every current target with about 2× headroom, so nothing needed to be relaxed,
-and re-deriving tighter targets is a separate decision (see
-`docs/performance-gates.md`, "Baseline host history").
+typecheck budget and the bundle cap are **unchanged** — the new host met
+every current target in every session observed (1.3–2.4× above target), so
+nothing needed to be relaxed, and re-deriving tighter targets is a separate
+decision (see `docs/performance-gates.md`, "Baseline host history").
 
-## Gates beta.8 still needs (not executed)
+## Gates executed (2026-12-04, `lugas-bench`, Bun 1.4.0)
 
-1. Quiet-host benchmarks bound to the beta.8 source commit.
-2. `LUGAS_PERF_RELEASE=1` release gate.
-3. `release:package:rehearse` from a clean tree.
-4. Packet builder → commit the beta.8 attestation set.
-5. #451 GO/HOLD.
+Attestation commit = package source commit =
+**`1e96d146fafd7ed830b0596ce8c393052d2b729f`** (the baseline-host move is part
+of the attested tree). Order was the builder's contract: benchmarks →
+rehearsal → release verify → builder.
 
-Host was at load 13.08 (692% Chrome) when this was decided, so the measurement steps were deliberately **not** run. The `candidate-version.ts` bump is committed first because the rehearsal stages from `git archive HEAD` and would otherwise pack the wrong version.
+| Gate | Result |
+|---|---|
+| Quiet-host benchmarks bound to `1e96d14` | plain-static 96,536 · plain-json 94,276 · validated-post 51,299 rps; every sample ≥ target (lowest 79,158 / 91,922 / 41,263) |
+| `LUGAS_PERF_RELEASE=1 bun run verify` | exit 0 — 1042 pass / 21 skip / 0 fail; docs 0/0; perf gate 0 blocking failures, 0 alerts; typecheck 1,563 ms |
+| `release:package:rehearse` from a clean tree | 34/34 checks; 222 entries; dry-run publish validated |
+| Packet builder (re-ran verify: typecheck 1,613 ms) | exit 0; SHA256SUMS 18/18 OK |
+| Tarball | `lugas-0.1.0-beta.8.tgz`, sha256 `8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4`; its `README.md` claims Linux x86-64 / Linux arm64 / Windows x64 only |
+
+Skip parity: CI on the same commit reports the identical 1042 / 21 / 0. The 21
+skips are the 12 unbuilt spa-starter tests, the 3 deployment-smoke tests that
+need a locally built container image, and 6 tests that only run off Linux or
+pin an observed baseline.
+
+**Host stability across sessions** (lugas medians of 5 runs, same box, same
+source for the last two columns):
+
+| Scenario | Calibration 22:49 UTC | Attestation 00:51 UTC | Probe 01:03 / 01:04 UTC |
+|---|---|---|---|
+| plain-static | 140,975 | 96,536 | 127,276 / 139,160 |
+| plain-json | 104,455 | 94,276 | 97,705 / 98,324 |
+| validated-post | 59,633 | 51,299 | 39,414 / 37,998 |
+
+Every session passed; the lowest median is 27% above target. But the guest
+gives no warning of a slow session — steal ≈ 0, load ≈ 0, uptime continuous —
+so the variation is attributed to the physical host by elimination, not by
+measurement. The attestation run was kept rather than repeated: a second run
+would have produced worse validated-post numbers, and the verdict was never in
+doubt. A single-session delta below roughly a third is not evidence about the
+code on this host.
 
 ## Changes in this branch
 
 - `scripts/release/candidate-version.ts` — `0.1.0-beta.8` with the rationale in its doc comment.
 - `docs/releases/superseded/beta7/` — moved artifacts + `POST-FREEZE-NOTES.md`.
+- `benchmarks/baselines/m5-accepted.json`, `docs/performance-gates.md` — baseline host moved to the EPYC sandbox (`1e96d14`); thresholds unchanged.
+- `docs/releases/beta/` — the beta.8 attestation set: tarball, `SHA256SUMS`, `release-evidence.json`, `package-rehearsal.json`, `provenance.json`, `sbom.json`, `inventory.json`, `RELEASE_PACKET.md`, `CHECKLIST.md`, `README.md`.
 - `CHANGELOG.md` — beta.8 section; beta.7 marked "attested, superseded unpublished".
-- `tests/release/package-consumers/installed-consumers.test.ts` — exact-artifact lane points at the preserved beta.7 tarball until beta.8 is rehearsed (skips when absent).
+- `tests/release/package-consumers/installed-consumers.test.ts` — exact-artifact lane points at the attested beta.8 tarball (beta.7 until it existed).
 
 ## Verification
 
-Full gate: build PASS, typecheck PASS, **1045 pass / 18 skip / 0 fail**, docs 0/0, diff clean. Exact-artifact qualification still verifies the preserved beta.7 bytes (4/4 in the consumer suite).
+Attestation run above (1042 / 21 / 0 on the baseline host, CI parity), plus CI on `1e96d14`: `verify` and all 6 compatibility cells green. Exact-artifact qualification now verifies the beta.8 bytes. At decision time, before any of this ran, the full gate on the laptop was 1045 / 18 / 0 — the three extra passes were the deployment-smoke tests, which need a locally built container image.
+
+## Still an owner decision
+
+1. #451 GO/HOLD.
+2. Tag `v0.1.0-beta.8` at `1e96d14` and publish — separate authorizations (M6-010 / M6-GATE).

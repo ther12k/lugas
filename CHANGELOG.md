@@ -2,13 +2,20 @@
 
 All notable changes to Lugas are documented here. The project is pre-1.0 and the public API may still evolve based on beta feedback.
 
-## [0.1.0-beta.8] — candidate, not yet attested
+## [0.1.0-beta.8] — attested 2026-12-04, not yet tagged or published
 
 Re-cut from `main` after beta.7 was found to ship a support claim the matrix no
 longer backs. beta.7 was **attested but never tagged or published**; its
 artifacts are preserved under
 [`docs/releases/superseded/beta7/`](docs/releases/superseded/beta7/) with
 post-freeze notes.
+
+beta.8 was attested on a dedicated 4 vCPU `AMD EPYC` host at `1e96d14`
+(attestation commit = package source commit): rehearsal 34/34, release-mode
+performance gate with 0 blocking failures and 0 alerts — plain-static 96,536 ·
+plain-json 94,276 · validated-post 51,299 rps, typecheck 1,613 ms, client
+bundle 16,589 B. Tarball `lugas-0.1.0-beta.8.tgz`, sha256
+`8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4`.
 
 ### Documentation
 
@@ -20,7 +27,7 @@ post-freeze notes.
 ### Tooling (not shipped)
 
 - Release-mode performance gate binds archives to the **baseline** Bun runtime rather than whichever Bun invokes it, and refuses to overwrite committed attested evidence belonging to a different commit (#478, #481).
-- Performance budgets' baseline host moved from the maintainer laptop to a dedicated 4 vCPU `AMD EPYC` sandbox. Thresholds, typecheck budget and client-bundle cap are unchanged — confirmed on the new host with ~2× headroom, not re-derived ([baseline host history](docs/performance-gates.md#baseline-host-history)).
+- Performance budgets' baseline host moved from the maintainer laptop to a dedicated 4 vCPU `AMD EPYC` sandbox. Thresholds, typecheck budget and client-bundle cap are unchanged — confirmed on the new host, not re-derived; measured margin above target ranged from 1.3× to 2.4× across sessions ([baseline host history](docs/performance-gates.md#baseline-host-history)).
 
 ## [0.1.0-beta.7] — attested 2026-12-02, superseded unpublished
 

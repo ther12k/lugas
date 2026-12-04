@@ -1,0 +1,53 @@
+{
+  "format": "lugas-sbom-v0",
+  "generatedAt": "2026-12-04T00:50:49.921Z",
+  "packageName": "lugas",
+  "packageVersion": "0.1.0-beta.8",
+  "derivation": "staged package.json dependencies/optionalDependencies/peerDependencies",
+  "productionDependencies": [],
+  "devDependencies": [
+    {
+      "name": "@opentelemetry/api",
+      "scope": "dev"
+    },
+    {
+      "name": "@standard-schema/spec",
+      "scope": "dev"
+    },
+    {
+      "name": "@types/bun",
+      "scope": "dev"
+    },
+    {
+      "name": "drizzle-orm",
+      "scope": "dev"
+    },
+    {
+      "name": "elysia",
+      "scope": "dev"
+    },
+    {
+      "name": "typescript",
+      "scope": "dev"
+    },
+    {
+      "name": "valibot",
+      "scope": "dev"
+    },
+    {
+      "name": "zod",
+      "scope": "dev"
+    }
+  ],
+  "generatedComponents": [
+    {
+      "name": "lugas-client-browser",
+      "path": "build/lugas-client.esm.js",
+      "sha256": "25b3fa0b3fad03273ee81d7dff170b0ea5c0dfe3d34604a6e634c522882b562f",
+      "builtFrom": "src/client/index.ts",
+      "builtBy": "scripts/release/build-browser-client.ts (Bun 1.4.0, target=browser, format=esm)"
+    }
+  ],
+  "tarballEntryCount": 222,
+  "zeroProductionRuntimeDependency": true
+}

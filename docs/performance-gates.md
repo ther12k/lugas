@@ -36,7 +36,23 @@ Two limits of the v3 anchor:
   frequency. A different EPYC host passes the `cpuModel` comparison; only the
   throughput targets and the typecheck budget can catch a slower one.
 - The unchanged targets are well below what this host measures (about
-  43–50%). Raising them is an owner decision and is not part of the host move.
+  43–50% at its best). Raising them is an owner decision and is not part of
+  the host move.
+- Throughput on this guest drifts across sessions with nothing visible from
+  inside it — steal ≈ 0, load ≈ 0, uptime continuous — so the drift is
+  attributed to the physical host by elimination, not by measurement. Three
+  sessions on 2026-12-03/04 measured these medians of 5 runs:
+
+  | Scenario | Calibration | Attestation | Probe (two rounds) | Target |
+  |---|---|---|---|---|
+  | plain-static | 140,975 | 96,536 | 127,276 / 139,160 | 60,000 |
+  | plain-json | 104,455 | 94,276 | 97,705 / 98,324 | 50,000 |
+  | validated-post | 59,633 | 51,299 | 39,414 / 37,998 | 30,000 |
+
+  Every session stayed above target — the lowest median was 27% above — but
+  session medians moved by up to 36% (validated-post), 32% (plain-static) and
+  10% (plain-json). A single-session delta smaller than those swings is not
+  evidence about the code.
 
 ## Measurement conditions
 
