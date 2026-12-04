@@ -1,0 +1,16 @@
+{
+  "format": "lugas-provenance-v1",
+  "statementType": "https://lugasjs.dev/statements/rehearsal/v0",
+  "packageName": "lugas",
+  "packageVersion": "0.1.0-beta.7",
+  "sourceCommit": "3d902b3903bc0a77a95af1f1082f0b7d5217924f",
+  "gitTreeHash": "02be06b4843f18c5bec940fbd728cd49b76bb428",
+  "stagingMethod": "git archive HEAD (tracked files only; dirty worktree refused)",
+  "bunVersion": "1.4.0",
+  "npmVersion": "10.8.2",
+  "platform": "linux-x64",
+  "generatedAt": "2026-12-02T16:51:17.832Z",
+  "publishedToRegistry": false,
+  "publishCommandDryRunValidated": true,
+  "note": "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run."
+}

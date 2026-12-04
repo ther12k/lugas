@@ -18,5 +18,14 @@
  * diagnostics.ts) plus tests/docs/evidence hardening (#449/#450 errata,
  * #468/#472/#473). Platform disposition for assets.dirs: documented kernel
  * floor Linux ≥ 5.6, no source change (ADR-0018, 2026-11-28 note).
+ *
+ * beta.8 (2026-12-03): successor to an UNPUBLISHED beta.7. beta.7 was
+ * attested but not published or tagged; its shipped README.md still claimed
+ * macOS arm64 support, and #482 retired that claim (the macOS CI cells were
+ * cancelling with zero steps, replaced by ubuntu-24.04-arm). The README is
+ * rendered as the npm package page and cannot be patched after publication,
+ * so the candidate is re-cut instead of publishing a claim no matrix backs.
+ * src/ is byte-identical to the beta.7 source (3d902b3) — this candidate
+ * differs only in docs, evidence, and the release tooling itself.
  */
-export const CANDIDATE_VERSION = "0.1.0-beta.7";
+export const CANDIDATE_VERSION = "0.1.0-beta.8";

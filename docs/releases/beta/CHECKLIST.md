@@ -1,10 +1,10 @@
-# LugasJS v0.1.0-beta.7 Pre-Publication Checklist
+# LugasJS v0.1.0-beta.8 Pre-Publication Checklist
 
 | Field | Value |
 |---|---|
-| Package Source Commit | `3d902b3903bc0a77a95af1f1082f0b7d5217924f` (tag must point here) |
-| Attestation Commit | `3d902b3903bc0a77a95af1f1082f0b7d5217924f` (checkout that ran the gate + builder) |
-| Target Package | `lugas@0.1.0-beta.7` |
+| Package Source Commit | `1e96d146fafd7ed830b0596ce8c393052d2b729f` (tag must point here) |
+| Attestation Commit | `1e96d146fafd7ed830b0596ce8c393052d2b729f` (checkout that ran the gate + builder) |
+| Target Package | `lugas@0.1.0-beta.8` |
 | Registry Target | `https://registry.npmjs.org/` with tag `beta` |
 
 ---
@@ -19,7 +19,7 @@
 - [x] **Owner Decisions Recorded:** `docs/owner-decisions/naming-assets.md` (ODR-0001), `docs/owner-decisions/license-governance.md` (ODR-0002) — presence checked by the builder.
 - [x] **Legal & Attribution:** `LICENSE` (full Apache-2.0), `NOTICE`, `SECURITY.md`, `GOVERNANCE.md` — presence checked by the builder.
 - [x] **Two-Identity Attestation:** `release-evidence.json` (`lugas-release-evidence-v2`) binds `packageSourceCommit` and `attestationCommit`; the builder re-proved both bindings and the tarball hash at assembly time.
-- [x] **Exact Tarball Preserved:** `lugas-0.1.0-beta.7.tgz` hash triple-checked (gate evidence = rehearsal result = actual bytes) and covered by `SHA256SUMS`.
+- [x] **Exact Tarball Preserved:** `lugas-0.1.0-beta.8.tgz` hash triple-checked (gate evidence = rehearsal result = actual bytes) and covered by `SHA256SUMS`.
 
 ## Owner Checks (not provable offline by the builder — verify before publishing)
 
@@ -35,7 +35,7 @@
 # 0. Preflight — FAIL-CLOSED (M6R6.1): any failed command, including the
 #    successor-release assertions, aborts before the tag or publish runs.
 set -euo pipefail
-BETA_VERSION='0.1.0-beta.7'
+BETA_VERSION='0.1.0-beta.8'
 REGISTRY='https://registry.npmjs.org/'
 ( cd docs/releases/beta && sha256sum --check SHA256SUMS )
 npm whoami >/dev/null                            # must be authenticated as the owner
@@ -62,36 +62,36 @@ npm view lugas versions --json --registry="$REGISTRY" |
 # Reaching here: authenticated + registry reachable + candidate version absent.
 
 # 1. Pin the reviewed source BEFORE the irreversible registry action
-git tag -a "v0.1.0-beta.7" "3d902b3903bc0a77a95af1f1082f0b7d5217924f" -m "LugasJS v0.1.0-beta.7 release candidate"
-git push origin "v0.1.0-beta.7"
+git tag -a "v0.1.0-beta.8" "1e96d146fafd7ed830b0596ce8c393052d2b729f" -m "LugasJS v0.1.0-beta.8 release candidate"
+git push origin "v0.1.0-beta.8"
 
 # 2. Publish the exact attested tarball
-npm publish ./docs/releases/beta/lugas-0.1.0-beta.7.tgz \
+npm publish ./docs/releases/beta/lugas-0.1.0-beta.8.tgz \
   --access public \
   --tag beta \
   --registry=https://registry.npmjs.org/
 
 # 3. Post-publication verification
-npm view lugas@0.1.0-beta.7 version dist.integrity dist.tarball --registry=https://registry.npmjs.org/
-npm dist-tag ls lugas   # REQUIRED: beta -> 0.1.0-beta.7 AND latest unchanged (verify the prior latest)
+npm view lugas@0.1.0-beta.8 version dist.integrity dist.tarball --registry=https://registry.npmjs.org/
+npm dist-tag ls lugas   # REQUIRED: beta -> 0.1.0-beta.8 AND latest unchanged (verify the prior latest)
 
 # 4. GitHub release with the attested artifacts
-gh release create "v0.1.0-beta.7"   ./docs/releases/beta/lugas-0.1.0-beta.7.tgz   ./docs/releases/beta/SHA256SUMS   ./docs/releases/beta/provenance.json   ./docs/releases/beta/sbom.json   --title "v0.1.0-beta.7"   --notes-file ./docs/releases/beta/RELEASE_PACKET.md   --prerelease
+gh release create "v0.1.0-beta.8"   ./docs/releases/beta/lugas-0.1.0-beta.8.tgz   ./docs/releases/beta/SHA256SUMS   ./docs/releases/beta/provenance.json   ./docs/releases/beta/sbom.json   --title "v0.1.0-beta.8"   --notes-file ./docs/releases/beta/RELEASE_PACKET.md   --prerelease
 
 # 5. Registry acceptance (post-publication) — execute the installed package,
 #    not just metadata lookups. Download the registry tarball and compare it
 #    to the attested digest, then run the exact-version consumer battery and
 #    check BOTH dist-tags separately.
 cd "$(mktemp -d)"
-npm pack "lugas@0.1.0-beta.7" --registry=https://registry.npmjs.org/
-echo "2b1fe8f6d5a4781b4380d94626b35d27ff6fe40761e9e99a3db0e71c7e7c5fbd  lugas-0.1.0-beta.7.tgz" | sha256sum --check -
+npm pack "lugas@0.1.0-beta.8" --registry=https://registry.npmjs.org/
+echo "8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4  lugas-0.1.0-beta.8.tgz" | sha256sum --check -
 bun init -y >/dev/null 2>&1
-bun add "lugas@0.1.0-beta.7" --registry=https://registry.npmjs.org/
+bun add "lugas@0.1.0-beta.8" --registry=https://registry.npmjs.org/
 bun -e 'const l = require("lugas"); if (typeof l.defineApp !== "function") process.exit(1); console.log("root export OK");'
 bun -e 'const c = require("lugas/client"); if (typeof c.createClient !== "function") process.exit(1); console.log("client export OK");'
-bunx lugas --version                          # must print: lugas v0.1.0-beta.7
-npm view "lugas@0.1.0-beta.7" version         # 0.1.0-beta.7
-npm dist-tag ls lugas                          # beta -> 0.1.0-beta.7; latest unchanged (verify the prior latest)
+bunx lugas --version                          # must print: lugas v0.1.0-beta.8
+npm view "lugas@0.1.0-beta.8" version         # 0.1.0-beta.8
+npm dist-tag ls lugas                          # beta -> 0.1.0-beta.8; latest unchanged (verify the prior latest)
 cd - >/dev/null
 ```
 

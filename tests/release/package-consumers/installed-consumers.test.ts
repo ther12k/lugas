@@ -396,9 +396,11 @@ console.log("IDENTITY-OK fw=" + app.manifest.frameworkVersion);`,
   test(
     "exact-artifact qualification: verifies prebuilt candidate tarball and checksum without rebuilding (LR2-04)",
     async () => {
-      // Allows testing an externally passed release candidate or falling back to the committed candidate
-      const defaultTarball = resolve(ROOT, "docs/releases/beta/lugas-0.1.0-beta.7.tgz");
-      const defaultSha = "2b1fe8f6d5a4781b4380d94626b35d27ff6fe40761e9e99a3db0e71c7e7c5fbd";
+      // Allows testing an externally passed release candidate or falling back to the committed candidate.
+      // beta.8 is rehearsed and attested (source 1e96d14), so the committed artifact
+      // is the exact attested tarball; the lane skips when it is absent.
+      const defaultTarball = resolve(ROOT, "docs/releases/beta/lugas-0.1.0-beta.8.tgz");
+      const defaultSha = "8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4";
       const tarballPath = resolve(process.env.LUGAS_RELEASE_TARBALL || defaultTarball);
       const expectedSha256 = process.env.LUGAS_EXPECTED_SHA256 || (tarballPath === defaultTarball ? defaultSha : undefined);
 
