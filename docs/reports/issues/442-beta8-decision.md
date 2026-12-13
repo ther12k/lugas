@@ -127,7 +127,34 @@ code on this host.
 
 Attestation run above (1042 / 21 / 0 on the baseline host, CI parity), plus CI on `1e96d14`: `verify` and all 6 compatibility cells green. Exact-artifact qualification now verifies the beta.8 bytes. At decision time, before any of this ran, the full gate on the laptop was 1045 / 18 / 0 — the three extra passes were the deployment-smoke tests, which need a locally built container image.
 
-## Still an owner decision
+## Owner decisions (2026-12-13)
 
-1. #451 GO/HOLD.
-2. Tag `v0.1.0-beta.8` at `1e96d14` and publish — separate authorizations (M6-010 / M6-GATE).
+Both open decisions were put to the owner directly and answered the same day:
+
+1. **#451 — HOLD stable 0.1.0.** `latest` stays at `0.1.0-beta.4`; #452–#463 stay blocked until that gate closes and the owner dispatches them.
+2. **Tag + publish — authorized and executed.** Scope as authorized: tag `v0.1.0-beta.8` at `1e96d14` and push; `npm publish` the attested tarball as dist-tag `beta`; verify the registry copy byte-for-byte; cut the GitHub prerelease with the attested artifacts. A `latest` move was not authorized and was not performed.
+
+## Release record (2026-12-13)
+
+| Step | Result |
+|---|---|
+| Checklist owner checks | Compatibility: [run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638) green 6/6 on `1e96d14`, 14 steps in every cell. Open P0/P1 defects: none — the two open `priority:p0` issues are gates (#442, #451), both decided by the owner on 2026-12-13. M8-GATE: `status: go`. |
+| Preflight, clean clone of `main` at `bba1e73` | `sha256sum --check SHA256SUMS` 18/18; tag, GitHub release and registry version all absent |
+| Tag | `v0.1.0-beta.8` (annotated, tag object `d29ceb4c`) → `1e96d14`, pushed |
+| Publish | `npm publish` of the attested tarball with `--tag beta`; npm answered `PUT 202` ("Your package is being processed") and the version appeared on the registry at 13:05:36 UTC — the call is asynchronous |
+| Registry copy | A fresh download is byte-identical to the attested tarball: 208,959 bytes, sha256 `8d678a55…`, sha1 `c54bd44a…`; `dist.integrity` is the sha512 `Pj4sPVmu…` |
+| Dist-tags | `beta → 0.1.0-beta.8`; `latest → 0.1.0-beta.4` (unchanged) |
+| GitHub | Prerelease [`v0.1.0-beta.8`](https://github.com/ther12k/lugas/releases/tag/v0.1.0-beta.8) with 4 assets (tarball, `SHA256SUMS`, `provenance.json`, `sbom.json`), each identical to the committed file |
+
+**Not executed: the installed-package battery (checklist step 5).** The step's
+download-and-compare and dist-tag parts are covered above. What has not run is
+`bun add lugas@0.1.0-beta.8` from the registry followed by the root and client
+export checks and `bunx lugas --version`. It needs a clean machine, and none
+was available: the laptop is excluded as a test host by owner instruction,
+`velqu-bench` belongs to another project's test runs, and each of the other
+three Instabox accounts holds one suspended box belonging to another project
+(the free plan allows a single machine). The registry bytes are identical to
+the attested bytes that passed the exact-artifact consumer battery
+(`tests/release/package-consumers/installed-consumers.test.ts`), so this is a
+registry-path confirmation of an already-qualified artifact — but it is still
+open, and where it runs is the owner's call.

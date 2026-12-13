@@ -53,7 +53,7 @@ bun run start:dist                  # bun --conditions=lugas-dist server/main.ts
 bun run verify:modes                # proves both modes answer identically (same package version, same responses)
 ```
 
-Two accuracy notes. The `lugas-dist` condition comes from the dual-distribution package exports in this repository — the locally packed candidate carries it; the published `0.1.0-beta.5` npm package predates it. And this is a compatibility demonstration, not a benchmark: `verify:modes` compares responses and version identity only. Production bundling (`start:built`) is a separate path — bundling resolves Lugas imports at build time, so a runtime condition no longer selects anything there.
+Two accuracy notes. The `lugas-dist` condition comes from the dual-distribution package exports in this repository — the locally packed candidate carries it, and so has the npm package since `0.1.0-beta.8`. And this is a compatibility demonstration, not a benchmark: `verify:modes` compares responses and version identity only. Production bundling (`start:built`) is a separate path — bundling resolves Lugas imports at build time, so a runtime condition no longer selects anything there.
 
 ## Test coverage
 
