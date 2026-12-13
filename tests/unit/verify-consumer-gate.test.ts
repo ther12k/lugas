@@ -52,10 +52,32 @@ describe("verify wiring (CA-26)", () => {
   test("verify.ts runs both gates and typechecks via bun x, never bunx", () => {
     const verify = read("scripts/verify.ts");
     expect(verify).toContain("mainTestCommand()");
-    expect(verify).toContain("consumerTestCommand()");
     expect(verify).toContain('"bun", "x", "tsc"');
     expect(verify).not.toContain('"bunx"');
     expect(verify).not.toContain("bunx tsc");
+  });
+
+  test("verify.ts routes consumers through verify:consumers so missing suites fail closed", () => {
+    const verify = read("scripts/verify.ts");
+    // Raw consumerTestCommand() here would bypass the existsSync guard in
+    // verify-consumers.ts; bun test ORs positional filters, so a missing
+    // suite would still exit 0 on the remaining files.
+    expect(verify).toContain('["consumers", ["bun", "run", "verify:consumers"]]');
+    expect(verify).not.toContain("consumerTestCommand()");
+  });
+
+  test("verify-consumers.ts fails closed on a missing consumer suite", () => {
+    const gate = read("scripts/verify-consumers.ts");
+    expect(gate).toContain("existsSync");
+    expect(gate).toContain("CONSUMER_TEST_FILES.filter");
+    expect(gate).toContain("process.exit(1)");
+  });
+
+  test("no package.json script assumes a bunx binary", () => {
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    for (const script of Object.values(pkg.scripts)) {
+      expect(script).not.toContain("bunx");
+    }
   });
 
   test("benchmark type-cost check does not assume bunx", () => {
@@ -67,6 +89,13 @@ describe("verify wiring (CA-26)", () => {
     expect(pkg.scripts["verify:consumers"]).toBe("bun run scripts/verify-consumers.ts");
     expect(pkg.scripts["test"]).toBe("bun run scripts/run-tests.ts");
     expect(pkg.scripts["verify"]).toBe("bun run scripts/verify.ts");
+  });
+
+  test("verify.ts help interpolates the consumer timeout; run-tests spawns at repo root", () => {
+    const verify = read("scripts/verify.ts");
+    expect(verify).toContain("--timeout ${CONSUMER_TIMEOUT_MS}");
+    expect(verify).not.toContain("--timeout 60000");
+    expect(read("scripts/run-tests.ts")).toContain("cwd: root");
   });
 
   test("CI runs the full verify gate, so the consumer gate is fail-closed there", () => {
