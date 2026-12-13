@@ -40,7 +40,10 @@ export function mainTestCommand(extraArgv: readonly string[] = []): string[] {
   return [
     "bun",
     "test",
-    ...CONSUMER_TEST_FILES.flatMap((file) => ["--path-ignore-patterns", `**/${file.split("/").pop()}`]),
+    // Anchor to the full repo-relative path: a basename-only glob would
+    // silently drop any other suite sharing a generic basename (e.g. a
+    // second consumers.test.ts) from the main run without adding it here.
+    ...CONSUMER_TEST_FILES.flatMap((file) => ["--path-ignore-patterns", `**/${file}`]),
     ...extraArgv,
   ];
 }

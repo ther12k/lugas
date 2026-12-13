@@ -36,11 +36,15 @@ describe("consumer gate definition (CA-26)", () => {
     for (const file of CONSUMER_TEST_FILES) expect(command).toContain(file);
   });
 
-  test("main test command excludes every consumer suite", () => {
-    const command = mainTestCommand().join(" ");
-    for (const file of CONSUMER_TEST_FILES) {
-      expect(command).toContain(`--path-ignore-patterns **/${file.split("/").pop()}`);
-    }
+  test("main test command excludes every consumer suite by full repo-relative path", () => {
+    const command = mainTestCommand();
+    const patterns = command.flatMap((arg, i) =>
+      arg === "--path-ignore-patterns" ? [command[i + 1]] : [],
+    );
+    // Full-path anchor, never basename-only: a generic basename glob
+    // (e.g. **/consumers.test.ts) would silently drop a same-named
+    // suite in another directory from every gate.
+    expect(patterns).toEqual(CONSUMER_TEST_FILES.map((file) => `**/${file}`));
   });
 });
 
