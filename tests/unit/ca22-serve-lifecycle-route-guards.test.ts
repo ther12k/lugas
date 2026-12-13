@@ -8,14 +8,6 @@ import { defineApp, route, service, websocket } from "../../src";
 
 const okRoute = { "/work": { GET: route({ handler: () => Response.json({ ok: true }) }) } };
 
-async function waitFor(cond: () => boolean, ms = 2_000): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!cond()) {
-    if (Date.now() > deadline) throw new Error("waitFor timed out");
-    await Bun.sleep(5);
-  }
-}
-
 /** Diagnostic codes ride on error.code, not the message — pin the code. */
 function expectDiagnosticCode(fn: () => unknown, code: string): void {
   let thrown: unknown;
@@ -51,18 +43,18 @@ describe("CA-22 serve() validation order + rollback", () => {
     expect(initCount).toBe(0);
   });
 
-  test("3. Bun.serve() failure rolls back in reverse order, primary error preserved when dispose throws", async () => {
+  test("3. Bun.serve() bind failure runs no init and needs no rollback (bind-first)", async () => {
     const blocker = Bun.serve({ port: 0, fetch: () => new Response("x") });
-    const disposed: string[] = [];
+    const events: string[] = [];
     try {
       const app = defineApp({
         services: {
-          a: service({ name: "a", value: {}, init: () => {}, dispose: () => { disposed.push("a"); } }),
+          a: service({ name: "a", value: {}, init: () => { events.push("init a"); }, dispose: () => { events.push("dispose a"); } }),
           b: service({
             name: "b",
             value: {},
-            init: () => {},
-            dispose: () => { disposed.push("b"); throw new Error("dispose b failed"); },
+            init: () => { events.push("init b"); },
+            dispose: () => { events.push("dispose b"); throw new Error("dispose b failed"); },
           }),
         },
         routes: okRoute,
@@ -75,8 +67,10 @@ describe("CA-22 serve() validation order + rollback", () => {
       }
       expect(thrown).toBeInstanceOf(Error);
       expect((thrown as Error).message).not.toContain("dispose b failed");
-      await waitFor(() => disposed.length === 2);
-      expect(disposed).toEqual(["b", "a"]);
+      // No init ran, so nothing exists to roll back — and no async
+      // disposal can land on a later retry (Dot P1, test 7c).
+      await Bun.sleep(50);
+      expect(events).toEqual([]);
     } finally {
       blocker.stop(true);
     }
@@ -198,8 +192,9 @@ describe("CA-22 traffic gate settling", () => {
           value: {},
           init: () => {
             initCalls += 1;
-            // First init succeeds fast; the retry init stays pending.
-            if (initCalls === 2) return new Promise<void>((r) => { resolveRetryInit = r; });
+            // Bind-first: the failed attempt never inits; the retry init
+            // (call 1) stays pending.
+            return new Promise<void>((r) => { resolveRetryInit = r; });
           },
           dispose: () => { disposed.push("db"); },
         }),
@@ -208,11 +203,12 @@ describe("CA-22 traffic gate settling", () => {
     });
     let server: ReturnType<typeof app.serve> | undefined;
     try {
-      // Bun.serve() throws (EADDRINUSE) after init succeeded -> rollback.
+      // Bun.serve() throws (EADDRINUSE) before any init (bind-first).
       expect(() => app.serve({ port: blocker.port! })).toThrow();
-      await waitFor(() => disposed.length === 1);
-      // Retry with pending async init: gate must be re-armed, not settled
-      // by the failed attempt's lifecycle.ready resolution.
+      expect(initCalls).toBe(0);
+      expect(disposed).toEqual([]);
+      // Retry with pending async init: gate must be armed unsettled, not
+      // settled by anything from the failed attempt.
       server = app.serve({ port: 0, development: false });
       const readyBefore = await fetch(`${server.url.origin}/ready`);
       expect(readyBefore.status).toBe(503);
@@ -234,6 +230,52 @@ describe("CA-22 traffic gate settling", () => {
         resolveRetryInit();
         await server.lugasLifecycle.shutdown("test");
       }
+    }
+  });
+
+  test("7c. immediate retry in catch after bind failure: old rollback must not dispose the retry's service", async () => {
+    const blocker = Bun.serve({ port: 0, fetch: () => new Response("x") });
+    const db = { open: false };
+    let initCalls = 0;
+    let disposeCalls = 0;
+    const app = defineApp({
+      health: true,
+      services: {
+        db: service({
+          name: "db",
+          value: db,
+          init: () => { initCalls += 1; db.open = true; },
+          // Async dispose: a rollback from the failed attempt lands late.
+          dispose: async () => { disposeCalls += 1; await Bun.sleep(20); db.open = false; },
+        }),
+      },
+      routes: {
+        "/work": { GET: route({ handler: () => Response.json({ open: db.open }) }) },
+      },
+    });
+    let server: ReturnType<typeof app.serve> | undefined;
+    try {
+      try {
+        app.serve({ port: blocker.port! });
+        throw new Error("expected bind failure");
+      } catch {
+        // Immediate retry in the catch, WITHOUT waiting for any rollback
+        // disposal from the failed attempt to settle.
+        server = app.serve({ port: 0, development: false });
+      }
+      await server.lugasLifecycle.ready;
+      // Give a late rollback dispose every chance to land before probing.
+      await Bun.sleep(75);
+      const ready = await fetch(`${server.url.origin}/ready`);
+      expect(ready.status).toBe(200);
+      const work = await fetch(`${server.url.origin}/work`);
+      expect(work.status).toBe(200);
+      expect(await work.json()).toEqual({ open: true });
+      expect(initCalls).toBe(1); // bind failure must not have run init at all
+      expect(disposeCalls).toBe(0);
+    } finally {
+      blocker.stop(true);
+      if (server !== undefined) await server.lugasLifecycle.shutdown("test");
     }
   });
 });

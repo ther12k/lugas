@@ -44,8 +44,9 @@ function safeNotFound(
  * configuration: routing structure was snapshotted, classified, and compiled
  * exactly once inside `defineApp()` (see prepareApp).
  *
- * Lifecycle (M7-004, ADR-0020): service `init` hooks start immediately and
- * Lugas handlers are gated on their completion (see prepareApp), so no Lugas
+ * Lifecycle (M7-004, ADR-0020): service `init` hooks start once the bind
+ * succeeds (a failed bind runs no init) and Lugas handlers are gated on
+ * their completion (see prepareApp), so no Lugas
  * handler executes before the services it uses are ready. The server handle
  * gains `lugasLifecycle`: `ready`, idempotent `shutdown()` (stop accepting →
  * drain under deadline → reverse-order disposal → distinct outcomes),
@@ -90,6 +91,49 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { routes: wsHub.routes.size },
     });
   }
+  // M8-001 (ADR-0022): the CORS policy also covers the fetch fallback —
+  // unmatched paths AND method-mismatched requests (including preflights on
+  // paths without a declared OPTIONS entry) arrive here through Bun's own
+  // routing. A user-supplied fetch is wrapped with the same policy.
+  // M8-003 (ADR-0024): logging wraps inside CORS (outermost stays CORS so
+  // preflights are not access-logged) and outside the fallback logic.
+  // M9-004: the not-found fallback is a pipeline response, so the
+  // secure-headers policy covers it (fill-if-absent, ADR-0029).
+  const secureFallback = prepared.secureHeaders !== undefined && userFetch === undefined
+    ? (request: Request): Response | Promise<Response> => {
+        const out: Response | Promise<Response> = safeNotFound(prepared.notFound)(request);
+        return out instanceof Response ? applySecureHeaders(prepared.secureHeaders!, out) : Promise.resolve(out).then((r) => applySecureHeaders(prepared.secureHeaders!, r));
+      }
+    : undefined;
+  const plainFallback = secureFallback ?? ((request: Request) => safeNotFound(prepared.notFound)(request));
+  // M9-006 (ADR-0032): the not-found fallback reports telemetry too
+  // (route "-"); request ids reuse the logging pipeline's convention.
+  const baseFetchUnwrapped: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response> =
+    userFetch ?? plainFallback;
+  const baseFetch =
+    prepared.telemetry !== undefined && userFetch === undefined
+      ? wrapTelemetryFallback(prepared.telemetry, prepared.telemetryRegistry, undefined, baseFetchUnwrapped)
+      : baseFetchUnwrapped;
+  const loggedFetch = prepared.logging !== undefined ? wrapLogFallback(prepared.logging, baseFetch) : baseFetch;
+  const fetchHandler = prepared.cors !== undefined ? corsWrapFallback(prepared.cors, loggedFetch) : loggedFetch;
+
+  // CA-22 (Dot review round): bind BEFORE starting the lifecycle. A
+  // Bun.serve() failure (e.g. EADDRINUSE) then runs no service init at
+  // all, so there is no asynchronous rollback disposal that could land
+  // after an immediate retry in the caller's catch block and dispose
+  // the retry's (same-object) services underneath a settled traffic
+  // gate. The gate stays closed until init settles: serveApp arms it
+  // synchronously below, in the same tick as the bind, so no request
+  // handler can interleave (JS single thread) and observe the
+  // pre-arming gate.
+  const server = Bun.serve({
+    ...options,
+    routes: prepared.bunRoutes,
+    fetch: fetchHandler,
+    ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
+  } as Bun.Serve.Options<any>) as Bun.Server<unknown>;
+  if (wsHub !== null) wsHub.serverRef.current = server;
+  serverRef.current = server;
   const lifecycle = startLifecycle({
     serverRef,
     services: prepared.lifecycleServices,
@@ -119,51 +163,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       console.error(`[lugas] service initialization failed: ${error instanceof Error ? error.message : String(error)}`);
     },
   });
-  // M8-001 (ADR-0022): the CORS policy also covers the fetch fallback —
-  // unmatched paths AND method-mismatched requests (including preflights on
-  // paths without a declared OPTIONS entry) arrive here through Bun's own
-  // routing. A user-supplied fetch is wrapped with the same policy.
-  // M8-003 (ADR-0024): logging wraps inside CORS (outermost stays CORS so
-  // preflights are not access-logged) and outside the fallback logic.
-  // M9-004: the not-found fallback is a pipeline response, so the
-  // secure-headers policy covers it (fill-if-absent, ADR-0029).
-  const secureFallback = prepared.secureHeaders !== undefined && userFetch === undefined
-    ? (request: Request): Response | Promise<Response> => {
-        const out: Response | Promise<Response> = safeNotFound(prepared.notFound)(request);
-        return out instanceof Response ? applySecureHeaders(prepared.secureHeaders!, out) : Promise.resolve(out).then((r) => applySecureHeaders(prepared.secureHeaders!, r));
-      }
-    : undefined;
-  const plainFallback = secureFallback ?? ((request: Request) => safeNotFound(prepared.notFound)(request));
-  // M9-006 (ADR-0032): the not-found fallback reports telemetry too
-  // (route "-"); request ids reuse the logging pipeline's convention.
-  const baseFetchUnwrapped: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response> =
-    userFetch ?? plainFallback;
-  const baseFetch =
-    prepared.telemetry !== undefined && userFetch === undefined
-      ? wrapTelemetryFallback(prepared.telemetry, prepared.telemetryRegistry, undefined, baseFetchUnwrapped)
-      : baseFetchUnwrapped;
-  const loggedFetch = prepared.logging !== undefined ? wrapLogFallback(prepared.logging, baseFetch) : baseFetch;
-  const fetchHandler = prepared.cors !== undefined ? corsWrapFallback(prepared.cors, loggedFetch) : loggedFetch;
-
-
-  // CA-22: a Bun.serve() failure rolls initialized services back through
-  // lifecycle shutdown (reverse-order disposal of only the services whose
-  // init succeeded; a secondary dispose throw is recorded in the shutdown
-  // outcome, never masking the primary error) before rethrowing.
-  let server: Bun.Server<unknown>;
-  try {
-    server = Bun.serve({
-      ...options,
-      routes: prepared.bunRoutes,
-      fetch: fetchHandler,
-      ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
-    } as Bun.Serve.Options<any>) as Bun.Server<unknown>;
-  } catch (error) {
-    void lifecycle.shutdown("startup-failure").catch(() => undefined);
-    throw error;
-  }
-  if (wsHub !== null) wsHub.serverRef.current = server;
-  serverRef.current = server;
   // CA-22 review round: shared prepared-state mutations happen only after
   // Bun.serve() succeeds, so a failed serve() leaves no trace for a retry.
   // (JS is single-threaded and serveApp returns synchronously, so no
@@ -176,9 +175,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // When no lifecycle services are registered, the gate remains settled
   // immediately. A settled gate is never reset — a second serve() of an
   // already-ready app must not re-hold traffic. Only an unsettled gate
-  // (first serve, or retry after startup failure) is (re-)armed. Arming
-  // here (not before Bun.serve) ensures a Bun.serve() failure cannot
-  // settle the gate via the rolled-back lifecycle's ready resolution.
+  // (first serve, or retry after startup failure) is (re-)armed.
   if (prepared.lifecycleServices.length > 0 && !prepared.trafficGate.settled) {
     prepared.trafficGate.gate = lifecycle.ready;
     void lifecycle.ready.then(
