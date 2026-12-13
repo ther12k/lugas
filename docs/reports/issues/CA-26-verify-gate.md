@@ -48,13 +48,18 @@ portability defects, both observed 2026-12-13:
     the consumer suites with `--timeout 60000` and fails closed if a
     listed suite file is missing.
   - `bun run verify` runs BOTH gates as named checks (`test`,
-    `consumers`); CI (`.github/workflows/ci.yml`) runs `bun run verify`,
-    so the consumer gate is fail-closed in CI with no workflow edit.
+    `consumers`); the `consumers` check routes through
+    `bun run verify:consumers` so the missing-suite `existsSync` guard
+    applies there too. CI (`.github/workflows/ci.yml`) runs
+    `bun run verify`, so the consumer gate is fail-closed in CI with no
+    workflow edit.
   - No test is skipped or dropped; the split only changes which
     invocation owns the suites and their timeout budget.
-- **Pins:** `tests/unit/verify-consumer-gate.test.ts` (8 tests) pins file
-  existence, timeout ≥ 30s, exclusion from the main run, both-gates wiring
-  in `verify.ts`, no `bunx` invocation, package.json scripts, and CI
+- **Pins:** `tests/unit/verify-consumer-gate.test.ts` (12 tests) pins file
+  existence, timeout ≥ 30s, full-path exclusion from the main run,
+  both-gates wiring in `verify.ts` (consumers routed through
+  `verify:consumers`), the `existsSync` fail-closed guard, zero `bunx`
+  across all package.json scripts, package.json script routing, and CI
   running the full verify gate.
 
 ## Files changed
@@ -96,6 +101,43 @@ added). No `src/` runtime/API edits. No workflow edits.
 - `bun run test tests/package/` → 12 pass / 0 fail across 4 files
   (client-export and consumer-types correctly excluded).
 - `bun run scripts/verify.ts --help` → lists build/typecheck/test/consumers.
+- `git diff --check` → clean.
+
+## Review round (Gemini pre-push, CHANGES REQUESTED 78/100, 2026-12-13)
+
+Two gate-integrity findings, both fixed before push:
+
+1. **[HIGH] Basename-only ignore glob.** `mainTestCommand()` used
+   `--path-ignore-patterns **/<basename>`; a future suite sharing a
+   generic basename (e.g. another `consumers.test.ts`) would have been
+   silently dropped from every gate. Now anchored to the full
+   repo-relative path (`**/${file}`), pinned by exact-pattern assertion.
+   Verified empirically: `bun run test tests/package/` still excludes
+   client-export and consumer-types (12 pass / 4 files), and a temporary
+   same-basename probe at `tests/unit/consumers.test.ts` ran and passed
+   under `bun run test` (probe removed after).
+2. **[HIGH] `verify.ts` bypassed the fail-closed guard.** The `consumers`
+   check invoked `consumerTestCommand()` directly; since `bun test` ORs
+   positional filters, a missing/renamed suite would still exit 0. It now
+   routes through `["bun", "run", "verify:consumers"]`, so the
+   `existsSync` guard applies in `bun run verify` and CI.
+
+Also addressed: pin for zero `bunx` across all package.json scripts, pin
+for the `existsSync`/`process.exit(1)` guard, `verify.ts` help
+interpolates `${CONSUMER_TIMEOUT_MS}`, `scripts/run-tests.ts` spawns with
+`cwd: root`. Pin suite grew 8 → 12 tests.
+
+Review-round verification (VM load ~8.2–10.5 on 4 cores — not quiet host):
+
+- `bun run test tests/package/` → 12 pass / 0 fail across 4 files in
+  60.9s (client-export and consumer-types excluded by full-path glob).
+- Same-basename probe `bun run test tests/unit/consumers.test.ts` →
+  1 pass / 0 fail (not dropped), probe file removed.
+- `bun test tests/unit/verify-consumer-gate.test.ts` → 12 pass / 0 fail.
+- `bun run scripts/verify.ts --help` → consumers line shows
+  `bun run verify:consumers (consumer suites, --timeout 60000)`.
+- `bun run verify:consumers` → 15 pass / 0 fail across 4 files in 25.4s,
+  load 10.41 at start.
 - `git diff --check` → clean.
 
 ## Security considerations
