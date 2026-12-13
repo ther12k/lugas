@@ -129,16 +129,17 @@ Attestation run above (1042 / 21 / 0 on the baseline host, CI parity), plus CI o
 
 ## Owner decisions (2026-12-13)
 
-Both open decisions were put to the owner directly and answered the same day:
+Each open decision was put to the owner directly and answered the same day:
 
 1. **#451 — HOLD stable 0.1.0.** `latest` stays at `0.1.0-beta.4`; #452–#463 stay blocked until that gate closes and the owner dispatches them.
 2. **Tag + publish — authorized and executed.** Scope as authorized: tag `v0.1.0-beta.8` at `1e96d14` and push; `npm publish` the attested tarball as dist-tag `beta`; verify the registry copy byte-for-byte; cut the GitHub prerelease with the attested artifacts. A `latest` move was not authorized and was not performed.
+3. **Checklist step 5 — run it on another account, as one-shot sandboxes** (offered: resume a suspended box, another account, or skip). **#442 closes once the result is recorded.**
 
 ## Release record (2026-12-13)
 
 | Step | Result |
 |---|---|
-| Checklist owner checks | Compatibility: [run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638) green 6/6 on `1e96d14`, 14 steps in every cell. Open P0/P1 defects: none — the two open `priority:p0` issues are gates (#442, #451), both decided by the owner on 2026-12-13. M8-GATE: `status: go`. |
+| Checklist owner checks | Compatibility: [run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638) green 6/6 on `1e96d14`, 14 steps in every cell. Open P0/P1 defects: none. The open `priority:p0` issues are gates (#442, #451), decided by the owner on 2026-12-13; the open `priority:p1` issues (#452–#456) are post-stable feature, integration and CI work blocked on #451, not defects. M8-GATE: `status: go`. |
 | Preflight, clean clone of `main` at `bba1e73` | `sha256sum --check SHA256SUMS` 18/18; tag, GitHub release and registry version all absent |
 | Tag | `v0.1.0-beta.8` (annotated, tag object `d29ceb4c`) → `1e96d14`, pushed |
 | Publish | `npm publish` of the attested tarball with `--tag beta`; npm answered `PUT 202` ("Your package is being processed") and the version appeared on the registry at 13:05:36 UTC — the call is asynchronous |
@@ -146,15 +147,28 @@ Both open decisions were put to the owner directly and answered the same day:
 | Dist-tags | `beta → 0.1.0-beta.8`; `latest → 0.1.0-beta.4` (unchanged) |
 | GitHub | Prerelease [`v0.1.0-beta.8`](https://github.com/ther12k/lugas/releases/tag/v0.1.0-beta.8) with 4 assets (tarball, `SHA256SUMS`, `provenance.json`, `sbom.json`), each identical to the committed file |
 
-**Not executed: the installed-package battery (checklist step 5).** The step's
-download-and-compare and dist-tag parts are covered above. What has not run is
-`bun add lugas@0.1.0-beta.8` from the registry followed by the root and client
-export checks and `bunx lugas --version`. It needs a clean machine, and none
-was available: the laptop is excluded as a test host by owner instruction,
-`velqu-bench` belongs to another project's test runs, and each of the other
-three Instabox accounts holds one suspended box belonging to another project
-(the free plan allows a single machine). The registry bytes are identical to
-the attested bytes that passed the exact-artifact consumer battery
-(`tests/release/package-consumers/installed-consumers.test.ts`), so this is a
-registry-path confirmation of an already-qualified artifact — but it is still
-open, and where it runs is the owner's call.
+**Checklist step 5 — registry acceptance, executed 2026-12-13.** The owner chose the host: one-shot Instabox sandboxes (created, used, deleted), not the laptop and not a resumed box. Linux x86-64, Bun 1.4.4, npm 10.9.9; a throwaway directory with private Bun and npm caches, so the package had to come from the registry.
+
+| Check | Result |
+|---|---|
+| Registry tarball vs attested digest (`npm pack lugas@0.1.0-beta.8`) | sha256 `8d678a55…` OK |
+| `bun add lugas@0.1.0-beta.8` from the registry | installed; resolves inside the consumer's `node_modules/lugas` |
+| Installed tree vs the registry tarball (`diff -r`) | file-for-file identical, 222 of 222 files |
+| Root and client exports | `defineApp` and `createClient` are functions |
+| CLI | `bunx lugas --version` prints `lugas v0.1.0-beta.8` |
+| Dist-tags | `beta → 0.1.0-beta.8`; `latest → 0.1.0-beta.4` |
+
+**Finding: Bun installs a missing package by itself, at `latest`.** The first
+run asked whether `lugas` was visible before anything was installed, and the
+answer was a path inside Bun's cache: in a project with no `node_modules`,
+Bun 1.4.4 downloads a bare package it cannot find when it is first imported
+or resolved, at the `latest` tag — here `0.1.0-beta.4` — and reports nothing.
+With `node_modules` present and `lugas` absent it fails with `Cannot find
+package 'lugas'`; a dependency declared in `package.json` is honored. The
+table above does not depend on this: the installed version is asserted, and
+the installed tree is identical to the attested bytes. The repo's
+exact-artifact tests assert that `lugas` resolves inside the consumer's
+install, so Bun's cache cannot satisfy them. It does affect users — because
+`latest` intentionally lags, importing `lugas` before installing it runs a
+four-prerelease-old build — so `docs/getting-started.md` now says to install
+first ([#488](https://github.com/ther12k/lugas/pull/488)).
