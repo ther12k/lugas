@@ -90,8 +90,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { routes: wsHub.routes.size },
     });
   }
-  if (typeof ceiling === "number") prepared.budgets.ceilingRef.current = ceiling;
-
   const lifecycle = startLifecycle({
     serverRef,
     services: prepared.lifecycleServices,
@@ -121,25 +119,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       console.error(`[lugas] service initialization failed: ${error instanceof Error ? error.message : String(error)}`);
     },
   });
-  // Hold traffic until initialization settles; a startup failure answers
-  // held requests with a redacted 503 problem (see prepareApp gateHandler).
-  // When no lifecycle services are registered, the gate remains settled immediately.
-  // CA-22: a settled gate is never reset — a second serve() of an
-  // already-ready app must not re-hold traffic. Only an unsettled gate
-  // (first serve, or retry after startup failure) is (re-)armed.
-  if (prepared.lifecycleServices.length > 0 && !prepared.trafficGate.settled) {
-    prepared.trafficGate.gate = lifecycle.ready;
-    void lifecycle.ready.then(
-      () => {
-        prepared.trafficGate.settled = true;
-      },
-      () => {
-        prepared.trafficGate.settled = false; // startup failure: readiness stays 503
-      },
-    );
-  }
-
-
   // M8-001 (ADR-0022): the CORS policy also covers the fetch fallback —
   // unmatched paths AND method-mismatched requests (including preflights on
   // paths without a declared OPTIONS entry) arrive here through Bun's own
@@ -185,6 +164,32 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   }
   if (wsHub !== null) wsHub.serverRef.current = server;
   serverRef.current = server;
+  // CA-22 review round: shared prepared-state mutations happen only after
+  // Bun.serve() succeeds, so a failed serve() leaves no trace for a retry.
+  // (JS is single-threaded and serveApp returns synchronously, so no
+  // request handler can run before this arming.)
+  // The body ceiling from a failed serve() must not leak onto a retry
+  // that omits maxRequestBodySize.
+  if (typeof ceiling === "number") prepared.budgets.ceilingRef.current = ceiling;
+  // Hold traffic until initialization settles; a startup failure answers
+  // held requests with a redacted 503 problem (see prepareApp gateHandler).
+  // When no lifecycle services are registered, the gate remains settled
+  // immediately. A settled gate is never reset — a second serve() of an
+  // already-ready app must not re-hold traffic. Only an unsettled gate
+  // (first serve, or retry after startup failure) is (re-)armed. Arming
+  // here (not before Bun.serve) ensures a Bun.serve() failure cannot
+  // settle the gate via the rolled-back lifecycle's ready resolution.
+  if (prepared.lifecycleServices.length > 0 && !prepared.trafficGate.settled) {
+    prepared.trafficGate.gate = lifecycle.ready;
+    void lifecycle.ready.then(
+      () => {
+        prepared.trafficGate.settled = true;
+      },
+      () => {
+        prepared.trafficGate.settled = false; // startup failure: readiness stays 503
+      },
+    );
+  }
 
   const lifecycleHandle: LugasLifecycle = {
     ready: lifecycle.ready,

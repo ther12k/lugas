@@ -16,6 +16,19 @@ async function waitFor(cond: () => boolean, ms = 2_000): Promise<void> {
   }
 }
 
+/** Diagnostic codes ride on error.code, not the message — pin the code. */
+function expectDiagnosticCode(fn: () => unknown, code: string): void {
+  let thrown: unknown;
+  try {
+    fn();
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(Error);
+  expect((thrown as { code?: string }).code).toBe(code);
+  expect((thrown as Error).message).toMatch(/collides/);
+}
+
 describe("CA-22 serve() validation order + rollback", () => {
   test("1. invalid body config (LUGAS_BODY_003) rejects before lifecycle init", () => {
     let initCount = 0;
@@ -108,9 +121,16 @@ describe("CA-22 traffic gate settling", () => {
     try {
       const before = await fetch(`${server.url.origin}/ready`);
       expect(before.status).toBe(503);
+      const workPromise = fetch(`${server.url.origin}/work`);
+      const held = await Promise.race([
+        workPromise.then(() => "completed" as const),
+        Bun.sleep(75).then(() => "held" as const),
+      ]);
+      expect(held).toBe("held");
       resolveInit();
       await server.lugasLifecycle.ready;
-      await waitFor(() => true);
+      const work = await workPromise;
+      expect(work.status).toBe(200);
       const after = await fetch(`${server.url.origin}/ready`);
       expect(after.status).toBe(200);
     } finally {
@@ -162,6 +182,58 @@ describe("CA-22 traffic gate settling", () => {
       resolveSecondInit();
       await second.lugasLifecycle.shutdown("test");
       await first.lugasLifecycle.shutdown("test");
+    }
+  });
+
+  test("7b. Bun.serve() failure does not settle gate; retry re-arms until init resolves", async () => {
+    const blocker = Bun.serve({ port: 0, fetch: () => new Response("x") });
+    let initCalls = 0;
+    let resolveRetryInit!: () => void;
+    const disposed: string[] = [];
+    const app = defineApp({
+      health: true,
+      services: {
+        db: service({
+          name: "db",
+          value: {},
+          init: () => {
+            initCalls += 1;
+            // First init succeeds fast; the retry init stays pending.
+            if (initCalls === 2) return new Promise<void>((r) => { resolveRetryInit = r; });
+          },
+          dispose: () => { disposed.push("db"); },
+        }),
+      },
+      routes: okRoute,
+    });
+    let server: ReturnType<typeof app.serve> | undefined;
+    try {
+      // Bun.serve() throws (EADDRINUSE) after init succeeded -> rollback.
+      expect(() => app.serve({ port: blocker.port! })).toThrow();
+      await waitFor(() => disposed.length === 1);
+      // Retry with pending async init: gate must be re-armed, not settled
+      // by the failed attempt's lifecycle.ready resolution.
+      server = app.serve({ port: 0, development: false });
+      const readyBefore = await fetch(`${server.url.origin}/ready`);
+      expect(readyBefore.status).toBe(503);
+      const workPromise = fetch(`${server.url.origin}/work`);
+      const held = await Promise.race([
+        workPromise.then(() => "completed" as const),
+        Bun.sleep(75).then(() => "held" as const),
+      ]);
+      expect(held).toBe("held");
+      resolveRetryInit();
+      await server.lugasLifecycle.ready;
+      const work = await workPromise;
+      expect(work.status).toBe(200);
+      const readyAfter = await fetch(`${server.url.origin}/ready`);
+      expect(readyAfter.status).toBe(200);
+    } finally {
+      blocker.stop(true);
+      if (server !== undefined) {
+        resolveRetryInit();
+        await server.lugasLifecycle.shutdown("test");
+      }
     }
   });
 });
@@ -224,39 +296,82 @@ describe("CA-22 lifecycle slot keying", () => {
     }
     expect(disposed).toEqual(["replica", "primary"]);
   });
+
+  test("9b. __proto__ map key fills an own slot, no prototype mutation", async () => {
+    const app = defineApp({
+      services: Object.fromEntries([
+        ["__proto__", service({ name: "db", value: { id: "proto-value" }, init: () => {} })],
+      ]),
+      routes: {
+        "/who": {
+          GET: route({
+            handler: (ctx) =>
+              Response.json({
+                own: Object.prototype.hasOwnProperty.call(ctx.services, "__proto__"),
+                id: (ctx.services as any)["__proto__"]?.id ?? null,
+              }),
+          }),
+        },
+      },
+    } as never);
+    const server = app.serve({ port: 0, development: false });
+    try {
+      await server.lugasLifecycle.ready;
+      const res = await fetch(`${server.url.origin}/who`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ own: true, id: "proto-value" });
+      expect(({} as any).id).toBeUndefined();
+    } finally {
+      await server.lugasLifecycle.shutdown("test");
+    }
+  });
 });
 
 describe("CA-22 health/OpenAPI generated-path ownership", () => {
   const openapi = { document: { title: "t", version: "1" } } as never;
 
   test("10a. health path colliding with openapi doc path fails closed", () => {
-    expect(() =>
-      defineApp({
-        openapi,
-        health: { livenessPath: "/openapi.json", readinessPath: "/ready" },
-        routes: okRoute,
-      }),
-    ).toThrow(/collides/);
+    expectDiagnosticCode(
+      () => defineApp({ openapi, health: { livenessPath: "/openapi.json", readinessPath: "/ready" }, routes: okRoute }),
+      "LUGAS_OPENAPI_002",
+    );
   });
 
   test("10b. openapi UI path colliding with health readiness fails closed (reverse order)", () => {
-    expect(() =>
-      defineApp({
-        health: true,
-        openapi: { document: { title: "t", version: "1" }, ui: { path: "/ready" } } as never,
-        routes: okRoute,
-      }),
-    ).toThrow(/collides/);
+    expectDiagnosticCode(
+      () =>
+        defineApp({
+          health: true,
+          openapi: { document: { title: "t", version: "1" }, ui: { path: "/ready" } } as never,
+          routes: okRoute,
+        }),
+      "LUGAS_OPENAPI_002",
+    );
   });
 
   test("10c. trailing-slash variant cannot bypass cross-validation", () => {
-    expect(() =>
-      defineApp({
-        openapi,
-        health: { livenessPath: "/health", readinessPath: "/openapi.json/" },
-        routes: okRoute,
-      }),
-    ).toThrow(/collides/);
+    expectDiagnosticCode(
+      () => defineApp({ openapi, health: { livenessPath: "/health", readinessPath: "/openapi.json/" }, routes: okRoute }),
+      "LUGAS_OPENAPI_002",
+    );
+  });
+
+  test("10e. health path colliding with a user route fails closed (LUGAS_HEALTH_002)", () => {
+    expectDiagnosticCode(
+      () => defineApp({ health: { livenessPath: "/work", readinessPath: "/ready" }, routes: okRoute }),
+      "LUGAS_HEALTH_002",
+    );
+  });
+
+  test("10f. multi-slash root path cannot bypass cross-validation", () => {
+    expectDiagnosticCode(
+      () =>
+        defineApp({
+          health: { livenessPath: "//", readinessPath: "/ready" },
+          routes: { "/": { GET: route({ handler: () => Response.json({ ok: true }) }) } },
+        }),
+      "LUGAS_HEALTH_002",
+    );
   });
 
   test("10d. distinct generated paths still mount", async () => {

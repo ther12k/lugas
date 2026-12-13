@@ -535,7 +535,7 @@ export function prepareApp<TServices>(config: {
   // (SPA shell paths already validate against health/OpenAPI in compileSpa;
   // no other generated endpoints exist on current main.)
   {
-    const normalizePath = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+    const normalizePath = (path: string): string => path.replace(/\/+$/, "") || "/";
     const generated: Array<{ label: string; path: string; code: "LUGAS_OPENAPI_002" | "LUGAS_HEALTH_002" }> = [];
     if (config.openapi !== undefined) {
       generated.push({ label: "openapi.path", path: config.openapi.path, code: "LUGAS_OPENAPI_002" });
