@@ -124,9 +124,11 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // Hold traffic until initialization settles; a startup failure answers
   // held requests with a redacted 503 problem (see prepareApp gateHandler).
   // When no lifecycle services are registered, the gate remains settled immediately.
-  if (prepared.lifecycleServices.length > 0) {
+  // CA-22: a settled gate is never reset — a second serve() of an
+  // already-ready app must not re-hold traffic. Only an unsettled gate
+  // (first serve, or retry after startup failure) is (re-)armed.
+  if (prepared.lifecycleServices.length > 0 && !prepared.trafficGate.settled) {
     prepared.trafficGate.gate = lifecycle.ready;
-    prepared.trafficGate.settled = false;
     void lifecycle.ready.then(
       () => {
         prepared.trafficGate.settled = true;

@@ -173,7 +173,12 @@ export function prepareApp<TServices>(config: {
   // continuation queuing (`Promise.resolve().then()`) on synchronous route returns.
   // When pending or on initialization failure (`settled === false`), the gate
   // continuation holds traffic or rejects with the 503 problem.
-  const trafficGate: { gate: Promise<void>; settled: boolean } = { gate: Promise.resolve(), settled: true };
+  // CA-22: starts unsettled iff lifecycle services exist; serveApp arms the
+  // real init promise. Without services the gate is settled immediately.
+  const trafficGate: { gate: Promise<void>; settled: boolean } = {
+    gate: Promise.resolve(),
+    settled: lifecycleServices.length === 0,
+  };
   const gateHandler = (
     handler: (request: Request) => Response | Promise<Response>,
   ): (request: Request) => Response | Promise<Response> => {

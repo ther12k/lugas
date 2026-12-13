@@ -93,3 +93,75 @@ describe("CA-22 serve() validation order + rollback", () => {
     expect(disposed).toEqual(["a"]); // shutdown must not dispose twice
   });
 });
+
+describe("CA-22 traffic gate settling", () => {
+  test("5. with lifecycle services gate starts unsettled, settles after init", async () => {
+    let resolveInit!: () => void;
+    const app = defineApp({
+      health: true,
+      services: {
+        db: service({ name: "db", value: {}, init: () => new Promise<void>((r) => { resolveInit = r; }) }),
+      },
+      routes: okRoute,
+    });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      const before = await fetch(`${server.url.origin}/ready`);
+      expect(before.status).toBe(503);
+      resolveInit();
+      await server.lugasLifecycle.ready;
+      await waitFor(() => true);
+      const after = await fetch(`${server.url.origin}/ready`);
+      expect(after.status).toBe(200);
+    } finally {
+      resolveInit();
+      await server.lugasLifecycle.shutdown("test");
+    }
+  });
+
+  test("6. without lifecycle services gate is settled immediately", async () => {
+    const app = defineApp({ health: true, routes: okRoute });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      const res = await fetch(`${server.url.origin}/ready`);
+      expect(res.status).toBe(200);
+      const work = await fetch(`${server.url.origin}/work`);
+      expect(work.status).toBe(200);
+    } finally {
+      await server.lugasLifecycle.shutdown("test");
+    }
+  });
+
+  test("7. second serve() does not reset a settled gate", async () => {
+    let initCalls = 0;
+    let resolveSecondInit!: () => void;
+    const app = defineApp({
+      health: true,
+      services: {
+        db: service({
+          name: "db",
+          value: {},
+          init: () => {
+            initCalls += 1;
+            if (initCalls === 2) return new Promise<void>((r) => { resolveSecondInit = r; });
+          },
+        }),
+      },
+      routes: okRoute,
+    });
+    const first = app.serve({ port: 0, development: false });
+    await first.lugasLifecycle.ready;
+    const second = app.serve({ port: 0, development: false });
+    try {
+      // Second init is still pending, but the settled gate must not re-hold.
+      const ready = await fetch(`${second.url.origin}/ready`);
+      expect(ready.status).toBe(200);
+      const work = await fetch(`${second.url.origin}/work`);
+      expect(work.status).toBe(200);
+    } finally {
+      resolveSecondInit();
+      await second.lugasLifecycle.shutdown("test");
+      await first.lugasLifecycle.shutdown("test");
+    }
+  });
+});
