@@ -6,9 +6,9 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
-- CA-22 salvage: `serve()` validation (`LUGAS_BODY_003`, `LUGAS_WS_002`) now
-  runs before lifecycle init, and a `Bun.serve()` failure rolls initialized
-  services back (reverse order) before rethrowing. Traffic gate starts
+- CA-22 salvage: `serve()` validation (`LUGAS_BODY_003`, `LUGAS_WS_002`) and
+  the `Bun.serve()` bind now run before lifecycle init, so a rejected or
+  unbindable `serve()` runs no service init and needs no rollback. Traffic gate starts
   unsettled iff lifecycle services exist and is never reset by a second
   `serve()`. Lifecycle service values fill the services-map key slot, not
   the descriptor name (same-name services under distinct keys no longer

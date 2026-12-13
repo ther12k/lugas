@@ -61,8 +61,8 @@ tests (incl. ETag) pass unchanged.
 
 Owned: `src/internal/serve.ts`, `src/internal/lifecycle.ts`,
 `src/internal/prepared-app.ts`,
-`tests/unit/ca22-serve-lifecycle-route-guards.test.ts` (17 regression
-tests covering the 10 required cases plus review-round cases 7b/9b/10e/10f),
+`tests/unit/ca22-serve-lifecycle-route-guards.test.ts` (18 regression
+tests covering the 10 required cases plus review-round cases 7b/7c/9b/10e/10f),
 this evidence doc, `CHANGELOG.md` `[Unreleased]`.
 No protected shared files touched; no public API changes.
 
@@ -83,10 +83,13 @@ No protected shared files touched; no public API changes.
   one listener does not unsettle the gate for a sibling, and re-serving
   after full shutdown does not re-gate on the new init. Unchanged from
   main; noted for a future ADR if multi-serve lifecycle semantics tighten.
-- Rollback on `Bun.serve()` failure is asynchronous (shutdown waits for
-  init to settle, then disposes); `serve()` rethrows synchronously with
-  the primary error. A hanging initializer bounds rollback by the drain
-  deadline, same as shutdown.
+- A bind failure runs no init (bind-first, Dot round below), so no
+  rollback exists to race a retry. Rollback on *init* failure remains
+  asynchronous inside `ready` (disposal of already-initialized services
+  completes before `ready` rejects, so retrying after observing the
+  rejection is safe; re-serving the same app while a previous shutdown
+  disposal is still in flight without awaiting it remains the
+  multi-serve limitation above).
 - Trailing-slash normalization applies to generated-path ownership only;
   user route paths remain exact Bun router keys.
 
@@ -126,3 +129,52 @@ in this round:
   production + body-budgets + body-limits + websockets) — 83 pass /
   3 skip / 0 fail; compression + openapi — 34 pass / 0 fail.
 - `bun x tsc --noEmit` — exit 0. `git diff --check` — clean.
+
+## Dot review round (87/100 REVISI, gate 90) — async shutdown race on bind failure
+
+Dot's P1: with init-before-bind, a bind failure fired
+`void lifecycle.shutdown(...)` and rethrew synchronously. An immediate
+retry of the same app re-ran `init` on the same service objects; the
+first attempt's async rollback disposal then landed *after* the retry
+settled the traffic gate — `/ready` 200 while the service was already
+disposed (`db.open === false`). Test 7b missed it because it awaited
+disposal before retrying. Reproduced first as new test 7c (retry
+directly in the catch, async dispose, `/work` must still see
+`db.open === true`): pre-fix `/ready` 200 + `open: false`, exactly
+Dot's sequence.
+
+**Chosen fix: bind-first.** `serveApp` now validates, builds the fetch
+handler, and calls `Bun.serve()` *before* `startLifecycle()`. A bind
+failure therefore runs no init at all — there is no rollback disposal
+that could race a retry, and a rejected/unbindable `serve()` has zero
+service side effects. The traffic gate stays closed until init
+settles: gate arming and lifecycle start happen synchronously in the
+same tick as the bind, so no request handler can interleave and
+observe the pre-arming gate (same single-thread argument as the
+previous arming placement). Observable behavior otherwise unchanged:
+the socket already listened while async init was pending before this
+change; handlers remain gated on `ready` (ADR-0020 "before the server
+accepts traffic" is enforced by the gate, `/ready` 503 until settled).
+
+**Rejected alternative: serialize init behind a pending-rollback
+promise** stored on the prepared app. It preserves init-then-rollback
+semantics on bind failure, but adds cross-serve chain state
+(pending promise + shutdown recording incl. the signal path) and still
+leaves a window where a settled gate (multi-serve) admits traffic
+while the retry's init waits behind the old disposal. Bind-first
+removes the race at the root with no new state; the only semantic
+change is that a bind failure no longer runs init/dispose at all
+(strictly fewer side effects — tests 3 and 7b updated to pin this,
+not weakened: they now assert zero init/dispose events).
+
+### Verification (Dot round, VM load ~4.5–5.0 on 4 cores)
+
+- Test 7c pre-fix: FAIL (`open: false` under settled gate); post-fix PASS.
+- `bun test tests/unit/ca22-serve-lifecycle-route-guards.test.ts` —
+  18 pass / 0 fail.
+- Related suites (CA-22 + lifecycle-gate-fast-path + lifecycle +
+  production + body-budgets + body-limits + websockets + compression +
+  openapi) — 116 pass / 3 skip / 0 fail, 11 files.
+- `bun x tsc --noEmit` — exit 0. `git diff --check` — clean.
+- Full `bun run verify` not run locally; fork CI on PR #2 after push is
+  the full-gate proof (CA-26 design).
