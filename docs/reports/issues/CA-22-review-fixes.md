@@ -61,8 +61,8 @@ tests (incl. ETag) pass unchanged.
 
 Owned: `src/internal/serve.ts`, `src/internal/lifecycle.ts`,
 `src/internal/prepared-app.ts`,
-`tests/unit/ca22-serve-lifecycle-route-guards.test.ts` (13 regression
-tests covering the 10 required cases; case 10 split a–d),
+`tests/unit/ca22-serve-lifecycle-route-guards.test.ts` (17 regression
+tests covering the 10 required cases plus review-round cases 7b/9b/10e/10f),
 this evidence doc, `CHANGELOG.md` `[Unreleased]`.
 No protected shared files touched; no public API changes.
 
@@ -94,3 +94,35 @@ No protected shared files touched; no public API changes.
 
 - Delete `release/beta5-packet-assembly` on the fork after this PR merges
   (archive-tag first); upstream PR + beta.9 are separate steps.
+
+## Gemini pre-push review round (82 + 86, CHANGES REQUESTED)
+
+Two independent Gemini reviews found the same P1 interaction bug, fixed
+in this round:
+
+- **P1 (blocking):** traffic-gate arming (`lifecycle.ready.then(settled)`)
+  ran before `Bun.serve()`; a `Bun.serve()` failure (EADDRINUSE) after
+  successful init still settled the gate via the rolled-back lifecycle,
+  so a retry `serve()` skipped re-arming and traffic bypassed pending
+  init. Arming moved to after `Bun.serve()` succeeds (beside
+  `serverRef.current = server`; race-free since `serveApp` returns
+  synchronously). Regression test 7b reproduces it (pre-fix `/ready`
+  200 on retry, post-fix 503 + `/work` held until retry init resolves).
+- **P2:** `ceilingRef.current` assignment likewise moved after
+  `Bun.serve()` succeeds, so a failed serve's ceiling cannot leak onto
+  a retry that omits `maxRequestBodySize`.
+- **P3:** `normalizePath("//")` returned `""`; now
+  `path.replace(/\/+$/, "") || "/"` (test 10f).
+- **P3 test tightening:** Test 5 no-op `waitFor(() => true)` replaced by
+  held-`/work` assertion; Tests 10a–10c pin `error.code`
+  `LUGAS_OPENAPI_002`, new 10e pins `LUGAS_HEALTH_002`; new 9b pins
+  `__proto__` slot key (own property, no prototype mutation).
+
+### Verification (review round, VM load ~4.4–7.5 on 4 cores)
+
+- `bun test tests/unit/ca22-serve-lifecycle-route-guards.test.ts` —
+  17 pass / 0 fail (was 13; +7b, +9b, +10e, +10f).
+- Related suites (CA-22 + lifecycle-gate-fast-path + lifecycle +
+  production + body-budgets + body-limits + websockets) — 83 pass /
+  3 skip / 0 fail; compression + openapi — 34 pass / 0 fail.
+- `bun x tsc --noEmit` — exit 0. `git diff --check` — clean.
