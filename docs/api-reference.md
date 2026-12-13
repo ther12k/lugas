@@ -1,4 +1,4 @@
-# Lugas API Reference (v0.1.0-beta.1)
+# Lugas API Reference
 
 ## Root subpath (`lugas`)
 
