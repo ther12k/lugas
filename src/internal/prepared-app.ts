@@ -527,6 +527,44 @@ export function prepareApp<TServices>(config: {
     }
   }
 
+  // CA-22: generated endpoints (OpenAPI doc/UI, health liveness/readiness)
+  // cross-validate path ownership against user routes, static assets, and
+  // EACH OTHER before any of them mounts — previously health mounted after
+  // OpenAPI and silently overwrote compiled[path] on collision. Comparison
+  // normalizes trailing slashes so "/ready" vs "/ready/" cannot bypass.
+  // (SPA shell paths already validate against health/OpenAPI in compileSpa;
+  // no other generated endpoints exist on current main.)
+  {
+    const normalizePath = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, "") : path);
+    const generated: Array<{ label: string; path: string; code: "LUGAS_OPENAPI_002" | "LUGAS_HEALTH_002" }> = [];
+    if (config.openapi !== undefined) {
+      generated.push({ label: "openapi.path", path: config.openapi.path, code: "LUGAS_OPENAPI_002" });
+      if (config.openapi.uiPath !== null) {
+        generated.push({ label: "openapi.ui.path", path: config.openapi.uiPath, code: "LUGAS_OPENAPI_002" });
+      }
+    }
+    if (config.health !== undefined) {
+      generated.push({ label: "health liveness", path: config.health.livenessPath, code: "LUGAS_HEALTH_002" });
+      generated.push({ label: "health readiness", path: config.health.readinessPath, code: "LUGAS_HEALTH_002" });
+    }
+    const owned = new Map<string, string>();
+    for (const path of declarationsByPath.keys()) owned.set(normalizePath(path), "an existing route");
+    for (const path of Object.keys(assetRoutes)) owned.set(normalizePath(path), "an existing asset");
+    for (const entry of generated) {
+      const key = normalizePath(entry.path);
+      const prior = owned.get(key);
+      if (prior !== undefined) {
+        // OpenAPI-involved collisions keep the canonical LUGAS_OPENAPI_002.
+        const code = prior.startsWith("openapi") || entry.code === "LUGAS_OPENAPI_002" ? "LUGAS_OPENAPI_002" : entry.code;
+        throw diagnostic(code, `defineApp(): ${entry.label} path '${entry.path}' collides with ${prior}`, {
+          hint: "generated endpoints need exclusive paths; rename one of the colliding paths",
+          context: { path: entry.path },
+        });
+      }
+      owned.set(key, entry.label);
+    }
+  }
+
   // OpenAPI & Scalar endpoints (M8-004, ADR-0025):
   // Generated and mounted as standard framework handlers.
   // Validate collision against declared API routes and asset mappings first.

@@ -225,3 +225,49 @@ describe("CA-22 lifecycle slot keying", () => {
     expect(disposed).toEqual(["replica", "primary"]);
   });
 });
+
+describe("CA-22 health/OpenAPI generated-path ownership", () => {
+  const openapi = { document: { title: "t", version: "1" } } as never;
+
+  test("10a. health path colliding with openapi doc path fails closed", () => {
+    expect(() =>
+      defineApp({
+        openapi,
+        health: { livenessPath: "/openapi.json", readinessPath: "/ready" },
+        routes: okRoute,
+      }),
+    ).toThrow(/collides/);
+  });
+
+  test("10b. openapi UI path colliding with health readiness fails closed (reverse order)", () => {
+    expect(() =>
+      defineApp({
+        health: true,
+        openapi: { document: { title: "t", version: "1" }, ui: { path: "/ready" } } as never,
+        routes: okRoute,
+      }),
+    ).toThrow(/collides/);
+  });
+
+  test("10c. trailing-slash variant cannot bypass cross-validation", () => {
+    expect(() =>
+      defineApp({
+        openapi,
+        health: { livenessPath: "/health", readinessPath: "/openapi.json/" },
+        routes: okRoute,
+      }),
+    ).toThrow(/collides/);
+  });
+
+  test("10d. distinct generated paths still mount", async () => {
+    const app = defineApp({ openapi, health: true, routes: okRoute });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      expect((await fetch(`${server.url.origin}/health`)).status).toBe(200);
+      expect((await fetch(`${server.url.origin}/ready`)).status).toBe(200);
+      expect((await fetch(`${server.url.origin}/openapi.json`)).status).toBe(200);
+    } finally {
+      await server.lugasLifecycle.shutdown("test");
+    }
+  });
+});
