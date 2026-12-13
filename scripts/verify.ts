@@ -3,21 +3,32 @@
 import { resolve } from "node:path";
 import { checkBunVersion } from "./check-bun-version";
 import { resolvePerfGatePlan } from "./perf-gate-plan";
+import { CONSUMER_TIMEOUT_MS, mainTestCommand } from "./consumer-gate";
 
 type CheckResult = { name: string; status: "PASS" | "FAIL" | "SKIP"; output: string };
 
-const checks = [
+// CA-26: typecheck goes through `bun x` (no bunx binary assumption — some
+// installs ship only `bun`), and the subprocess-heavy consumer suites run
+// in their own fail-closed gate with an explicit timeout instead of
+// flaking against Bun's 5000ms default inside the fast test run. The
+// consumers check routes through `verify:consumers` (not the raw bun test
+// command) so its existsSync guard fails closed on a missing/renamed
+// suite — positional bun test filters are OR-ed and would pass on 3 of 4.
+const checks: readonly (readonly [string, readonly string[]])[] = [
   ["build", ["bun", "run", "build"]],
-  ["typecheck", ["bunx", "tsc", "--noEmit"]],
-  ["test", ["bun", "test"]],
-] as const;
+  ["typecheck", ["bun", "x", "tsc", "--noEmit"]],
+  ["test", mainTestCommand()],
+  ["consumers", ["bun", "run", "verify:consumers"]],
+];
 
 function help(): void {
   console.log(`Usage: bun run verify [--help]
 
 Runs named checks:
-  typecheck  bunx tsc --noEmit
-  test       bun test
+  build      bun run build
+  typecheck  bun x tsc --noEmit
+  test       bun test (excluding consumer subprocess suites, CA-26)
+  consumers  bun run verify:consumers (consumer suites, --timeout ${CONSUMER_TIMEOUT_MS})
   docs       bun run scripts/verify-okf.ts (skipped until M0-005)
   diff       git diff --check`);
 }
