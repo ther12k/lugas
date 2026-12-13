@@ -156,8 +156,8 @@ export function prepareApp<TServices>(config: {
   if (typeof config.services === "object" && config.services !== null) {
     for (const [key, value] of Object.entries(config.services as Record<string, unknown>)) {
       if (isServiceDescriptor(value)) {
-        serviceSlots[key] = undefined;
-        lifecycleServices.push({ name: value.name, value: value.value, init: value.init, dispose: value.dispose });
+        Object.defineProperty(serviceSlots, key, { value: undefined, writable: true, enumerable: true, configurable: true });
+        lifecycleServices.push({ name: value.name, slot: key, value: value.value, init: value.init, dispose: value.dispose });
       }
     }
   }

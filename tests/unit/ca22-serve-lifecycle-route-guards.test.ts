@@ -56,7 +56,7 @@ describe("CA-22 serve() validation order + rollback", () => {
       });
       let thrown: unknown;
       try {
-        app.serve({ port: blocker.port });
+        app.serve({ port: blocker.port! });
       } catch (error) {
         thrown = error;
       }
@@ -163,5 +163,65 @@ describe("CA-22 traffic gate settling", () => {
       await second.lugasLifecycle.shutdown("test");
       await first.lugasLifecycle.shutdown("test");
     }
+  });
+});
+
+describe("CA-22 lifecycle slot keying", () => {
+  test("8. map key != descriptor name resolves on slots[key]", async () => {
+    const app = defineApp({
+      services: {
+        primary: service({ name: "postgres", value: { id: "primary-value" }, init: () => {} }),
+      },
+      routes: {
+        "/who": {
+          GET: route({ handler: (ctx) => Response.json({ id: (ctx.services as any).primary?.id ?? null }) }),
+        },
+      },
+    });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      await server.lugasLifecycle.ready;
+      const res = await fetch(`${server.url.origin}/who`);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ id: "primary-value" });
+    } finally {
+      await server.lugasLifecycle.shutdown("test");
+    }
+  });
+
+  test("9. same descriptor name under distinct keys does not collide", async () => {
+    const disposed: string[] = [];
+    const make = (id: string) =>
+      service({
+        name: "postgres",
+        value: { id },
+        init: () => {},
+        dispose: () => { disposed.push(id); },
+      });
+    const app = defineApp({
+      services: { primaryDb: make("primary"), replicaDb: make("replica") },
+      routes: {
+        "/who": {
+          GET: route({
+            handler: (ctx) =>
+              Response.json({
+                primary: (ctx.services as any).primaryDb?.id ?? null,
+                replica: (ctx.services as any).replicaDb?.id ?? null,
+              }),
+          }),
+        },
+      },
+    });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      await server.lugasLifecycle.ready;
+      const res = await fetch(`${server.url.origin}/who`);
+      expect(await res.json()).toEqual({ primary: "primary", replica: "replica" });
+    } finally {
+      const outcome = await server.lugasLifecycle.shutdown("test");
+      expect(outcome.disposalCompleted).toBe(true);
+      expect(outcome.disposalFailures).toEqual([]);
+    }
+    expect(disposed).toEqual(["replica", "primary"]);
   });
 });
