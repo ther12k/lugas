@@ -60,6 +60,38 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // never a sibling's.
   const serverSockets = new Set<Bun.ServerWebSocket<unknown>>();
   const serverRef: { current: Bun.Server<unknown> | undefined } = { current: undefined };
+  // CA-22: every serve-time validation runs BEFORE startLifecycle, so a
+  // rejected serve() never runs service init (and never needs rollback).
+  // M7-003: the ceiling is the explicitly configured serve-time
+  // `maxRequestBodySize`. Above-ceiling budgets are rejected at startup;
+  // otherwise the ceiling slot enables clamping during enforcement.
+  const ceiling = options.maxRequestBodySize;
+  if (typeof ceiling === "number") {
+    const over: string[] = [];
+    if (prepared.budgets.appDefault !== undefined && prepared.budgets.appDefault > ceiling) {
+      over.push(`application default ${prepared.budgets.appDefault}`);
+    }
+    for (const routeBudget of prepared.budgets.routeBudgets) {
+      if (routeBudget > ceiling) over.push(`route budget ${routeBudget}`);
+    }
+    if (over.length > 0) {
+      throw diagnostic("LUGAS_BODY_003", `serve(): body budget above the server ceiling (${ceiling}): ${over[0]}`, {
+        hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize",
+        context: { ceiling, count: over.length },
+      });
+    }
+  }
+  // M9-003 (ADR-0028): one Bun websocket handler multiplexes every websocket
+  // route through the upgrade data key. An application-supplied `websocket`
+  // option would shadow the compiled routes, so the conflict fails closed.
+  if (wsHub !== null && options.websocket !== undefined) {
+    throw diagnostic("LUGAS_WS_002", "serve(): custom 'websocket' option conflicts with declared websocket() routes", {
+      hint: "websocket routes are served by Lugas; handle sockets in the route's message/open/close/drain handlers",
+      context: { routes: wsHub.routes.size },
+    });
+  }
+  if (typeof ceiling === "number") prepared.budgets.ceilingRef.current = ceiling;
+
   const lifecycle = startLifecycle({
     serverRef,
     services: prepared.lifecycleServices,
@@ -105,26 +137,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     );
   }
 
-  // M7-003: the ceiling is the explicitly configured serve-time
-  // `maxRequestBodySize`. Above-ceiling budgets are rejected at startup;
-  // otherwise the ceiling slot enables clamping during enforcement.
-  const ceiling = options.maxRequestBodySize;
-  if (typeof ceiling === "number") {
-    const over: string[] = [];
-    if (prepared.budgets.appDefault !== undefined && prepared.budgets.appDefault > ceiling) {
-      over.push(`application default ${prepared.budgets.appDefault}`);
-    }
-    for (const routeBudget of prepared.budgets.routeBudgets) {
-      if (routeBudget > ceiling) over.push(`route budget ${routeBudget}`);
-    }
-    if (over.length > 0) {
-      throw diagnostic("LUGAS_BODY_003", `serve(): body budget above the server ceiling (${ceiling}): ${over[0]}`, {
-        hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize",
-        context: { ceiling, count: over.length },
-      });
-    }
-    prepared.budgets.ceilingRef.current = ceiling;
-  }
 
   // M8-001 (ADR-0022): the CORS policy also covers the fetch fallback —
   // unmatched paths AND method-mismatched requests (including preflights on
@@ -152,22 +164,23 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   const loggedFetch = prepared.logging !== undefined ? wrapLogFallback(prepared.logging, baseFetch) : baseFetch;
   const fetchHandler = prepared.cors !== undefined ? corsWrapFallback(prepared.cors, loggedFetch) : loggedFetch;
 
-  // M9-003 (ADR-0028): one Bun websocket handler multiplexes every websocket
-  // route through the upgrade data key. An application-supplied `websocket`
-  // option would shadow the compiled routes, so the conflict fails closed.
-  if (wsHub !== null && options.websocket !== undefined) {
-    throw diagnostic("LUGAS_WS_002", "serve(): custom 'websocket' option conflicts with declared websocket() routes", {
-      hint: "websocket routes are served by Lugas; handle sockets in the route's message/open/close/drain handlers",
-      context: { routes: wsHub.routes.size },
-    });
-  }
 
-  const server = Bun.serve({
-    ...options,
-    routes: prepared.bunRoutes,
-    fetch: fetchHandler,
-    ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
-  } as Bun.Serve.Options<any>) as Bun.Server<unknown>;
+  // CA-22: a Bun.serve() failure rolls initialized services back through
+  // lifecycle shutdown (reverse-order disposal of only the services whose
+  // init succeeded; a secondary dispose throw is recorded in the shutdown
+  // outcome, never masking the primary error) before rethrowing.
+  let server: Bun.Server<unknown>;
+  try {
+    server = Bun.serve({
+      ...options,
+      routes: prepared.bunRoutes,
+      fetch: fetchHandler,
+      ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
+    } as Bun.Serve.Options<any>) as Bun.Server<unknown>;
+  } catch (error) {
+    void lifecycle.shutdown("startup-failure").catch(() => undefined);
+    throw error;
+  }
   if (wsHub !== null) wsHub.serverRef.current = server;
   serverRef.current = server;
 

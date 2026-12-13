@@ -229,7 +229,9 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
             continue;
           }
           const result = await raceDeadline(
-            Promise.resolve(svc.dispose?.(svc.value)).then(
+            // CA-22: defer the call so a synchronous dispose throw maps to a
+            // disposal failure instead of aborting the remaining disposals.
+            Promise.resolve().then(() => svc.dispose?.(svc.value)).then(
               () => ({ expired: false, failure: null as { service: string; message: string } | null }),
               (error: unknown) => ({
                 expired: false,

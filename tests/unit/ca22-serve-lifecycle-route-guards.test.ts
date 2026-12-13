@@ -1,0 +1,95 @@
+/**
+ * CA-22 salvage regressions: serve() validation order + rollback, traffic
+ * gate settling, lifecycle slot keying, health/OpenAPI path ownership.
+ * Adapted to current main (not cherry-picked from 3b8e1e7).
+ */
+import { describe, expect, test } from "bun:test";
+import { defineApp, route, service, websocket } from "../../src";
+
+const okRoute = { "/work": { GET: route({ handler: () => Response.json({ ok: true }) }) } };
+
+async function waitFor(cond: () => boolean, ms = 2_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > deadline) throw new Error("waitFor timed out");
+    await Bun.sleep(5);
+  }
+}
+
+describe("CA-22 serve() validation order + rollback", () => {
+  test("1. invalid body config (LUGAS_BODY_003) rejects before lifecycle init", () => {
+    let initCount = 0;
+    const app = defineApp({
+      bodyBudget: 1_000,
+      services: { db: service({ name: "db", value: {}, init: () => { initCount += 1; } }) },
+      routes: okRoute,
+    });
+    expect(() => app.serve({ port: 0, maxRequestBodySize: 10 })).toThrow(/LUGAS_BODY_003|ceiling/);
+    expect(initCount).toBe(0);
+  });
+
+  test("2. invalid WS config (LUGAS_WS_002) rejects before lifecycle init", () => {
+    let initCount = 0;
+    const app = defineApp({
+      services: { db: service({ name: "db", value: {}, init: () => { initCount += 1; } }) },
+      routes: { "/ws": { GET: websocket({ message: () => {} }) } },
+    });
+    expect(() => app.serve({ port: 0, websocket: { message: () => {} } } as never)).toThrow(/LUGAS_WS_002|websocket/);
+    expect(initCount).toBe(0);
+  });
+
+  test("3. Bun.serve() failure rolls back in reverse order, primary error preserved when dispose throws", async () => {
+    const blocker = Bun.serve({ port: 0, fetch: () => new Response("x") });
+    const disposed: string[] = [];
+    try {
+      const app = defineApp({
+        services: {
+          a: service({ name: "a", value: {}, init: () => {}, dispose: () => { disposed.push("a"); } }),
+          b: service({
+            name: "b",
+            value: {},
+            init: () => {},
+            dispose: () => { disposed.push("b"); throw new Error("dispose b failed"); },
+          }),
+        },
+        routes: okRoute,
+      });
+      let thrown: unknown;
+      try {
+        app.serve({ port: blocker.port });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).not.toContain("dispose b failed");
+      await waitFor(() => disposed.length === 2);
+      expect(disposed).toEqual(["b", "a"]);
+    } finally {
+      blocker.stop(true);
+    }
+  });
+
+  test("4. partial init failure rolls back only initialized services", async () => {
+    const disposed: string[] = [];
+    const app = defineApp({
+      services: {
+        a: service({ name: "a", value: {}, init: () => {}, dispose: () => { disposed.push("a"); } }),
+        b: service({
+          name: "b",
+          value: {},
+          init: () => { throw new Error("init b failed"); },
+          dispose: () => { disposed.push("b"); },
+        }),
+      },
+      routes: okRoute,
+    });
+    const server = app.serve({ port: 0, development: false });
+    try {
+      await expect(server.lugasLifecycle.ready).rejects.toThrow("init b failed");
+      expect(disposed).toEqual(["a"]);
+    } finally {
+      await server.lugasLifecycle.shutdown("test");
+    }
+    expect(disposed).toEqual(["a"]); // shutdown must not dispose twice
+  });
+});
