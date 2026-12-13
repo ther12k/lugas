@@ -3,10 +3,12 @@ title: "Compatibility"
 description: "Supported Bun, TypeScript, validator, and platform combinations."
 ---
 This table is generated from CI results (`compatibility.yml`) run against
-`main` — the six-cell matrix was green on `bd656a5` (2026-12-03) after the
-macOS→arm64-Linux swap. It describes `main` and future candidates; the
-attested beta.7 packet is immutable and keeps its own historical statement
-(at which point the retired Apple column was still green). Unsupported combinations are
+`main` and every release candidate — the six-cell matrix was green on
+`1e96d14`, the source commit of the published `0.1.0-beta.8`, on 2026-12-03,
+after the macOS→arm64-Linux swap. It describes `0.1.0-beta.8`, `main` and
+future candidates; the superseded beta.7 packet is immutable and keeps its own
+historical statement (at which point the retired Apple column was still
+green). Unsupported combinations are
 explicit; support is not implied by broad semver ranges.
 
 ## Runtime (server core + CLI + testing helpers)
@@ -68,7 +70,10 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
 ## How this was verified
 
 - Matrix: `.github/workflows/compatibility.yml` — 3 OS × 2 Bun = 6 cells
-  (ubuntu-latest, ubuntu-24.04-arm, windows-latest), all green on `bd656a5`.
+  (ubuntu-latest, ubuntu-24.04-arm, windows-latest), all green on `bd656a5`
+  and on `1e96d14`
+  ([run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638),
+  14 steps executed in every cell).
   Historical M6 evidence (including the retired macOS cells) remains in
   [`docs/reports/m6-compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md).
   The later asset-security matrix run

@@ -145,8 +145,8 @@ No startup or memory claims are made or measured.
 
 This walkthrough requires a checkout whose package carries the
 dual-distribution exports (it packs `lugas-dist` itself via
-`bun run setup`). The published `0.1.0-beta.5` npm package predates that
-condition. The **production bundle is a separate concern**: once
+`bun run setup`); the npm package has carried that condition since
+`0.1.0-beta.8`. The **production bundle is a separate concern**: once
 `dist-server/main.js` is bundled, Lugas imports were resolved at build
 time, so a runtime condition no longer demonstrates distribution selection.
 

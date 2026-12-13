@@ -2,7 +2,7 @@
 
 All notable changes to Lugas are documented here. The project is pre-1.0 and the public API may still evolve based on beta feedback.
 
-## [0.1.0-beta.8] — attested 2026-12-04, not yet tagged or published
+## [0.1.0-beta.8] — published 2026-12-13
 
 Re-cut from `main` after beta.7 was found to ship a support claim the matrix no
 longer backs. beta.7 was **attested but never tagged or published**; its
@@ -16,6 +16,12 @@ performance gate with 0 blocking failures and 0 alerts — plain-static 96,536 �
 plain-json 94,276 · validated-post 51,299 rps, typecheck 1,613 ms, client
 bundle 16,589 B. Tarball `lugas-0.1.0-beta.8.tgz`, sha256
 `8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4`.
+
+**Published 2026-12-13** to npm under the `beta` dist-tag, from the tag
+`v0.1.0-beta.8` (`1e96d14`). The tarball served by the registry is
+byte-identical to the attested one (sha256 `8d678a55…`, sha1 `c54bd44a…`).
+`latest` stays at `0.1.0-beta.4`: the owner decided **HOLD** on stable 0.1.0
+the same day ([#451](https://github.com/ther12k/lugas/issues/451)).
 
 ### Documentation
 
@@ -31,7 +37,7 @@ bundle 16,589 B. Tarball `lugas-0.1.0-beta.8.tgz`, sha256
 
 ## [0.1.0-beta.7] — attested 2026-12-02, superseded unpublished
 
-Successor candidate selected on the qualification gate ([#442](https://github.com/ther12k/lugas/issues/442)). The attested artifact set is committed at `d308d1c` ([RELEASE_PACKET.md](docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `3d902b3`, and the release-mode performance gate passed on a quiet host (0 blocking failures, 0 alerts). The tag and npm publication remain separate, explicit owner approvals — the `beta` dist-tag still resolves `0.1.0-beta.5`.
+Successor candidate selected on the qualification gate ([#442](https://github.com/ther12k/lugas/issues/442)). The attested artifact set is committed at `d308d1c` and preserved at [RELEASE_PACKET.md](docs/releases/superseded/beta7/RELEASE_PACKET.md); both identities bind to `3d902b3`, and the release-mode performance gate passed on a quiet host (0 blocking failures, 0 alerts). It was superseded by beta.8 before tagging or publication.
 
 ### Fixed
 
@@ -42,9 +48,9 @@ Successor candidate selected on the qualification gate ([#442](https://github.co
 - `assets.dirs` documents its Linux ≥ 5.6 kernel floor (native directory mounts use `openat2(RESOLVE_IN_ROOT)`; macOS and Windows fail closed with `LUGAS_ASSET_004`). No source change — runtime enforcement is recorded as a revisit trigger in [ADR-0018](docs/okf/decisions/0018-opt-in-public-asset-serving.md).
 - Post-attestation (not part of the attested `3d902b3` bytes): the compatibility matrix's macOS cell was replaced with `ubuntu-24.04-arm` after the macOS runner pool repeatedly cancelled cells with zero steps, and macOS is no longer claimed as supported. See [docs/compatibility.md](docs/compatibility.md) and [#482](https://github.com/ther12k/lugas/pull/482).
 
-## [0.1.0-beta.6] — attested 2026-11-23, tagged, not yet published
+## [0.1.0-beta.6] — attested 2026-11-23, tagged, superseded unpublished
 
-Changes for `0.1.0-beta.6`. The candidate packet is attested and committed at `ecafad9` ([RELEASE_PACKET.md](docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `8de2da4`, and the tag `v0.1.0-beta.6` is pushed. npm publication is owner-controlled and still pending — the `beta` dist-tag resolves `0.1.0-beta.5` until the owner publication sequence runs.
+Changes for `0.1.0-beta.6`. The candidate packet is attested and committed at `ecafad9` ([RELEASE_PACKET.md](https://github.com/ther12k/lugas/blob/ecafad9/docs/releases/beta/RELEASE_PACKET.md)); both identities bind to `8de2da4`, and the tag `v0.1.0-beta.6` is pushed. It was never published: beta.8 superseded it and is the release that carries these changes.
 
 ### Changed
 
