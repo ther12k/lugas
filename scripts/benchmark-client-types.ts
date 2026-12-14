@@ -55,7 +55,7 @@ function bundleSize() {
 function typeCost() {
   const start = Date.now();
   try {
-    execSync("bunx tsc --noEmit --pretty false", { cwd: ROOT, stdio: "pipe" });
+    execSync("bun x tsc --noEmit --pretty false", { cwd: ROOT, stdio: "pipe" });
   } catch { /* type errors would be caught by verify */ }
   return Math.round(Date.now() - start);
 }
