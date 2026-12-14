@@ -14,7 +14,10 @@
 import type { ServiceDescriptor } from "../core/service";
 
 export type LifecycleService = {
+  /** Descriptor name, for diagnostics/telemetry only (CA-22). */
   readonly name: string;
+  /** Services-map key the resolved value fills in the handler view (CA-22). */
+  readonly slot: string;
   readonly value: unknown;
   readonly init: ((value: unknown) => void | Promise<void>) | undefined;
   readonly dispose: ((value: unknown) => void | Promise<void>) | undefined;
@@ -122,7 +125,9 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         initialized = []; // rolled back; a later shutdown must not dispose twice
         throw error;
       }
-      slots[svc.name] = svc.value;
+      // defineProperty: a "__proto__" slot key must become an own entry,
+      // never mutate the view's prototype chain.
+      Object.defineProperty(slots, svc.slot, { value: svc.value, writable: true, enumerable: true, configurable: true });
       initialized = initialized.concat(svc);
     }
   })();
@@ -229,7 +234,9 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
             continue;
           }
           const result = await raceDeadline(
-            Promise.resolve(svc.dispose?.(svc.value)).then(
+            // CA-22: defer the call so a synchronous dispose throw maps to a
+            // disposal failure instead of aborting the remaining disposals.
+            Promise.resolve().then(() => svc.dispose?.(svc.value)).then(
               () => ({ expired: false, failure: null as { service: string; message: string } | null }),
               (error: unknown) => ({
                 expired: false,

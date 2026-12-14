@@ -156,8 +156,8 @@ export function prepareApp<TServices>(config: {
   if (typeof config.services === "object" && config.services !== null) {
     for (const [key, value] of Object.entries(config.services as Record<string, unknown>)) {
       if (isServiceDescriptor(value)) {
-        serviceSlots[key] = undefined;
-        lifecycleServices.push({ name: value.name, value: value.value, init: value.init, dispose: value.dispose });
+        Object.defineProperty(serviceSlots, key, { value: undefined, writable: true, enumerable: true, configurable: true });
+        lifecycleServices.push({ name: value.name, slot: key, value: value.value, init: value.init, dispose: value.dispose });
       }
     }
   }
@@ -173,7 +173,12 @@ export function prepareApp<TServices>(config: {
   // continuation queuing (`Promise.resolve().then()`) on synchronous route returns.
   // When pending or on initialization failure (`settled === false`), the gate
   // continuation holds traffic or rejects with the 503 problem.
-  const trafficGate: { gate: Promise<void>; settled: boolean } = { gate: Promise.resolve(), settled: true };
+  // CA-22: starts unsettled iff lifecycle services exist; serveApp arms the
+  // real init promise. Without services the gate is settled immediately.
+  const trafficGate: { gate: Promise<void>; settled: boolean } = {
+    gate: Promise.resolve(),
+    settled: lifecycleServices.length === 0,
+  };
   const gateHandler = (
     handler: (request: Request) => Response | Promise<Response>,
   ): (request: Request) => Response | Promise<Response> => {
@@ -519,6 +524,44 @@ export function prepareApp<TServices>(config: {
         wrappedMap[method] = corsWrapHandler(config.cors, entry as (request: Request) => Response | Promise<Response>);
       }
       compiled[path] = Object.freeze(wrappedMap);
+    }
+  }
+
+  // CA-22: generated endpoints (OpenAPI doc/UI, health liveness/readiness)
+  // cross-validate path ownership against user routes, static assets, and
+  // EACH OTHER before any of them mounts — previously health mounted after
+  // OpenAPI and silently overwrote compiled[path] on collision. Comparison
+  // normalizes trailing slashes so "/ready" vs "/ready/" cannot bypass.
+  // (SPA shell paths already validate against health/OpenAPI in compileSpa;
+  // no other generated endpoints exist on current main.)
+  {
+    const normalizePath = (path: string): string => path.replace(/\/+$/, "") || "/";
+    const generated: Array<{ label: string; path: string; code: "LUGAS_OPENAPI_002" | "LUGAS_HEALTH_002" }> = [];
+    if (config.openapi !== undefined) {
+      generated.push({ label: "openapi.path", path: config.openapi.path, code: "LUGAS_OPENAPI_002" });
+      if (config.openapi.uiPath !== null) {
+        generated.push({ label: "openapi.ui.path", path: config.openapi.uiPath, code: "LUGAS_OPENAPI_002" });
+      }
+    }
+    if (config.health !== undefined) {
+      generated.push({ label: "health liveness", path: config.health.livenessPath, code: "LUGAS_HEALTH_002" });
+      generated.push({ label: "health readiness", path: config.health.readinessPath, code: "LUGAS_HEALTH_002" });
+    }
+    const owned = new Map<string, string>();
+    for (const path of declarationsByPath.keys()) owned.set(normalizePath(path), "an existing route");
+    for (const path of Object.keys(assetRoutes)) owned.set(normalizePath(path), "an existing asset");
+    for (const entry of generated) {
+      const key = normalizePath(entry.path);
+      const prior = owned.get(key);
+      if (prior !== undefined) {
+        // OpenAPI-involved collisions keep the canonical LUGAS_OPENAPI_002.
+        const code = prior.startsWith("openapi") || entry.code === "LUGAS_OPENAPI_002" ? "LUGAS_OPENAPI_002" : entry.code;
+        throw diagnostic(code, `defineApp(): ${entry.label} path '${entry.path}' collides with ${prior}`, {
+          hint: "generated endpoints need exclusive paths; rename one of the colliding paths",
+          context: { path: entry.path },
+        });
+      }
+      owned.set(key, entry.label);
     }
   }
 
