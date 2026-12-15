@@ -156,6 +156,50 @@ describe("M7-003 body budgets", () => {
       await expectBudgetProblem(result.response);
       expect(pulls).toBe(0);
     });
+
+    test(`${name} parser refuses a Content-Length beyond the finite numeric range before pulling`, async () => {
+      // Number("999…") is Infinity; the pre-read refusal must not depend on
+      // finite numeric conversion (Astra SEC-001 review B1).
+      let pulls = 0;
+      const body = new ReadableStream({
+        pull(controller) {
+          pulls += 1;
+          controller.close();
+        },
+      }, { highWaterMark: 0 });
+      const result = await parse(new Request("http://localhost/upload", {
+        method: "POST",
+        headers: { "content-type": contentType, "content-length": "9".repeat(400) },
+        body,
+      }));
+      if (result.ok) throw new Error("parser accepted an overflowing Content-Length");
+      await expectBudgetProblem(result.response);
+      expect(pulls).toBe(0);
+    });
+
+    test(`${name} parser counts streamed bytes past an understated Content-Length and stops pulling`, async () => {
+      let pulls = 0;
+      let cancelled = false;
+      const chunk = new TextEncoder().encode(makeBody(DEFAULT_BODY_BUDGET_BYTES + 1));
+      const body = new ReadableStream({
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(chunk);
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }, { highWaterMark: 0 });
+      const result = await parse(new Request("http://localhost/upload", {
+        method: "POST",
+        headers: { "content-type": contentType, "content-length": "1" },
+        body,
+      }));
+      if (result.ok) throw new Error("parser trusted an understated Content-Length");
+      await expectBudgetProblem(result.response);
+      expect(cancelled).toBe(true);
+      expect(pulls).toBe(1); // overflow on first chunk: no further reads
+    });
   }
 
   test("bounded JSON decoding does not drop an incomplete trailing UTF-8 character", async () => {
@@ -253,6 +297,42 @@ describe("M7-003 body budgets", () => {
       expect(await response.json()).toEqual({ bytes });
     } finally {
       server.stop(true);
+    }
+  });
+
+  test("raw route under an explicit transport ceiling: bare 413, handler never runs (restored regression)", async () => {
+    let handlerRuns = 0;
+    const app = defineApp({
+      routes: { "/raw": { POST: route({
+        handler: () => { handlerRuns += 1; return json(200, { ran: true }); },
+      }) } },
+    });
+    const server = app.serve({ port: 0, maxRequestBodySize: 64, development: false });
+    try {
+      const url = new URL("/raw", server.url).href;
+      const over = await post(url, jsonBody(200));
+      expect(over.status).toBe(413);
+      expect(await over.text()).toBe(""); // bare transport rejection, NOT Problem Details
+      expect(handlerRuns).toBe(0);
+      const ok = await post(url, jsonBody(32));
+      expect(ok.status).toBe(200);
+      expect(handlerRuns).toBe(1);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("invalid server ceiling values fail at serve() before bind (LUGAS_BODY_001)", () => {
+    const app = defineApp({
+      routes: { "/x": { POST: route({ body: zodishSchema, handler: () => json(200, {}) }) } },
+    });
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5]) {
+      try {
+        app.serve({ port: 0, maxRequestBodySize: bad, development: false });
+        throw new Error(`serve accepted ceiling ${bad}`);
+      } catch (error) {
+        expect((error as { code?: string }).code).toBe("LUGAS_BODY_001");
+      }
     }
   });
 

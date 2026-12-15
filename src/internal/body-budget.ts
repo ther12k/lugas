@@ -21,6 +21,22 @@ export function createBudgetsContext(appDefault: number | undefined): BudgetsCon
   return { appDefault, ceilingRef: { current: undefined }, routeBudgets: [] };
 }
 
+/**
+ * Overflow-safe `Content-Length` pre-read check shared by both parsers
+ * (SEC-001): a decimal length beyond JS's finite numeric range must still
+ * refuse before reading, so digit strings are compared as text, never via
+ * `Number(...)` (which yields `Infinity` and would skip the check).
+ * Non-decimal values return false — streamed byte counting is the backstop.
+ */
+export function contentLengthExceedsBudget(header: string | null, budget: number): boolean {
+  if (header === null) return false;
+  const digits = header.trim().replace(/^0+(?=\d)/, "");
+  if (!/^\d+$/.test(digits)) return false;
+  const budgetDigits = String(budget);
+  if (digits.length !== budgetDigits.length) return digits.length > budgetDigits.length;
+  return digits > budgetDigits;
+}
+
 export function resolveEffectiveBudget(
   routeBudget: number | undefined,
   budgets: BudgetsContext | undefined,

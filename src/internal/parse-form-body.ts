@@ -8,7 +8,7 @@
  * parser; the budget guarantee comes from bounding the bytes before parse.
  */
 import type { FormDescriptor, FormRepeated, MultipartBody, MultipartBodyPreserved } from "../core/form";
-import { DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
+import { contentLengthExceedsBudget, DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
 import {
   createBodyBudgetProblem,
   createFormLimitProblem,
@@ -30,8 +30,7 @@ async function readBodyBytesBounded(
   request: Request,
   budget: number,
 ): Promise<{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; kind: "budget_exceeded" | "empty" }> {
-  const contentLength = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (Number.isFinite(contentLength) && contentLength > budget) {
+  if (contentLengthExceedsBudget(request.headers.get("content-length"), budget)) {
     return { ok: false, kind: "budget_exceeded" };
   }
   if (request.body === null) return { ok: false, kind: "empty" };

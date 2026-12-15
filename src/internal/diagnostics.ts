@@ -82,7 +82,7 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_ASSET_002", thrownBy: "defineApp()", meaning: "ambiguous asset/API ownership", hint: "asset declarations and API routes must own disjoint paths; change one of them" },
   { code: "LUGAS_ASSET_003", thrownBy: "defineApp()", meaning: "asset declaration does not point at existing content", hint: "check the filesystem path (relative paths resolve from process working directory)" },
   { code: "LUGAS_ASSET_004", thrownBy: "defineApp()", meaning: "native directory mounts unsupported on this platform", hint: "assets.dirs requires Linux with openat2(RESOLVE_IN_ROOT); use explicit assets.files on other platforms" },
-  { code: "LUGAS_BODY_001", thrownBy: "defineApp() / route()", meaning: "invalid body budget configuration", hint: "budget must be a positive integer number of bytes" },
+  { code: "LUGAS_BODY_001", thrownBy: "defineApp() / route() / serve()", meaning: "invalid body budget configuration", hint: "budget and maxRequestBodySize must be positive integer numbers of bytes" },
   { code: "LUGAS_BODY_002", thrownBy: "defineApp()", meaning: "body budget requires a declared framework-parsed body", hint: "declare a body schema on the route or remove the budget" },
   { code: "LUGAS_BODY_003", thrownBy: "serve()", meaning: "body budget above the configured server ceiling", hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize" },
   { code: "LUGAS_CORS_001", thrownBy: "defineApp()", meaning: "invalid cors configuration", hint: "allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge" },

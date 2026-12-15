@@ -61,9 +61,9 @@
   },
   {
     "code": "LUGAS_BODY_001",
-    "thrownBy": "defineApp() / route()",
+    "thrownBy": "defineApp() / route() / serve()",
     "meaning": "invalid body budget configuration",
-    "hint": "budget must be a positive integer number of bytes"
+    "hint": "budget and maxRequestBodySize must be positive integer numbers of bytes"
   },
   {
     "code": "LUGAS_BODY_002",

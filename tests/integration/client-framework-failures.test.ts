@@ -110,6 +110,18 @@ describe("client framework-failure branches", () => {
       // documented non-Problem 413 behind the absentable 413 payload.
       expect(res.status).toBe(413);
       expect(await res.text()).toBe("");
+      // The typed client decodes the same wire truth into the absentable
+      // 413 branch: status present, error undefined, nothing manufactured.
+      const client = createClient<API>({ baseUrl: server2.url.origin });
+      const typed = await client.put("/users/:id", {
+        params: { id: "u1" },
+        body: { name: "x".repeat(256) },
+      });
+      expect(typed.ok).toBe(false);
+      if (!typed.ok) {
+        expect(typed.status).toBe(413);
+        expect(typed.error).toBeUndefined();
+      }
     } finally {
       server2.stop(true);
     }

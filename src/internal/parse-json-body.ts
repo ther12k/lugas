@@ -9,7 +9,7 @@
  * - Empty body returns `data: undefined` letting schemas decide validity
  * - Request cancellation / abort signals are preserved
  */
-import { DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
+import { contentLengthExceedsBudget, DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
 import {
   createUnsupportedMediaTypeProblem,
   createMalformedJsonProblem,
@@ -50,8 +50,7 @@ async function readBodyTextBounded(
   request: Request,
   budget: number,
 ): Promise<{ ok: true; text: string } | { ok: false }> {
-  const contentLength = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (Number.isFinite(contentLength) && contentLength > budget) {
+  if (contentLengthExceedsBudget(request.headers.get("content-length"), budget)) {
     return { ok: false };
   }
   if (request.body === null) return { ok: true, text: "" };

@@ -135,8 +135,9 @@ type ValidationFailedOutcome = {
 };
 
 /**
- * JSON-body route failures: budget (413), media type (415), parse (400),
- * then validate (422). SEC-001: a framework-parsed JSON body always has an
+ * JSON-body route failures, in execution order: media type (415), budget
+ * (413), parse (400), then validate (422). SEC-001: a framework-parsed
+ * JSON body always has an
  * effective byte budget (route `budget` ?? app `bodyBudget` ?? 1 MiB
  * default, clamped by the serve ceiling), so 413 is a declared-capability
  * outcome like the multipart one. The payload is ABSENTABLE for the same
