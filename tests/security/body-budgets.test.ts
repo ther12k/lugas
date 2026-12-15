@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { defineApp, form, json, route } from "../../src";
-import { DEFAULT_BODY_BUDGET_BYTES, resolveEffectiveBudget, createBudgetsContext } from "../../src/internal/body-budget";
+import { DEFAULT_BODY_BUDGET_BYTES, registerServerCeiling, resolveEffectiveBudget, createBudgetsContext } from "../../src/internal/body-budget";
 import { compileRoute } from "../../src/internal/compile-route";
 import { parseFormBody } from "../../src/internal/parse-form-body";
 import { parseJsonBody } from "../../src/internal/parse-json-body";
@@ -71,17 +71,22 @@ describe("M7-003 body budgets", () => {
     const ctx = createBudgetsContext(1_000);
     expect(resolveEffectiveBudget(undefined, ctx)).toBe(1_000); // app default applies
     expect(resolveEffectiveBudget(5_000, ctx)).toBe(5_000); // override relaxes default
-    ctx.ceilingRef.current = 2_000;
-    expect(resolveEffectiveBudget(undefined, ctx)).toBe(1_000);
-    expect(resolveEffectiveBudget(5_000, ctx)).toBe(2_000); // clamped to ceiling
+    const listener = {};
+    registerServerCeiling(ctx, listener, 2_000);
+    expect(resolveEffectiveBudget(undefined, ctx, listener)).toBe(1_000);
+    expect(resolveEffectiveBudget(5_000, ctx, listener)).toBe(2_000); // clamped to that listener's ceiling
+    expect(resolveEffectiveBudget(5_000, ctx)).toBe(5_000); // no listener: no ceiling clamp
+    expect(resolveEffectiveBudget(5_000, ctx, {})).toBe(5_000); // unknown listener: no clamp
     const defaultCtx = createBudgetsContext(undefined);
     const uploadBudget = DEFAULT_BODY_BUDGET_BYTES + 100;
     expect(resolveEffectiveBudget(undefined, defaultCtx)).toBe(1024 * 1024);
     expect(resolveEffectiveBudget(uploadBudget, defaultCtx)).toBe(uploadBudget);
     expect(resolveEffectiveBudget(undefined, createBudgetsContext(uploadBudget))).toBe(uploadBudget);
-    defaultCtx.ceilingRef.current = 64;
-    expect(resolveEffectiveBudget(undefined, defaultCtx)).toBe(64);
-    expect(resolveEffectiveBudget(uploadBudget, defaultCtx)).toBe(64);
+    const smallListener = {};
+    registerServerCeiling(defaultCtx, smallListener, 64);
+    expect(resolveEffectiveBudget(undefined, defaultCtx, smallListener)).toBe(64);
+    expect(resolveEffectiveBudget(uploadBudget, defaultCtx, smallListener)).toBe(64);
+    expect(resolveEffectiveBudget(undefined, defaultCtx)).toBe(1024 * 1024); // other listeners unaffected
   });
 
   for (const { name, contentType, makeBody, descriptor, parse } of bodyCases) {
@@ -235,7 +240,7 @@ describe("M7-003 body budgets", () => {
     }
   });
 
-  test("the compiled pipeline reads the ceiling per request", async () => {
+  test("the compiled pipeline clamps by the receiving listener, per request", async () => {
     const budgets = createBudgetsContext(undefined);
     let validations = 0;
     let handlerRuns = 0;
@@ -244,42 +249,89 @@ describe("M7-003 body budgets", () => {
       handler: () => { handlerRuns += 1; return new Response(null, { status: 204 }); },
     });
     const { handler } = compileRoute("POST /echo", descriptor as never, undefined, budgets);
-    const send = () => handler(new Request("http://localhost/echo", {
+    const uncappedListener = {} as Bun.Server<unknown>;
+    const cappedListener = {} as Bun.Server<unknown>;
+    registerServerCeiling(budgets, uncappedListener, undefined);
+    registerServerCeiling(budgets, cappedListener, 64);
+    const send = (server: Bun.Server<unknown>) => handler(new Request("http://localhost/echo", {
       method: "POST", headers: { "content-type": "application/json" }, body: jsonBody(128),
-    }));
-    expect((await send()).status).toBe(204);
-    budgets.ceilingRef.current = 64;
-    await expectBudgetProblem(await send());
-    expect(validations).toBe(1);
-    expect(handlerRuns).toBe(1);
-    budgets.ceilingRef.current = undefined;
-    expect((await send()).status).toBe(204);
+    }), server);
+    // Same compiled pipeline, two listeners: only the capped one's parser
+    // budget clamps; registering it must not change the uncapped listener.
+    expect((await send(uncappedListener)).status).toBe(204);
+    await expectBudgetProblem(await send(cappedListener));
+    expect((await send(uncappedListener)).status).toBe(204);
+    expect(validations).toBe(2);
+    expect(handlerRuns).toBe(2);
   });
 
-  test("requests see the latest successful serve ceiling, which can be cleared", async () => {
+  test("two listeners with different ceilings stay independent", async () => {
+    let handlerRuns = 0;
     const app = defineApp({
-      routes: { "/echo": { POST: route({ body: zodishSchema, handler: () => new Response(null, { status: 204 }) }) } },
+      routes: { "/echo": { POST: route({
+        body: zodishSchema,
+        handler: () => { handlerRuns += 1; return new Response(null, { status: 204 }); },
+      }) } },
     });
-    const first = app.serve({ port: 0, hostname: "127.0.0.1", development: false });
+    const uncapped = app.serve({ port: 0, hostname: "127.0.0.1", development: false });
     let capped: ReturnType<typeof app.serve> | undefined;
-    let uncapped: ReturnType<typeof app.serve> | undefined;
+    let cappedFirst: ReturnType<typeof app.serve> | undefined;
     try {
-      const firstUrl = new URL("/echo", first.url).href;
+      const uncappedUrl = new URL("/echo", uncapped.url).href;
       const body = jsonBody(128);
-      expect((await post(firstUrl, body)).status).toBe(204);
-      // Failed bind (unavailable address): its ceiling must not leak onto
-      // the already-running listener. (Rebinding the same port does not
-      // fail here — Bun reuses the identical routes object.)
+      expect((await post(uncappedUrl, body)).status).toBe(204);
+      // Failed serve (unavailable address) registers no ceiling anywhere.
       expect(() => app.serve({ port: 0, hostname: "256.256.256.256", maxRequestBodySize: 64, development: false })).toThrow();
-      expect((await post(firstUrl, body)).status).toBe(204);
-      capped = app.serve({ port: 0, maxRequestBodySize: 64, development: false });
-      await expectBudgetProblem(await post(firstUrl, body));
-      uncapped = app.serve({ port: 0, development: false });
-      expect((await post(new URL("/echo", uncapped.url).href, body)).status).toBe(204);
+      expect((await post(uncappedUrl, body)).status).toBe(204);
+      // A second listener with a small ceiling must not change the first
+      // listener's parser behavior (Dot review, PR #9 head 6d5699b).
+      capped = app.serve({ port: 0, hostname: "127.0.0.1", maxRequestBodySize: 64, development: false });
+      const cappedUrl = new URL("/echo", capped.url).href;
+      const runsBefore = handlerRuns;
+      expect((await post(cappedUrl, body)).status).toBe(413);
+      expect(handlerRuns).toBe(runsBefore);
+      expect((await post(uncappedUrl, body)).status).toBe(204);
+      expect((await post(cappedUrl, jsonBody(64))).status).toBe(204);
+      // Reverse order on a fresh app: capped first, then uncapped — the
+      // capped listener keeps rejecting, the uncapped keeps accepting.
+      const app2 = defineApp({
+        routes: { "/echo": { POST: route({ body: zodishSchema, handler: () => new Response(null, { status: 204 }) }) } },
+      });
+      cappedFirst = app2.serve({ port: 0, hostname: "127.0.0.1", maxRequestBodySize: 64, development: false });
+      const uncappedSecond = app2.serve({ port: 0, hostname: "127.0.0.1", development: false });
+      try {
+        expect((await post(new URL("/echo", uncappedSecond.url).href, body)).status).toBe(204);
+        expect((await post(new URL("/echo", cappedFirst.url).href, body)).status).toBe(413);
+        expect((await post(new URL("/echo", uncappedSecond.url).href, body)).status).toBe(204);
+      } finally {
+        uncappedSecond.stop(true);
+      }
+      // Same independence with every policy wrap active: none of CORS,
+      // logging, telemetry, etag, compression, or secure-headers may drop
+      // the receiving-server argument on its way to the pipeline.
+      const wrappedApp = defineApp({
+        secureHeaders: true,
+        compression: true,
+        etag: true,
+        logging: {},
+        cors: { origin: "*" },
+        telemetry: { onRequestStart() {}, onRequestEnd() {} },
+        routes: { "/echo": { POST: route({ body: zodishSchema, handler: () => new Response(null, { status: 204 }) }) } },
+      });
+      const wrappedUncapped = wrappedApp.serve({ port: 0, hostname: "127.0.0.1", development: false });
+      const wrappedCapped = wrappedApp.serve({ port: 0, hostname: "127.0.0.1", maxRequestBodySize: 64, development: false });
+      try {
+        expect((await post(new URL("/echo", wrappedCapped.url).href, body)).status).toBe(413);
+        expect((await post(new URL("/echo", wrappedUncapped.url).href, body)).status).toBe(204);
+        expect((await post(new URL("/echo", wrappedCapped.url).href, body)).status).toBe(413);
+      } finally {
+        wrappedCapped.stop(true);
+        wrappedUncapped.stop(true);
+      }
     } finally {
-      uncapped?.stop(true);
+      cappedFirst?.stop(true);
       capped?.stop(true);
-      first.stop(true);
+      uncapped.stop(true);
     }
   });
 

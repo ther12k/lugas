@@ -41,7 +41,7 @@ export function compilePipeline(
   descriptor: RouteDescriptor<never>,
   services: unknown,
   budgets?: BudgetsContext | undefined,
-): (request: Request) => Response | Promise<Response> {
+): (request: Request, server?: Bun.Server<unknown>) => Response | Promise<Response> {
   const {
     before: guards = [],
     params: paramsSchema,
@@ -95,7 +95,7 @@ export function compilePipeline(
 
   // If body schema is declared, request body reading is always asynchronous
   if (bodySchema !== undefined) {
-    return async (request: Request) => {
+    return async (request: Request, server?: Bun.Server<unknown>) => {
       // 1. Headers validation
       let headersData: unknown = undefined;
       if (headersSchema !== undefined) {
@@ -121,8 +121,9 @@ export function compilePipeline(
         queryData = qRes.data;
       }
 
-      // 4. Body validation (bounded by the effective budget)
-      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets));
+      // 4. Body validation (bounded by the effective budget, clamped by
+      // the receiving listener's ceiling — SEC-001 per-listener binding)
+      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets, server));
       if (!bRes.ok) return bRes.response;
       const bodyData = bRes.data;
 

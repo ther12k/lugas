@@ -36,7 +36,7 @@ Client-side aborts while a body is still streaming are transport failures as wel
 Framework-parsed JSON and multipart bodies have a **1 MiB (1,048,576 byte) default**. This is a limit on the entire raw body, not just its parsed values or files.
 
 - **Selection:** `selectedBudget = route.budget ?? app.bodyBudget ?? 1_048_576`. Use `route({ budget })` or `defineApp({ bodyBudget })` to allow uploads larger than the default. The route budget overrides the app budget and can be lower or higher.
-- **Ceiling:** Lugas resolves the budget per request. When `maxRequestBodySize` is explicitly configured, the effective budget is `min(selectedBudget, maxRequestBodySize)`. Otherwise Lugas uses the selected budget, and Bun still enforces its runtime ceiling independently.
+- **Ceiling:** Lugas resolves the budget per request against the receiving listener. When that listener's `maxRequestBodySize` is explicitly configured, the effective budget is `min(selectedBudget, maxRequestBodySize)`. Otherwise Lugas uses the selected budget, and Bun still enforces its runtime ceiling independently.
 - **Startup validation:** An explicit app or route budget above the configured ceiling fails at `serve()` (`LUGAS_BODY_003`). The framework default never causes this error; a smaller ceiling simply clamps it. Invalid budget values fail at definition (`LUGAS_BODY_001`).
 - **Inclusive boundary:** JSON and multipart accept exactly the effective budget in bytes and reject one byte more. An oversized `Content-Length` is refused before reading, and the stream is counted even without that header. Overflow stops consumption before parsing, body schema validation, or handler execution.
 - **Rejection envelope:** Parser budget violations return `413` **Problem Details** (`BODY_BUDGET_EXCEEDED`). If Bun rejects the request at the transport ceiling, the result is a bare, empty-body `413` instead.
@@ -44,4 +44,4 @@ Framework-parsed JSON and multipart bodies have a **1 MiB (1,048,576 byte) defau
 
 ## Scope note
 
-If the same app is served more than once, its compiled pipeline uses the ceiling from the most recent successful `serve()` (including no configured ceiling). Each listener still enforces its own Bun transport ceiling. Use separate app instances for independent parser ceilings.
+If the same app is served more than once, each listener's parser clamp binds to that listener's own `maxRequestBodySize` (Bun passes the receiving server to route handlers): a second listener with a smaller ceiling does not change the first listener's behavior, and vice versa. Each listener also enforces its own Bun transport ceiling.
