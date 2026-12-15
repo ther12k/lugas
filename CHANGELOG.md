@@ -9,6 +9,11 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 - Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
   budget. Set a route `budget` or app `bodyBudget` for larger uploads, within
   the Bun transport ceiling. Routes without a declared body are unchanged.
+- `parseCookies()` always returns a null-prototype dictionary; use
+  `Object.hasOwn()` to check for a cookie. `cookie()` rejects malformed or
+  unknown attributes and enforces browser prefix and `Secure` requirements.
+  The [host-only session cookie recipe](docs/cookies.md#host-only-session-cookie)
+  uses the existing primitive without adding session defaults or an auth API.
 
 ### Fixed
 

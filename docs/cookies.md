@@ -14,7 +14,7 @@ Lugas ships two cookie primitives — a reader and a writer — and deliberately
 
 ## Reading cookies
 
-`parseCookies(request)` parses the request's `Cookie` header per RFC 6265 into a plain map. It is **lenient by design**: hostile or malformed input is skipped, never thrown — a bad header must not become a per-request 500.
+`parseCookies(request)` parses the request's `Cookie` header per RFC 6265 into a null-prototype `Record<string, string>`. It is **lenient by design**: malformed pairs are skipped, never thrown — a bad header must not become a per-request 500.
 
 ```ts
 import { parseCookies } from "lugas";
@@ -25,51 +25,64 @@ const token = cookies["session"];            // string | undefined
 
 Rules worth knowing:
 
-- No `Cookie` header → `{}`.
+- A missing, empty, or entirely skipped `Cookie` header returns an empty dictionary with the same null prototype.
+- Cookie names such as `__proto__`, `constructor`, and `hasOwnProperty` are ordinary own keys when present, not inherited object members. Use `Object.hasOwn(cookies, name)` to check for a cookie, not `cookies.hasOwnProperty(name)`.
 - Duplicated names collapse **last-wins** (RFC 6265 sender rules).
-- Quoted values keep their quotes (`a="v"` → `"{v}"` — exactly `"v"` with quotes); percent-decoding is the application's choice (`decodeURIComponent`), not the framework's.
-- Segments starting with `$` are skipped as reserved.
+- Quoted values keep their quotes (`a="v"` → `"v"` with the quotes intact); percent-decoding is the application's choice, not the framework's.
+- Segments starting with `$` are skipped as reserved; valueless names map to the empty string.
 
 ## Setting cookies
 
-`cookie(name, value, attrs?)` serializes one `Set-Cookie` entry and composes with the typed response helpers through `init.headers` — a `[name, value][]` array preserves **multiple** `Set-Cookie` headers:
+`cookie(name, value, attrs?)` serializes one `Set-Cookie` entry and composes with the typed response helpers through `init.headers` — a `[name, value][]` array preserves **multiple** `Set-Cookie` headers. It does not apply session defaults.
+
+Serialization is **strict, fail-closed**. Invalid name/value tokens throw `LUGAS_COOKIE_001`. Values exclude whitespace, `"`, `,`, `;`, `\` (paired outer double quotes are allowed); encode richer values with `encodeURIComponent` yourself.
+
+Invalid attributes or combinations throw `LUGAS_COOKIE_002`. Pass a non-array object with only the following attribute keys, or omit it:
+
+| Attribute | Rules |
+|---|---|
+| `path` | Starts with `/` and contains only visible ASCII, excluding `;` and `\`. Spaces, control characters (including DEL), and non-ASCII are rejected. |
+| `domain` | Dot-separated labels of 1–63 ASCII letters, digits, or hyphens, with no leading or trailing hyphen per label. An optional single leading dot is allowed. The entire value is at most 253 characters. Empty labels, whitespace, controls, `;`, underscores, and non-ASCII are rejected. |
+| `maxAge` | A safe integer number of seconds. Zero or negative expires the cookie immediately. |
+| `expires` | A valid `Date` with UTC year 1000–9999, serialized as IMF-fixdate. Prefer `maxAge`. |
+| `httpOnly`, `secure`, `partitioned` | Booleans when supplied. `partitioned: true` requires `secure: true`. |
+| `sameSite` | `"strict"`, `"lax"`, or `"none"`. `"none"` requires `secure: true`. |
+
+Cookie name prefixes are checked case-insensitively: `__Secure-` requires `secure: true`; `__Host-` requires `secure: true`, `path: "/"`, and no `domain`.
+
+## Host-only session cookie
+
+For an HTTPS application, set `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/`, and omit `Domain`. Without `Domain`, the cookie is **host-only**: the browser sends it only to the exact host that set it, not to that host's subdomains. Prefer the `__Host-` prefix so browsers enforce the host-only, root-path, and Secure requirements too.
 
 ```ts
 import { cookie, json, route } from "lugas";
+
+const sessionAttrs = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const;
 
 route({
   handler: () =>
     json(200, { ok: true }, {
       headers: [
-        ["set-cookie", cookie("session", token, {
-          httpOnly: true,
-          secure: true,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 60 * 60 * 24,
-        })],
+        ["set-cookie", cookie("__Host-session", token, sessionAttrs)],
         ["set-cookie", cookie("theme", "dark", { path: "/" })],
       ] as [string, string][],
     }),
 });
 ```
 
-Attributes: `httpOnly`, `secure`, `sameSite` (`"strict" | "lax" | "none"`), `path`, `domain`, `maxAge` (seconds; negative expires), `expires` (prefer `maxAge`), `partitioned`.
+For `token = "tok"`, the first `Set-Cookie` entry is `__Host-session=tok; Path=/; Secure; HttpOnly; SameSite=Lax`.
 
-Serialization is **strict, fail-closed** — the write path is a contract:
+Omit `maxAge` and `expires` for a browser-session cookie (browser session restore can retain it). For a persistent cookie, set a positive `maxAge` in seconds no longer than the server-side session lifetime. Applications still enforce server-side expiry and revocation. `SameSite=Lax` is not a complete CSRF defense; CSRF protection remains the application's responsibility pending Slice 3.
 
-- Invalid name/value tokens throw `LUGAS_COOKIE_001` at call time (before anything malformed reaches the wire). Values exclude whitespace, `"`, `,`, `;`, `\` — encode richer values with `encodeURIComponent` yourself.
-- Invalid attribute combinations throw `LUGAS_COOKIE_002` — most importantly `sameSite: "none"` without `secure: true`, which browsers silently reject; Lugas refuses it loudly instead.
+### Deleting the session cookie
 
-The read/write asymmetry is deliberate: reads are lenient because input is hostile; writes are strict because output is yours.
-
-## Deleting a cookie
-
-There is no delete function — expiry *is* deletion. Set the name with an empty value and a non-positive `maxAge`:
+On logout, expire the cookie from the same HTTPS host: use the same name and attributes (`Path`, `Secure`, `HttpOnly`, `SameSite`, and no `Domain`), with an empty value and `maxAge: 0`:
 
 ```ts
-["set-cookie", cookie("session", "", { path: "/", maxAge: 0 })]
+["set-cookie", cookie("__Host-session", "", { ...sessionAttrs, maxAge: 0 })]
 ```
+
+This emits `__Host-session=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`. Deleting the browser cookie does not revoke the session on the server.
 
 ## Auth interop recipe (Better Auth)
 
@@ -106,13 +119,13 @@ What Lugas owns: the two primitives and the guard contract. What the application
 
 ## CSRF note
 
-CSRF defense is coupled to session semantics, so it is not a first-party helper. The standard composition with these primitives: keep the session cookie `sameSite: "lax"` (or `"strict"`), and for state-changing routes require a second token (header or body) that scripts on other origins cannot read. Document your chosen pattern in your own docs — the framework deliberately has no opinion.
+CSRF defense is coupled to session semantics, so it is not a first-party helper. The standard composition with these primitives: start with the [host-only session cookie recipe](#host-only-session-cookie) (or use `sameSite: "strict"`), and for state-changing routes require a second token (header or body) that scripts on other origins cannot read. Document your chosen pattern in your own docs — the framework deliberately has no opinion.
 
 ## Diagnostics
 
 | Code | Thrown by | Meaning |
 |---|---|---|
 | `LUGAS_COOKIE_001` | `cookie()` | Invalid cookie name or value token |
-| `LUGAS_COOKIE_002` | `cookie()` | Invalid attributes or attribute combination (`SameSite=None` without `Secure`, empty `path`/`domain`, non-integer `maxAge`, invalid `expires`) |
+| `LUGAS_COOKIE_002` | `cookie()` | Invalid attribute keys, values, or combinations; see [Setting cookies](#setting-cookies) |
 
 Full catalog: [`diagnostics.md`](./diagnostics.md).

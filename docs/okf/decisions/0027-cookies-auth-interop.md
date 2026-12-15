@@ -59,6 +59,14 @@ Lugas ships two additive root exports (HTTP primitives, core-adjacent like `json
 
 Implementation issue [#362](https://github.com/ther12k/lugas/issues/362) (M9-002) delivers behavior tests (parsing leniency, serialization attributes, fail-closed diagnostics, multi-cookie composition through `lugas/testing`), the `docs/cookies.md` interop recipe, and diagnostics goldens; evidence report `docs/reports/issues/M9-002.md`.
 
+## Amendment — 2026-12-15 (SEC-002 / SEC-006)
+
+- The original plain-map description is superseded: `parseCookies()` always returns a null-prototype dictionary, including for missing, empty, or malformed-only input. Parsed names such as `__proto__` and `constructor` are ordinary own keys. Leniency and last-wins semantics are unchanged.
+- `cookie()` rejects unknown attribute keys and enforces the attribute grammar in `docs/cookies.md` for Path, Domain, Max-Age, Expires, and boolean flags. Invalid combinations include insecure `Partitioned` and violations of the case-insensitive `__Secure-` or `__Host-` requirements. The existing `LUGAS_COOKIE_002` code and canonical serialization order are unchanged.
+- The official session recipe in `docs/cookies.md` uses `HttpOnly`, `Secure`, `SameSite=Lax`, and `Path=/` with no `Domain`; `__Host-` is recommended. The two-primitive decision is unchanged: no session defaults, signing, or auth API. CSRF and WebSocket Origin policy are outside this slice.
+
+See Slice 2 evidence in `docs/reports/issues/SEC-002.md`.
+
 ## Revisit trigger
 
 If a battery genuinely needs per-request cookie context at scale (evidence of repeated guard boilerplate across applications), a `cookies` schema slot — validated like `headers` — can be added by ADR amendment with benchmarks; do not add it speculatively.

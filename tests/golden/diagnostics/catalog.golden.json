@@ -153,7 +153,7 @@
     "code": "LUGAS_COOKIE_002",
     "thrownBy": "cookie()",
     "meaning": "invalid cookie attributes or attribute combination",
-    "hint": "sameSite \"none\" requires secure; path/domain are non-empty strings; maxAge is an integer; expires is a valid Date"
+    "hint": "use documented attribute keys and values; check Path, Domain, age, expiry, Secure, and prefix requirements in docs/cookies.md"
   },
   {
     "code": "LUGAS_WS_001",

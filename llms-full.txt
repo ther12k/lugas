@@ -82,8 +82,9 @@ keys with different types (compile-time never).
 
 ## Feature surface (one-paragraph index; each has a docs page)
 
-- Cookies: `parseCookies(request)` reads the Cookie header; `cookie(name, value, attrs)`
-  serializes Set-Cookie entries (fail-closed, LUGAS_COOKIE_001/002). docs/cookies.md.
+- Cookies: `parseCookies(request)` returns a null-prototype dictionary, even when empty.
+  `cookie(name, value, attrs)` serializes Set-Cookie entries with strict attribute validation
+  (LUGAS_COOKIE_001/002). Host-only session recipe: docs/cookies.md.
 - WebSockets: `websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })`
   route kind; guards short-circuit the upgrade; shutdown closes with 1001. docs/websockets.md.
 - Production: `defineApp({ secureHeaders })` (nosniff, X-Frame-Options DENY, CSP opt-in)

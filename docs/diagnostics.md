@@ -58,7 +58,7 @@ Client-side codes `LUGAS_CLIENT_001`–`010` are defined in
 | LUGAS_SPA_002 | defineApp() | SPA navigation ownership collision | navigations must not overlap routes, assets, health, openapi endpoints, or each other (ADR-0037) |
 | LUGAS_WS_001 | websocket() | invalid websocket configuration | allowed keys: before, params, query, headers, message, open, close, drain; message is required |
 | LUGAS_WS_002 | serve() | custom websocket option conflicts with declared websocket() routes | websocket routes are served by Lugas; remove the serve() websocket option |
-| LUGAS_COOKIE_002 | cookie() | invalid cookie attributes or attribute combination | sameSite "none" requires secure; path/domain are non-empty strings; maxAge is an integer; expires is a valid Date |
+| LUGAS_COOKIE_002 | cookie() | invalid cookie attributes or attribute combination | use documented attribute keys and values; check Path, Domain, age, expiry, Secure, and prefix requirements in [`docs/cookies.md`](cookies.md#setting-cookies) |
 | LUGAS_MODULE_001 | defineModule() | config must be an object | pass defineModule({ name, routes }) |
 | LUGAS_MODULE_002 | defineModule() | unknown config key | allowed keys: name, routes |
 | LUGAS_MODULE_003 | defineModule() | 'name' must be a non-empty string | module names appear in manifests; use stable names |
