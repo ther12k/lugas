@@ -70,7 +70,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // SEC-001: Bun accepts non-finite/non-integer ceilings without complaint;
   // a NaN/Infinity ceiling would silently disable clamping comparisons, so
   // the numeric domain is validated here, before bind and lifecycle init.
-  if (ceiling !== undefined && (typeof ceiling !== "number" || !Number.isInteger(ceiling) || ceiling <= 0)) {
+  if (ceiling !== undefined && (typeof ceiling !== "number" || !Number.isSafeInteger(ceiling) || ceiling <= 0)) {
     throw diagnostic("LUGAS_BODY_001", "serve(): 'maxRequestBodySize' must be a positive integer number of bytes", {
       hint: "the server ceiling clamps every body budget; omit it to use Bun's runtime default",
       context: { key: "maxRequestBodySize" },

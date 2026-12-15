@@ -178,7 +178,7 @@ export function defineApp<
       throw diagnostic("LUGAS_APP_002", `defineApp(): unknown config key '${key}'`, { hint: APP_KEYS_HINT, context: { key } });
     }
   }
-  if (config.bodyBudget !== undefined && (typeof config.bodyBudget !== "number" || !Number.isInteger(config.bodyBudget) || config.bodyBudget <= 0)) {
+  if (config.bodyBudget !== undefined && (typeof config.bodyBudget !== "number" || !Number.isSafeInteger(config.bodyBudget) || config.bodyBudget <= 0)) {
     throw diagnostic("LUGAS_BODY_001", "defineApp(): 'bodyBudget' must be a positive integer number of bytes", {
       hint: "bodyBudget is the application default; per-route budgets override it, the server ceiling always wins",
       context: { key: "bodyBudget" },

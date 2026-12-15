@@ -89,7 +89,7 @@ export function route<
   if (typeof config.handler !== "function") {
     throw diagnostic("LUGAS_ROUTE_003", "route(): 'handler' must be a function", { hint: "handler receives the validated context and returns a Response" });
   }
-  if (config.budget !== undefined && (typeof config.budget !== "number" || !Number.isInteger(config.budget) || config.budget <= 0)) {
+  if (config.budget !== undefined && (typeof config.budget !== "number" || !Number.isSafeInteger(config.budget) || config.budget <= 0)) {
     throw diagnostic("LUGAS_BODY_001", "route(): 'budget' must be a positive integer number of bytes", {
       hint: "budgets clamp to the server ceiling; override the app default, never the ceiling",
       context: { key: "budget" },

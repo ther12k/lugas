@@ -326,7 +326,7 @@ describe("M7-003 body budgets", () => {
     const app = defineApp({
       routes: { "/x": { POST: route({ body: zodishSchema, handler: () => json(200, {}) }) } },
     });
-    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5]) {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1.5, 1e21]) {
       try {
         app.serve({ port: 0, maxRequestBodySize: bad, development: false });
         throw new Error(`serve accepted ceiling ${bad}`);
@@ -534,6 +534,10 @@ describe("M7-003 body budgets", () => {
     // Invalid shapes fail at definition time.
     expect(rejectWith(() => defineApp({ bodyBudget: 0, routes: {} }))).toBe("LUGAS_BODY_001");
     expect(rejectWith(() => route({ handler: () => json(200, {}), budget: 1.5 }))).toBe("LUGAS_BODY_001");
+    // Beyond the safe-integer range String(budget) is not plain decimal
+    // digits (1e21 -> "1e+21"), which the Content-Length comparator relies on.
+    expect(rejectWith(() => defineApp({ bodyBudget: 1e21, routes: {} }))).toBe("LUGAS_BODY_001");
+    expect(rejectWith(() => route({ handler: () => json(200, {}), budget: 1e21 }))).toBe("LUGAS_BODY_001");
   });
 
   test("budget on a route without a declared body is rejected at startup (accepted narrower form)", () => {
