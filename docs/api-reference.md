@@ -8,6 +8,9 @@
 | `defineModule(config)` | function | stable |
 | `route(config)` | function | stable |
 | `guard(config)` | function | stable |
+| `csrfGuard({ trustedOrigins })` | guard factory for unsafe browser requests | new (SEC-002) |
+| `websocketOriginGuard({ trustedOrigins })` | guard factory for pre-upgrade WebSocket requests | new (SEC-003) |
+| `TrustedOriginsConfig` | shared origin guard config type | new (SEC-002 / SEC-003) |
 | `bindServices<TServices>()` | factory → `{ route, guard }` | new (RF-1) |
 | `service(config)` | function | stable (M7-004) |
 | `drizzleService(config)` | `lugas/drizzle` function | new (M9-001) |
@@ -51,7 +54,11 @@ For a declared JSON or multipart `body`, Lugas selects the first configured byte
 
 ### WebSockets (ADR-0028)
 
-`websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })` declares a WebSocket route whose upgrade decision runs through the ordinary compiled pipeline: guards short-circuit the handshake with real HTTP responses, schema slots validate before the upgrade, and the ADR-0020 traffic gate holds upgrades during service init. Handlers receive Bun's native `ServerWebSocket` unwrapped plus the descriptor-derived context (`message` required). Non-upgrade requests get `426` Problem Details; `lugasLifecycle.shutdown()` closes open sockets with `1001 Going Away` before the drain; a custom `serve()` websocket option conflicts with declared routes (`LUGAS_WS_002`). Details: [`docs/websockets.md`](websockets.md).
+`websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })` declares a WebSocket route whose upgrade decision runs through the ordinary compiled pipeline: guards short-circuit the handshake with real HTTP responses, schema slots validate before the upgrade, and the ADR-0020 traffic gate holds upgrades during service init. Handlers receive Bun's native `ServerWebSocket` unwrapped plus the descriptor-derived context (`message` required). Requests that reach the upgrade decision without WebSocket handshake headers get `426` Problem Details; an origin guard may return `403` first. `lugasLifecycle.shutdown()` closes open sockets with `1001 Going Away` before the drain; a custom `serve()` websocket option conflicts with declared routes (`LUGAS_WS_002`). Details: [`docs/websockets.md`](websockets.md).
+
+### Browser origin guards (ADR-0038)
+
+Place `csrfGuard({ trustedOrigins })` or `websocketOriginGuard({ trustedOrigins })` in `before`. `TrustedOriginsConfig` requires a non-empty list of unique, exact serialized HTTP(S) origins without wildcards; both factories snapshot it at construction or throw `LUGAS_ORIGIN_001`. The guards add no context fields and reject with a typed `403` Problem Details response. `csrfGuard()` skips safe methods; on other methods it uses an unambiguous absolute HTTP(S) `Referer` only if `Origin` is absent. `websocketOriginGuard()` always requires `Origin`, without fallback. Neither guard replaces authentication. See [CSRF protection](cookies.md#csrf-protection) and [cookie-authenticated sockets](websockets.md#cookie-authenticated-sockets).
 
 ### Compression and ETag (ADR-0033)
 

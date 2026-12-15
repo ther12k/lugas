@@ -67,6 +67,10 @@ Implementation issue [#362](https://github.com/ther12k/lugas/issues/362) (M9-002
 
 See Slice 2 evidence in `docs/reports/issues/SEC-002.md`.
 
+## Amendment — 2026-12-15 (SEC-002 / SEC-003, Slice 3)
+
+[ADR-0038](0038-browser-origin-guards.md) supersedes the rejection of first-party CSRF middleware only for an opt-in, fail-closed browser origin guard. App-owned authentication remains independent; the cookie primitive contract and the exclusions for CSRF token machinery, session storage, signing, and identity are unchanged.
+
 ## Revisit trigger
 
 If a battery genuinely needs per-request cookie context at scale (evidence of repeated guard boilerplate across applications), a `cookies` schema slot — validated like `headers` — can be added by ADR amendment with benchmarks; do not add it speculatively.

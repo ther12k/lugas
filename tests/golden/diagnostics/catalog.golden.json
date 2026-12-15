@@ -198,6 +198,12 @@
     "hint": "allowed keys: limit, windowMs, store, key, keyPrefix, message; limit/windowMs are positive integers and store implements get()/increment()"
   },
   {
+    "code": "LUGAS_ORIGIN_001",
+    "thrownBy": "csrfGuard(), websocketOriginGuard()",
+    "meaning": "invalid trusted origins configuration",
+    "hint": "pass { trustedOrigins: [...] } with unique, exact serialized http/https origins"
+  },
+  {
     "code": "LUGAS_HEADERS_001",
     "thrownBy": "defineApp()",
     "meaning": "invalid secureHeaders configuration",

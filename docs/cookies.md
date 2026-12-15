@@ -72,7 +72,7 @@ route({
 
 For `token = "tok"`, the first `Set-Cookie` entry is `__Host-session=tok; Path=/; Secure; HttpOnly; SameSite=Lax`.
 
-Omit `maxAge` and `expires` for a browser-session cookie (browser session restore can retain it). For a persistent cookie, set a positive `maxAge` in seconds no longer than the server-side session lifetime. Applications still enforce server-side expiry and revocation. `SameSite=Lax` is not a complete CSRF defense; CSRF protection remains the application's responsibility pending Slice 3.
+Omit `maxAge` and `expires` for a browser-session cookie (browser session restore can retain it). For a persistent cookie, set a positive `maxAge` in seconds no longer than the server-side session lifetime. Applications still enforce server-side expiry and revocation. `SameSite=Lax` is not a complete CSRF defense: it distinguishes sites, not origins. Compose the cookie with the [CSRF guard](#csrf-protection).
 
 ### Deleting the session cookie
 
@@ -117,9 +117,27 @@ route({
 
 What Lugas owns: the two primitives and the guard contract. What the application owns: the library, its configuration, its database, and what lands in the enrichment. Signed cookies, if you want them without a library, are a ~10-line recipe — hash `value` with an HMAC and your secret, verify in the guard; Lugas will not grow a signing API (ADR-0027 alternatives record why).
 
-## CSRF note
+## CSRF protection
 
-CSRF defense is coupled to session semantics, so it is not a first-party helper. The standard composition with these primitives: start with the [host-only session cookie recipe](#host-only-session-cookie) (or use `sameSite: "strict"`), and for state-changing routes require a second token (header or body) that scripts on other origins cannot read. Document your chosen pattern in your own docs — the framework deliberately has no opinion.
+For cookie-authenticated browser routes, issue a [host-only session cookie](#host-only-session-cookie) and require both `csrfGuard()` and your application's auth guard. This example checks origin first, so a rejected origin returns `403` without calling the auth guard. Putting auth first is also valid; the first rejection wins. A trusted origin never authenticates a session.
+
+```ts
+import { csrfGuard, route } from "lugas";
+import { authGuard } from "./auth";
+
+const csrf = csrfGuard({ trustedOrigins: ["https://app.example.com"] });
+
+const updateProfile = route({
+  before: [csrf, authGuard],
+  handler: updateProfileHandler,
+});
+```
+
+GET, HEAD, OPTIONS, and TRACE pass without an origin check. Keep these methods read-only: they must not mutate application state. For all other methods, a present `Origin` must exactly match a configured origin. A bad `Origin` cannot fall back to a good `Referer`.
+
+Only when `Origin` is absent does the guard check `Referer`. The header value must be a single absolute HTTP(S) URL that starts with the exact serialized origin, optionally followed by a path (`/`) or query (`?`). Whitespace, control characters, backslashes, literal commas, and fragments are not allowed. Percent-encoded paths and queries are allowed. Missing or invalid evidence returns a generic `403` Problem Details response.
+
+Non-browser clients that send neither header cannot use the guarded unsafe routes. Apply the guard to cookie-authenticated browser routes, not APIs that authenticate exclusively with explicitly supplied bearer tokens. [CORS](./cors.md) is not CSRF protection. Apps can add CSRF tokens as defense in depth; Lugas does not issue or validate those tokens.
 
 ## Diagnostics
 

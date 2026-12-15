@@ -4,6 +4,13 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `csrfGuard()` and `websocketOriginGuard()` for cookie-authenticated
+  browser endpoints. Both enforce an explicit trusted-origin allowlist and reject
+  disallowed requests with `403` Problem Details, independently of authentication
+  and CORS.
+
 ### Changed
 
 - Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
