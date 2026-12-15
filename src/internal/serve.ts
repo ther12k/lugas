@@ -167,9 +167,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // Bun.serve() succeeds, so a failed serve() leaves no trace for a retry.
   // (JS is single-threaded and serveApp returns synchronously, so no
   // request handler can run before this arming.)
-  // The body ceiling from a failed serve() must not leak onto a retry
-  // that omits maxRequestBodySize.
-  if (typeof ceiling === "number") prepared.budgets.ceilingRef.current = ceiling;
+  prepared.budgets.ceilingRef.current = typeof ceiling === "number" ? ceiling : undefined;
   // Hold traffic until initialization settles; a startup failure answers
   // held requests with a redacted 503 problem (see prepareApp gateHandler).
   // When no lifecycle services are registered, the gate remains settled

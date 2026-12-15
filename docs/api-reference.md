@@ -39,7 +39,7 @@ Opt-in same-origin hosting of a built frontend: explicit navigation ownership, a
 
 ### Body budgets (ADR-0019)
 
-`defineApp({ bodyBudget })` sets an application default; `route({ budget })` sets a per-route override; both are byte counts clamped by `serve({ maxRequestBodySize })`. Budgets require a declared framework-parsed `body` (`LUGAS_BODY_002` otherwise) and above-ceiling configuration is rejected at `serve()` (`LUGAS_BODY_003`). Enforcement is bounded consumption ending in a `413` Problem Details response (`BODY_BUDGET_EXCEEDED`) before validation or handler execution; the transport ceiling's bare `413` is unchanged.
+For a declared JSON or multipart `body`, Lugas selects the first configured byte limit from `route({ budget })` and `defineApp({ bodyBudget })`, falling back to 1 MiB. Use an explicit budget for larger uploads. Lugas clamps the selected budget per request to any explicit `serve({ maxRequestBodySize })` ceiling. Only explicit above-ceiling budgets fail at `serve()` (`LUGAS_BODY_003`); a route budget without a declared body fails with `LUGAS_BODY_002`. Exceeding the parser budget returns `413` Problem Details (`BODY_BUDGET_EXCEEDED`) before body validation or handler execution; Bun's transport rejection is a separate bare `413`.
 
 ### CORS (ADR-0022)
 

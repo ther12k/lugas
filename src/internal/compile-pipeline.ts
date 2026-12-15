@@ -5,7 +5,7 @@
  * 1. Validate headers (if declared) -> short-circuit on 422
  * 2. Validate params (if declared) -> short-circuit on 422
  * 3. Validate query (if declared) -> short-circuit on 422
- * 4. Validate body (if declared) -> short-circuit on 415/400/422
+ * 4. Validate body (if declared) -> short-circuit on 415/400/413/422
  * 5. Run guards (if declared) -> short-circuit on Response
  * 6. Invoke user handler
  *
@@ -60,8 +60,6 @@ export function compilePipeline(
       context: { route: routeId },
     });
   }
-  const bodyBudget = budgets !== undefined ? resolveEffectiveBudget(routeBudget, budgets) : undefined;
-
   const userHandler = descriptor.handler as (context: PipelineContext) => Response | Promise<Response>;
   const base = { services };
 
@@ -123,8 +121,8 @@ export function compilePipeline(
         queryData = qRes.data;
       }
 
-      // 4. Body validation (bounded by the effective budget when configured)
-      const bRes = await validateBody(bodySchema, request, bodyBudget);
+      // 4. Body validation (bounded by the effective budget)
+      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets));
       if (!bRes.ok) return bRes.response;
       const bodyData = bRes.data;
 

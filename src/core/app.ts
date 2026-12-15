@@ -47,7 +47,9 @@ export type AppConfig<TServices, TRoutes = Readonly<Record<string, unknown>>> = 
   /**
    * Application-default body budget in bytes (M7-003, ADR-0019). Applied to
    * routes with a declared framework-parsed body when the route declares no
-   * own `budget`; clamped by the serve-time `maxRequestBodySize` ceiling.
+   * own `budget`. If neither is set, Lugas uses 1 MiB. Set an explicit budget
+   * to allow larger uploads; the effective budget is clamped by the configured
+   * `maxRequestBodySize` ceiling.
    */
   bodyBudget?: number;
   /**
