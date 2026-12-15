@@ -14,7 +14,7 @@ Lugas ships two cookie primitives — a reader and a writer — and deliberately
 
 ## Reading cookies
 
-`parseCookies(request)` parses the request's `Cookie` header per RFC 6265 into a null-prototype `Record<string, string>`. It is **lenient by design**: malformed pairs are skipped, never thrown — a bad header must not become a per-request 500.
+`parseCookies(request)` parses the request's `Cookie` header (RFC 6265 cookie-pair syntax, Lugas leniency) into a null-prototype `Record<string, string>`. It is **lenient by design**: malformed pairs are skipped, never thrown — a bad header must not become a per-request 500.
 
 ```ts
 import { parseCookies } from "lugas";
@@ -26,8 +26,8 @@ const token = cookies["session"];            // string | undefined
 Rules worth knowing:
 
 - A missing, empty, or entirely skipped `Cookie` header returns an empty dictionary with the same null prototype.
-- Cookie names such as `__proto__`, `constructor`, and `hasOwnProperty` are ordinary own keys when present, not inherited object members. Use `Object.hasOwn(cookies, name)` to check for a cookie, not `cookies.hasOwnProperty(name)`.
-- Duplicated names collapse **last-wins** (RFC 6265 sender rules).
+- The dictionary has no inherited methods. Cookie names such as `__proto__`, `constructor`, and `hasOwnProperty` are ordinary own keys when present. Use `Object.hasOwn(cookies, name)` for membership and `Object.keys(cookies)` to list names.
+- For duplicate names, Lugas keeps the last occurrence. This is a Lugas policy, not an RFC 6265 requirement.
 - Quoted values keep their quotes (`a="v"` → `"v"` with the quotes intact); percent-decoding is the application's choice, not the framework's.
 - Segments starting with `$` are skipped as reserved; valueless names map to the empty string.
 
@@ -35,16 +35,16 @@ Rules worth knowing:
 
 `cookie(name, value, attrs?)` serializes one `Set-Cookie` entry and composes with the typed response helpers through `init.headers` — a `[name, value][]` array preserves **multiple** `Set-Cookie` headers. It does not apply session defaults.
 
-Serialization is **strict, fail-closed**. Invalid name/value tokens throw `LUGAS_COOKIE_001`. Values exclude whitespace, `"`, `,`, `;`, `\` (paired outer double quotes are allowed); encode richer values with `encodeURIComponent` yourself.
+Serialization is **strict, fail-closed**. Invalid name/value tokens throw `LUGAS_COOKIE_001`. Values may be empty or contain RFC 6265 cookie-octets: visible ASCII other than `"`, `,`, `;`, and `\` (paired outer double quotes are allowed). Whitespace, controls, and non-ASCII are not allowed; encode richer values with `encodeURIComponent` yourself.
 
-Invalid attributes or combinations throw `LUGAS_COOKIE_002`. Pass a non-array object with only the following attribute keys, or omit it:
+Invalid attributes or combinations throw `LUGAS_COOKIE_002`. Only own properties are considered. At runtime, `undefined` is equivalent to omission for recognized attributes; unknown own keys throw regardless of value, including `undefined`. If you previously passed a larger config object, select only the attributes below and check their values against the table: malformed attributes now throw too. Pass a non-array object or omit the argument.
 
 | Attribute | Rules |
 |---|---|
 | `path` | Starts with `/` and contains only visible ASCII, excluding `;` and `\`. Spaces, control characters (including DEL), and non-ASCII are rejected. |
 | `domain` | Dot-separated labels of 1–63 ASCII letters, digits, or hyphens, with no leading or trailing hyphen per label. An optional single leading dot is allowed. The entire value is at most 253 characters. Empty labels, whitespace, controls, `;`, underscores, and non-ASCII are rejected. |
 | `maxAge` | A safe integer number of seconds. Zero or negative expires the cookie immediately. |
-| `expires` | A valid `Date` with UTC year 1000–9999, serialized as IMF-fixdate. Prefer `maxAge`. |
+| `expires` | A valid `Date` with UTC year 1601–9999, serialized as IMF-fixdate. Prefer `maxAge`. |
 | `httpOnly`, `secure`, `partitioned` | Booleans when supplied. `partitioned: true` requires `secure: true`. |
 | `sameSite` | `"strict"`, `"lax"`, or `"none"`. `"none"` requires `secure: true`. |
 

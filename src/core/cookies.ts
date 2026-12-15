@@ -36,13 +36,12 @@ export type CookieAttrs = {
 const NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
 /**
- * Cookie-value grammar, RFC 6265 §4.1.1 cookie-value: optionally double-
- * quoted, excluding whitespace, DQUOTE, comma, semicolon, and backslash.
- * (6265bis additionally excludes controls; the ASCII-only check enforces
- * that conservatively for both quoted and unquoted forms.)
+ * RFC 6265 §4.1.1: zero or more cookie-octets, optionally wrapped in
+ * double quotes. Cookie-octets are visible ASCII excluding DQUOTE,
+ * comma, semicolon, and backslash.
  */
-const VALUE_RE = /^[\x21\x23\x24\x26\x27\x2A\x2B\x2D\x2E\x30-\x39\x3A\x3C-\x5B\x5D-\x7E]*$/;
-const QUOTED_VALUE_RE = /^"[\x21\x23\x24\x26\x27\x2A\x2B\x2D\x2E\x30-\x39\x3A\x3C-\x5B\x5D-\x7E]*"$/;
+const VALUE_RE = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/;
+const QUOTED_VALUE_RE = /^"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*"$/;
 const INVALID_PATH_CHAR_RE = /[\x00-\x20;\\\x7F-\uFFFF]/;
 const DOMAIN_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const COOKIE_ATTR_KEYS = new Set<PropertyKey>([
@@ -56,9 +55,10 @@ function isCookieDomain(domain: string): boolean {
 }
 
 /**
- * Parses the request's `Cookie` header per RFC 6265 §5.4 into a null-prototype dictionary.
+ * Parses the request's `Cookie` header into a null-prototype dictionary,
+ * using RFC 6265 cookie-pair syntax with Lugas-specific leniency.
  * Lenient by design: malformed pairs (`"=v"`, `";;"`, empty segments) are
- * skipped; duplicated names collapse last-wins per sender rules; a request
+ * skipped; duplicated names collapse last-wins as a Lugas policy; a request
  * without a `Cookie` header yields an empty dictionary. Values are returned as parsed
  * (quotes preserved when the sender quoted them) — interpretation stays
  * application-owned.
@@ -67,8 +67,8 @@ export function parseCookies(request: Request): Record<string, string> {
   const header = request.headers.get("cookie");
   const cookies: Record<string, string> = Object.create(null);
   if (header === null) return cookies;
-  // §5.4's splitting algorithm: semicolons separate pairs; a leading `$`
-  // marks reserved content this parser does not interpret.
+  // Parser policy: semicolons separate pairs; a leading `$` marks reserved
+  // content this parser does not interpret.
   for (const pair of header.split(";")) {
     const eq = pair.indexOf("=");
     let name: string;
@@ -123,7 +123,16 @@ export function cookie(name: string, value: string, attrs: CookieAttrs = {}): st
   if (Reflect.ownKeys(attrs).some((key) => !COOKIE_ATTR_KEYS.has(key))) {
     throw invalidAttrs("unknown attribute", "allowed keys: httpOnly, secure, sameSite, path, domain, maxAge, expires, partitioned");
   }
-  const { httpOnly, secure, sameSite, path, domain, maxAge, expires, partitioned } = attrs;
+  const readOwnAttr = <Key extends keyof CookieAttrs>(key: Key): CookieAttrs[Key] | undefined =>
+    Object.hasOwn(attrs, key) ? attrs[key] : undefined;
+  const httpOnly = readOwnAttr("httpOnly");
+  const secure = readOwnAttr("secure");
+  const sameSite = readOwnAttr("sameSite");
+  const path = readOwnAttr("path");
+  const domain = readOwnAttr("domain");
+  const maxAge = readOwnAttr("maxAge");
+  const expires = readOwnAttr("expires");
+  const partitioned = readOwnAttr("partitioned");
   for (const [key, flag] of Object.entries({ httpOnly, secure, partitioned })) {
     if (flag !== undefined && typeof flag !== "boolean") {
       throw invalidAttrs(`invalid ${key}`, `${key} must be a boolean if supplied`);
@@ -151,12 +160,12 @@ export function cookie(name: string, value: string, attrs: CookieAttrs = {}): st
   if (expires !== undefined) {
     try {
       const year = Date.prototype.getUTCFullYear.call(expires);
-      if (year >= 1000 && year <= 9999) expiresHeader = Date.prototype.toUTCString.call(expires);
+      if (year >= 1601 && year <= 9999) expiresHeader = Date.prototype.toUTCString.call(expires);
     } catch {
       throw invalidAttrs("invalid expires", "expires must be a valid Date");
     }
     if (expiresHeader === undefined) {
-      throw invalidAttrs("invalid expires", "expires must be a valid Date with a UTC year from 1000 to 9999");
+      throw invalidAttrs("invalid expires", "expires must be a valid Date with a UTC year from 1601 to 9999");
     }
   }
   const lowerName = name.toLowerCase();

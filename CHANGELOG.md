@@ -9,9 +9,15 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 - Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
   budget. Set a route `budget` or app `bodyBudget` for larger uploads, within
   the Bun transport ceiling. Routes without a declared body are unchanged.
-- `parseCookies()` always returns a null-prototype dictionary; use
-  `Object.hasOwn()` to check for a cookie. `cookie()` rejects malformed or
-  unknown attributes and enforces browser prefix and `Secure` requirements.
+- `parseCookies()` always returns a null-prototype dictionary with no inherited
+  methods. Replace `cookies.hasOwnProperty(name)` with `Object.hasOwn(cookies, name)`.
+  `cookie()` now throws on malformed attributes and unknown own keys; pass only
+  supported attributes rather than a larger config object. It enforces the
+  `__Secure-` and `__Host-` prefixes and the documented `Secure` requirements
+  for `SameSite=None` and `Partitioned`. Only own cookie attributes are read:
+  inherited attributes are ignored, so pass security flags and other
+  attributes as own properties. Recognized attributes explicitly set to
+  `undefined` are omitted.
   The [host-only session cookie recipe](docs/cookies.md#host-only-session-cookie)
   uses the existing primitive without adding session defaults or an auth API.
 

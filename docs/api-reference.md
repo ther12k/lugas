@@ -47,7 +47,7 @@ For a declared JSON or multipart `body`, Lugas selects the first configured byte
 
 ### Cookies (ADR-0027)
 
-`parseCookies(request)` parses the request's `Cookie` header per RFC 6265 into a null-prototype `Record<string, string>`, including for missing or empty input. Malformed pairs are skipped, duplicates are last-wins, and `Object.hasOwn(cookies, name)` checks membership. `cookie(name, value, attrs?)` serializes a `Set-Cookie` entry that composes with typed response helpers through `init.headers` as `[name, value][]` for multiple cookies. Invalid name/value tokens throw `LUGAS_COOKIE_001`; unknown keys, invalid attribute values, and invalid combinations (including prefix and `Secure` requirements) throw `LUGAS_COOKIE_002`. No session defaults, signing, session store, or auth API. See the [attribute grammar](cookies.md#setting-cookies) and [host-only session recipe](cookies.md#host-only-session-cookie).
+`parseCookies(request)` reads the request's `Cookie` header into a null-prototype `Record<string, string>`, including for missing or empty input. Malformed pairs are skipped; Lugas keeps the last occurrence of duplicate names. Use `Object.hasOwn(cookies, name)` to check membership. `cookie(name, value, attrs?)` serializes a `Set-Cookie` entry that composes with typed response helpers through `init.headers` as `[name, value][]` for multiple cookies. Invalid name/value tokens throw `LUGAS_COOKIE_001`; unknown own keys, invalid attribute values, and invalid combinations (including prefix and `Secure` requirements) throw `LUGAS_COOKIE_002`. No session defaults, signing, session store, or auth API. See the [attribute grammar](cookies.md#setting-cookies) and [host-only session recipe](cookies.md#host-only-session-cookie).
 
 ### WebSockets (ADR-0028)
 

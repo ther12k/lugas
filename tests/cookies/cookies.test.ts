@@ -56,7 +56,7 @@ describe("parseCookies", () => {
     expect(parseCookies(req)).toEqual({ quoted: '"v"', encoded: "a%20b" });
   });
 
-  test("last-wins on duplicated names (RFC 6265 sender rules)", () => {
+  test("last-wins on duplicated names (Lugas policy)", () => {
     const req = new Request("https://x.test/", { headers: { cookie: "a=1; a=2" } });
     expect(parseCookies(req)).toEqual({ a: "2" });
   });
@@ -99,6 +99,26 @@ describe("cookie() serialization", () => {
     expect(cookie("q", '"quoted"')).toBe('q="quoted"');
   });
 
+  test("percent-encoded values pass through", () => {
+    expect(cookie("ok", encodeURIComponent("a b/é"))).toBe("ok=a%20b%2F%C3%A9");
+  });
+
+  test("accepts exactly RFC 6265 cookie-octets in quoted and unquoted values", () => {
+    expect(cookie("ok", "")).toBe("ok=");
+    expect(cookie("ok", '""')).toBe('ok=""');
+    for (let code = 0; code <= 0x7f; code++) {
+      const char = String.fromCharCode(code);
+      const allowed = code >= 0x21 && code <= 0x7e && !['"', ",", ";", "\\"].includes(char);
+      for (const value of [char, `"${char}"`]) {
+        if (allowed) {
+          expect(cookie("ok", value)).toBe(`ok=${value}`);
+        } else {
+          expect(() => cookie("ok", value)).toThrow(expect.objectContaining({ code: "LUGAS_COOKIE_001" }));
+        }
+      }
+    }
+  });
+
   test("LUGAS_COOKIE_001 on invalid name tokens", () => {
     expect(() => cookie("bad name", "v")).toThrow();
     expect(() => cookie("semi;name", "v")).toThrow();
@@ -112,10 +132,9 @@ describe("cookie() serialization", () => {
   });
 
   test("LUGAS_COOKIE_001 on invalid value tokens", () => {
-    expect(() => cookie("ok", "has space")).toThrow();
-    expect(() => cookie("ok", "semi;colon")).toThrow();
-    expect(() => cookie("ok", "comma,")).toThrow();
-    expect(() => cookie("ok", 'unbalanced"')).toThrow();
+    for (const value of ["has space", "semi;colon", "comma,", 'unbalanced"', "café", '"café"']) {
+      expect(() => cookie("ok", value)).toThrow(expect.objectContaining({ code: "LUGAS_COOKIE_001" }));
+    }
   });
 
   test("LUGAS_COOKIE_002 on sameSite none without secure", () => {
@@ -159,25 +178,82 @@ describe("cookie() serialization", () => {
   test("preserves valid paths, domains, and explicit false flags", () => {
     expect(cookie("ok", "v", { domain: ".A-1.Example.COM", path: "/a%20b/", secure: false, httpOnly: false, partitioned: false }))
       .toBe("ok=v; Domain=.A-1.Example.COM; Path=/a%20b/");
-    // Explicit undefined means "absent" for every attribute, flags included.
-    expect(cookie("ok", "v", { httpOnly: undefined, secure: undefined, path: undefined } as unknown as CookieAttrs)).toBe("ok=v");
     expect(cookie("ok", "v", { domain: `.${longHost}` })).toBe(`ok=v; Domain=.${longHost}`);
     expect(cookie("ok", "v", { domain: `${longHost}b` })).toBe(`ok=v; Domain=${longHost}b`);
+  });
+
+  test("treats explicit undefined as omission for every recognized attribute", () => {
+    const attrs = {
+      httpOnly: undefined,
+      secure: undefined,
+      sameSite: undefined,
+      path: undefined,
+      domain: undefined,
+      maxAge: undefined,
+      expires: undefined,
+      partitioned: undefined,
+    };
+    expect(cookie("ok", "v", attrs as unknown as CookieAttrs)).toBe("ok=v");
+  });
+
+  test("uses only own attributes for validation and serialization", () => {
+    const attrs: CookieAttrs = Object.create({ secure: true, domain: "other.example", path: "/x" });
+    expect(cookie("ok", "v", attrs)).toBe("ok=v");
+    expect(() => cookie("__Secure-session", "v", attrs)).toThrow(expect.objectContaining({ code: "LUGAS_COOKIE_002" }));
+    attrs.path = "/app";
+    attrs.httpOnly = true;
+    expect(cookie("ok", "v", attrs)).toBe("ok=v; Path=/app; HttpOnly");
+    attrs.secure = true;
+    attrs.path = "/";
+    expect(cookie("__Host-session", "v", attrs)).toBe("__Host-session=v; Path=/; Secure; HttpOnly");
+  });
+
+  test("inherited secure does not satisfy SameSite=None or Partitioned", () => {
+    const none: CookieAttrs = Object.create({ secure: true });
+    none.sameSite = "none";
+    expect(() => cookie("ok", "v", none)).toThrow(expect.objectContaining({ code: "LUGAS_COOKIE_002" }));
+    const partitioned: CookieAttrs = Object.create({ secure: true });
+    partitioned.partitioned = true;
+    expect(() => cookie("ok", "v", partitioned)).toThrow(expect.objectContaining({ code: "LUGAS_COOKIE_002" }));
+  });
+
+  test("accepts own attributes on a null-prototype object, including non-enumerable attributes", () => {
+    const attrs: CookieAttrs = Object.create(null);
+    Object.defineProperty(attrs, "secure", { value: true });
+    attrs.sameSite = "none";
+    expect(cookie("ok", "v", attrs)).toBe("ok=v; Secure; SameSite=None");
+  });
+
+  test("reads an own getter once for validation and serialization", () => {
+    let reads = 0;
+    const attrs: CookieAttrs = {
+      get secure() {
+        reads++;
+        return reads === 1;
+      },
+      sameSite: "none",
+    };
+    expect(cookie("ok", "v", attrs)).toBe("ok=v; Secure; SameSite=None");
+    expect(reads).toBe(1);
   });
 
   test.each([
     ["non-string path", { path: 5 }],
     ["exponential maxAge", { maxAge: 1e21 }],
     ["unsafe integer maxAge", { maxAge: Number.MAX_SAFE_INTEGER + 1 }],
-    ["expires year below 1000", { expires: new Date(Date.UTC(999, 0, 1)) }],
+    ["negative unsafe integer maxAge", { maxAge: Number.MIN_SAFE_INTEGER - 1 }],
+    ["expires year 1000", { expires: new Date(Date.UTC(1000, 0, 1)) }],
+    ["expires year 1600", { expires: new Date(Date.UTC(1600, 11, 31, 23, 59, 59)) }],
     ["expires year above 9999", { expires: new Date(Date.UTC(10000, 0, 1)) }],
     ["non-Date expires", { expires: "Sat, 02 Jan 2027 03:04:05 GMT" }],
     ["non-boolean httpOnly", { httpOnly: "true" }],
     ["non-boolean secure", { secure: 1 }],
     ["non-boolean partitioned", { partitioned: null }],
     ["unknown attribute typo", { httponly: true }],
+    ["unknown undefined attribute", { extra: undefined }],
     ["unknown prototype-shaped attribute", { constructor: true }],
     ["unknown symbol attribute", { [Symbol("secure")]: true }],
+    ["unknown non-enumerable attribute", Object.defineProperty({}, "extra", { value: true })],
     ["array attributes", []],
     ["partitioned without secure", { partitioned: true }],
     ["partitioned with secure false", { partitioned: true, secure: false }],
@@ -187,8 +263,24 @@ describe("cookie() serialization", () => {
 
   test("accepts safe maxAge and UTC year boundaries", () => {
     expect(cookie("ok", "v", { maxAge: Number.MAX_SAFE_INTEGER })).toBe("ok=v; Max-Age=9007199254740991");
-    expect(cookie("ok", "v", { expires: new Date(Date.UTC(1000, 0, 1)) })).toBe("ok=v; Expires=Wed, 01 Jan 1000 00:00:00 GMT");
+    expect(cookie("ok", "v", { maxAge: Number.MIN_SAFE_INTEGER })).toBe("ok=v; Max-Age=-9007199254740991");
+    expect(cookie("ok", "v", { expires: new Date(Date.UTC(1601, 0, 1)) })).toBe("ok=v; Expires=Mon, 01 Jan 1601 00:00:00 GMT");
     expect(cookie("ok", "v", { expires: new Date(Date.UTC(9999, 11, 31)) })).toBe("ok=v; Expires=Fri, 31 Dec 9999 00:00:00 GMT");
+  });
+
+  test("formats Expires with the intrinsic instead of Date overrides", () => {
+    class CustomDate extends Date {
+      override toUTCString(): string {
+        return "custom subclass format";
+      }
+    }
+
+    const instant = Date.UTC(2027, 0, 2, 3, 4, 5);
+    const instance = new Date(instant);
+    instance.toUTCString = () => "custom instance format";
+    for (const expires of [instance, new CustomDate(instant)]) {
+      expect(cookie("ok", "v", { expires })).toBe("ok=v; Expires=Sat, 02 Jan 2027 03:04:05 GMT");
+    }
   });
 
   test.each([
@@ -205,6 +297,12 @@ describe("cookie() serialization", () => {
   test("preserves the name casing of valid prefixed cookies", () => {
     expect(cookie("__sEcUrE-session", "tok", { secure: true })).toBe("__sEcUrE-session=tok; Secure");
     expect(cookie("__hOsT-session", "tok", { secure: true, path: "/" })).toBe("__hOsT-session=tok; Path=/; Secure");
+  });
+
+  test("accepts __Host- with an explicitly undefined domain", () => {
+    const attrs = { ...sessionAttrs, domain: undefined };
+    expect(cookie("__Host-session", "tok", attrs as unknown as CookieAttrs))
+      .toBe("__Host-session=tok; Path=/; Secure; HttpOnly; SameSite=Lax");
   });
 
   test("serializes the host-only session recipe through json()", () => {
