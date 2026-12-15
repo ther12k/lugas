@@ -86,6 +86,22 @@ describe("GET / and GET /health", () => {
     }
   });
 
+  test("GET /preview returns 200 HTML landing; GET / stays typed JSON", async () => {
+    const server = startApp();
+    const res = await server.fetch("/preview");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    const html = await res.text();
+    expect(html).toContain("/docs");
+    expect(html).toContain("/openapi.json");
+    expect(html).toContain("/health");
+    const root = await server.fetch("/");
+    expect(root.headers.get("content-type")).toContain("application/json");
+    expect(root.headers.get("x-frame-options")).toBe("deny");
+  });
+
   test("returns 200 JSON with status ok and security headers", async () => {
     const server = startApp();
 

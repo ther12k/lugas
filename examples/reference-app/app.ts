@@ -358,6 +358,32 @@ export function createReferenceApp(options: ReferenceStoreOptions = {}) {
             }),
         }),
       },
+      "/preview": {
+        GET: route({
+          openapi: {
+            operationId: "getPreview",
+            summary: "Human-readable HTML landing page (demo preview)",
+            tags: ["System"],
+            responses: {
+              200: { description: "HTML overview with discovery links" },
+            },
+          },
+          handler: () =>
+            new Response(
+              `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Lugas Reference Notes API</title></head><body><h1>Lugas Reference Notes API</h1><p>Status: <strong>ok</strong> &middot; Demo-only in-memory auth &amp; notes storage</p><ul><li><a href="/docs">GET /docs</a> — Interactive Scalar API Reference</li><li><a href="/openapi.json">GET /openapi.json</a> — OpenAPI 3.1 JSON Specification</li><li><a href="/health">GET /health</a> — JSON Health Check</li></ul><p><code>POST /auth/register</code>, <code>POST /auth/login</code>, <code>GET /notes</code></p></body></html>`,
+              {
+                status: 200,
+                headers: {
+                  "content-type": "text/html; charset=utf-8",
+                  "x-content-type-options": "nosniff",
+                  // Preview-only frame exception: SAMEORIGIN instead of the
+                  // app-wide secureHeaders default DENY. API routes keep DENY.
+                  "x-frame-options": "SAMEORIGIN",
+                },
+              },
+            ),
+        }),
+      },
       "/health": {
         GET: route({
           openapi: {
