@@ -30,11 +30,16 @@ document. Checker PASS is not qualification PASS.
 | Compatibility (ubuntu x64, ubuntu arm, windows; Bun 1.4.x/1.4.0) | https://github.com/zulcoding/lugas/actions/runs/49520222689 | success |
 | Docs site | https://github.com/zulcoding/lugas/actions/runs/49520222701 | failure — `build` job success, `deploy` (actions/deploy-pages) failure only |
 
-The CI `verify` job includes `verify:consumers` (consumer smoke suites)
-and `scripts/release/check-evidence-consistency.ts`, so consumer smoke
-and the evidence checker are green at the exact head on the CI host.
-That proves source-tree consistency at `9a9ece9`; it does not qualify
-the stale beta.9 tarball and does not replace the release perf gate.
+Component results inside the gating `bun run verify` step (which exits
+non-zero if any component FAILs), read from the PR-head run log
+50247631336 at `812b16d`: consumers PASS (`bun test` consumer suites),
+evidence checker **INCONCLUSIVE** in CI (`INCONCLUSIVE: PASS
+candidate-version candidate=0.1.0-beta.9` — shallow clone, tree not
+object-verified; by design this is never rendered as PASS in dev/CI
+verify and FAILs release-mode verify). Workflow success therefore does
+not make the evidence checker PASS. These results cover only what those
+components checked on their CI inputs at that head; they do not qualify
+the stale beta.9 tarball and do not replace the release perf gate.
 
 ## Host conditions (this round)
 
@@ -56,7 +61,8 @@ the stale beta.9 tarball and does not replace the release perf gate.
 | Gate | State |
 |---|---|
 | Exact-head CI verify + Compatibility | PASS at `9a9ece9` |
-| Consumer smoke + evidence checker (inside CI verify) | PASS at `9a9ece9` |
+| Consumer smoke (inside CI verify, gating) | PASS at PR head `812b16d` (run 50247631336 log) |
+| Evidence checker (inside CI verify) | INCONCLUSIVE in CI shallow clone — not PASS; release-mode would FAIL |
 | Docs site deploy | FAIL (Pages deploy step only; build PASS) |
 | Perf gate `--release` 0 blocking / 0 alert | NOT RUN this round — no baseline-compatible quiet host; prior S6.3 record 4 blocking / 3 alerts on mismatched host |
 | Tarball bound to current source | FAIL — packet bound to `79feaea`, main is `9a9ece9` with `src/` drift |
@@ -68,8 +74,10 @@ the stale beta.9 tarball and does not replace the release perf gate.
    provenance, digests, evidence bound to that commit).
 2. Quiet, baseline-compatible host (cpuModel exactly `AMD EPYC`,
    Bun 1.4.0) running benchmark plain/validated + perf gate
-   `--release` to 0 blocking / 0 alert, or an owner rebaseline
-   decision recorded as such.
+   `--release` to 0 blocking / 0 alert. An owner rebaseline decision
+   only starts a separate rebaseline process; it does not clear this
+   gate without a validated new baseline plus a candidate-bound
+   `--release` result of 0 blocking / 0 alerts.
 3. Consumer smoke against the newly packaged tarball, evidence
    checker green, strict packet builder green.
 4. Independent review (Sol Max CCS + Dot strict gate >= 90) on the
