@@ -14,6 +14,8 @@ import { DEFAULT_BODY_BUDGET_BYTES, registerServerCeiling, resolveEffectiveBudge
 import { compileRoute } from "../../src/internal/compile-route";
 import { parseFormBody } from "../../src/internal/parse-form-body";
 import { parseJsonBody } from "../../src/internal/parse-json-body";
+import { compileLogging, wrapLogHandler } from "../../src/internal/logging";
+import { compileTelemetry, createTelemetryRegistry, wrapTelemetryHandler } from "../../src/internal/telemetry";
 
 const post = (url: string, body: string, headers: Record<string, string> = {}): Promise<Response> =>
   fetch(url, {
@@ -263,6 +265,43 @@ describe("M7-003 body budgets", () => {
     expect((await send(uncappedListener)).status).toBe(204);
     expect(validations).toBe(2);
     expect(handlerRuns).toBe(2);
+  });
+
+  test("logging and telemetry wrappers forward the receiving server to the parser clamp", async () => {
+    const budgets = createBudgetsContext(undefined);
+    const descriptor = route({
+      body: acceptingSchema(() => {}),
+      handler: () => new Response(null, { status: 204 }),
+    });
+    const { handler } = compileRoute("POST /echo", descriptor as never, undefined, budgets);
+    const seen: unknown[] = [];
+    const probe = (request: Request, server?: Bun.Server<unknown>) => {
+      seen.push(server);
+      return handler(request, server);
+    };
+    const wrapped = wrapLogHandler(
+      compileLogging({ access: true, sink: () => {} }),
+      "POST /echo",
+      wrapTelemetryHandler(
+        compileTelemetry({ onRequestStart() {}, onRequestEnd() {} }),
+        createTelemetryRegistry(),
+        "POST /echo",
+        undefined,
+        probe,
+      ),
+    );
+    const uncappedListener = {} as Bun.Server<unknown>;
+    const cappedListener = {} as Bun.Server<unknown>;
+    registerServerCeiling(budgets, uncappedListener, undefined);
+    registerServerCeiling(budgets, cappedListener, 64);
+    const send = (server: Bun.Server<unknown>) => wrapped(new Request("http://localhost/echo", {
+      method: "POST", headers: { "content-type": "application/json" }, body: jsonBody(128),
+    }), server);
+    expect((await send(uncappedListener)).status).toBe(204);
+    // Framework Problem Details, not Bun's bare transport 413: proves the
+    // parser clamp ran, so the server argument survived both wrappers.
+    await expectBudgetProblem(await send(cappedListener));
+    expect(seen).toEqual([uncappedListener, cappedListener]);
   });
 
   test("two listeners with different ceilings stay independent", async () => {
