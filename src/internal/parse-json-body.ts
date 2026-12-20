@@ -9,7 +9,7 @@
  * - Empty body returns `data: undefined` letting schemas decide validity
  * - Request cancellation / abort signals are preserved
  */
-import { contentLengthExceedsBudget, DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
+import { DEFAULT_BODY_BUDGET_BYTES, readBodyBytes } from "./body-budget";
 import {
   createUnsupportedMediaTypeProblem,
   createMalformedJsonProblem,
@@ -41,44 +41,12 @@ export type ParseJsonBodyFailure = {
   readonly error: "unsupported_media_type" | "malformed_json" | "body_budget_exceeded";
 };
 
-/**
- * Bounded consumption (M7-003): counts bytes while reading and stops all
- * further reads the moment the budget is exceeded. A Content-Length header
- * above the budget rejects without reading the stream at all.
- */
-async function readBodyTextBounded(
-  request: Request,
-  budget: number,
-): Promise<{ ok: true; text: string } | { ok: false }> {
-  if (contentLengthExceedsBudget(request.headers.get("content-length"), budget)) {
-    return { ok: false };
-  }
-  if (request.body === null) return { ok: true, text: "" };
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder();
-  let received = 0;
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return { ok: true, text: text + decoder.decode() };
-    received += value!.byteLength;
-    if (received > budget) {
-      try {
-        await reader.cancel();
-      } catch {
-        // stream already errored/aborted; the failure response below stands
-      }
-      return { ok: false };
-    }
-    text += decoder.decode(value, { stream: true });
-  }
-}
-
 export type ParseJsonBodyResult = ParseJsonBodySuccess | ParseJsonBodyFailure;
 
 export async function parseJsonBody(
   request: Request,
   budget = DEFAULT_BODY_BUDGET_BYTES,
+  transportFramed = false,
 ): Promise<ParseJsonBodyResult> {
   if (request.signal?.aborted) {
     throw (request.signal as { readonly reason?: unknown }).reason ?? new DOMException("The operation was aborted.", "AbortError");
@@ -95,15 +63,15 @@ export async function parseJsonBody(
 
   let text: string;
   try {
-    const bounded = await readBodyTextBounded(request, budget);
-    if (!bounded.ok) {
+    const bytes = await readBodyBytes(request, budget, transportFramed);
+    if (bytes === false) {
       return {
         ok: false,
         response: createBodyBudgetProblem(),
         error: "body_budget_exceeded",
       };
     }
-    text = bounded.text;
+    text = bytes === null ? "" : new TextDecoder().decode(bytes);
   } catch (error) {
     if (request.signal?.aborted) {
       throw error;

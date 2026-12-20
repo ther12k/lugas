@@ -56,6 +56,7 @@ export async function validateBody<
   schema: TSchema,
   request: Request,
   budget?: number | undefined,
+  transportFramed = false,
 ): Promise<
   TSchema extends StandardSchema<any, infer Output>
     ? ValidateBodyResult<Output>
@@ -71,10 +72,10 @@ export async function validateBody<
   // M9-005 (ADR-0030): a form() descriptor is a multipart body codec, not a
   // Standard Schema — bounded read + platform parse instead of JSON + validation.
   if (isFormDescriptor(schema)) {
-    return (await parseFormBody(request, schema, budget)) as any;
+    return (await parseFormBody(request, schema, budget, transportFramed)) as any;
   }
 
-  const parsed = await parseJsonBody(request, budget);
+  const parsed = await parseJsonBody(request, budget, transportFramed);
   if (!parsed.ok) {
     return {
       ok: false,

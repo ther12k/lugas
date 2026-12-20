@@ -123,7 +123,10 @@ export function compilePipeline(
 
       // 4. Body validation (bounded by the effective budget, clamped by
       // the receiving listener's ceiling — SEC-001 per-listener binding)
-      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets, server));
+      // A present Bun server proves transport framing (the stream cannot
+      // run past its declared Content-Length), enabling the native body
+      // fast path; direct pipeline use stays on the bounded reader.
+      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets, server), server !== undefined);
       if (!bRes.ok) return bRes.response;
       const bodyData = bRes.data;
 

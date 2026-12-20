@@ -8,7 +8,7 @@
  * parser; the budget guarantee comes from bounding the bytes before parse.
  */
 import type { FormDescriptor, FormRepeated, MultipartBody, MultipartBodyPreserved } from "../core/form";
-import { contentLengthExceedsBudget, DEFAULT_BODY_BUDGET_BYTES } from "./body-budget";
+import { DEFAULT_BODY_BUDGET_BYTES, readBodyBytes } from "./body-budget";
 import {
   createBodyBudgetProblem,
   createFormLimitProblem,
@@ -26,44 +26,11 @@ function isMultipartContentType(contentType: string | null): boolean {
   return mediaType === "multipart/form-data" && /boundary=/i.test(contentType);
 }
 
-async function readBodyBytesBounded(
-  request: Request,
-  budget: number,
-): Promise<{ ok: true; bytes: Uint8Array<ArrayBuffer> } | { ok: false; kind: "budget_exceeded" | "empty" }> {
-  if (contentLengthExceedsBudget(request.headers.get("content-length"), budget)) {
-    return { ok: false, kind: "budget_exceeded" };
-  }
-  if (request.body === null) return { ok: false, kind: "empty" };
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value!.byteLength;
-    if (received > budget) {
-      try {
-        await reader.cancel();
-      } catch {
-        // stream already errored/aborted; the failure response below stands
-      }
-      return { ok: false, kind: "budget_exceeded" };
-    }
-    chunks.push(value!);
-  }
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, bytes };
-}
-
 export async function parseFormBody(
   request: Request,
   descriptor: FormDescriptor<FormRepeated>,
   budget = DEFAULT_BODY_BUDGET_BYTES,
+  transportFramed = false,
 ): Promise<ParseFormBodyResult> {
   const contentType = request.headers.get("content-type");
   if (!isMultipartContentType(contentType)) {
@@ -73,11 +40,11 @@ export async function parseFormBody(
     };
   }
 
-  const read = await readBodyBytesBounded(request, budget);
-  if (!read.ok) {
+  const bytes = await readBodyBytes(request, budget, transportFramed);
+  if (bytes === false || bytes === null) {
     return {
       ok: false,
-      response: read.kind === "budget_exceeded" ? createBodyBudgetProblem() : createMalformedMultipartProblem("Multipart body is empty"),
+      response: bytes === false ? createBodyBudgetProblem() : createMalformedMultipartProblem("Multipart body is empty"),
     };
   }
 
@@ -87,7 +54,7 @@ export async function parseFormBody(
     const synthetic = new Request("http://lugas.local/multipart", {
       method: "POST",
       headers: { "content-type": contentType! },
-      body: read.bytes,
+      body: bytes,
     });
     formData = await synthetic.formData();
   } catch {

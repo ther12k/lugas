@@ -81,3 +81,36 @@ describe("Standard Schema executor", () => {
     }
   });
 });
+
+describe("Standard Schema validated cache", () => {
+  test("metadata asserted once; bound validator keeps running after mutation", () => {
+    let standardReads = 0;
+    let calls = 0;
+    const standard = {
+      version: 1 as const,
+      vendor: "lugas.test",
+      validate: (value: unknown) => {
+        calls += 1;
+        return { value };
+      },
+    };
+    const schema = {
+      get "~standard"() {
+        standardReads += 1;
+        return standard;
+      },
+    } as never;
+    expect(executeStandardSchema(schema, "a")).toEqual({ value: "a" });
+    // Mutating the validator after first execution must not swap it in.
+    (standard as { validate: unknown }).validate = () => ({ value: "swapped" });
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: "b" });
+    expect(calls).toBe(2);
+    expect(standardReads).toBe(1);
+  });
+
+  test("invalid schemas are not cached and throw on every execution", () => {
+    const invalid = { "~standard": { version: 2, vendor: "x", validate: () => ({ value: 1 }) } } as never;
+    expect(() => executeStandardSchema(invalid, "v")).toThrowError(/version/);
+    expect(() => executeStandardSchema(invalid, "v")).toThrowError(/version/);
+  });
+});

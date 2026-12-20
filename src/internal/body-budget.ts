@@ -68,3 +68,69 @@ export function resolveEffectiveBudget(
   const ceiling = server !== undefined ? budgets?.ceilingsByServer.get(server)?.ceiling : undefined;
   return ceiling !== undefined ? Math.min(selected, ceiling) : selected;
 }
+
+/**
+ * Bounded body consumption shared by the JSON and multipart parsers
+ * (SEC-001). Returns the buffered bytes, `null` for a bodyless request, or
+ * `false` when the budget is exceeded.
+ *
+ * Two paths, same contract (413 above the budget, per-listener ceiling and
+ * route override already folded into `budget` by the caller):
+ *
+ * - Native fast path: only when the caller proves the request is
+ *   transport-framed (`transportFramed`, i.e. accepted by a Bun listener, so
+ *   the stream is framed by the wire headers and cannot run past a declared
+ *   Content-Length), the declared Content-Length is a plain decimal within
+ *   the budget, and no Transfer-Encoding is present. The body is then read
+ *   with the platform `arrayBuffer()` and the received byte length is
+ *   verified against the budget as a backstop.
+ * - Bounded reader: everything else — chunked / no Content-Length,
+ *   non-decimal or duplicate Content-Length, Transfer-Encoding present, or
+ *   a synthetic/direct-pipeline request whose headers are caller-asserted
+ *   rather than transport framing (an understated Content-Length there must
+ *   never be trusted). Bytes are counted while streaming and reading stops
+ *   (stream cancelled) the moment the budget is exceeded. A Content-Length
+ *   above the budget refuses before reading at all on both paths.
+ */
+export async function readBodyBytes(
+  request: Request,
+  budget: number,
+  transportFramed: boolean,
+): Promise<Uint8Array<ArrayBuffer> | null | false> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLengthExceedsBudget(contentLength, budget)) return false;
+  if (request.body === null) return null;
+  if (
+    transportFramed &&
+    contentLength !== null &&
+    /^\d+$/.test(contentLength.trim()) &&
+    request.headers.get("transfer-encoding") === null
+  ) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    return bytes.byteLength > budget ? false : bytes;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value!.byteLength;
+    if (received > budget) {
+      try {
+        await reader.cancel();
+      } catch {
+        // stream already errored/aborted; the failure response stands
+      }
+      return false;
+    }
+    chunks.push(value!);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
