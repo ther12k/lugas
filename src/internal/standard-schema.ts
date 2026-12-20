@@ -94,7 +94,10 @@ export function assertStandardSchema<Input, Output>(
   assertStandard(value);
 }
 
-function assertStandard(value: unknown): StandardSchema["~standard"] {
+function assertStandard(value: unknown): {
+  readonly standard: StandardSchema["~standard"];
+  readonly validate: StandardSchema["~standard"]["validate"];
+} {
   const standard = readStandard(value);
   if (standard === undefined) {
     throw invalidSchema("schema must expose a '~standard' object");
@@ -112,7 +115,10 @@ function assertStandard(value: unknown): StandardSchema["~standard"] {
   if (version !== 1) throw invalidSchema("schema '~standard.version' must be 1");
   if (typeof vendor !== "string") throw invalidSchema("schema '~standard.vendor' must be a string");
   if (typeof validate !== "function") throw invalidSchema("schema '~standard.validate' must be a function");
-  return standard;
+  // Return the exact function object observed and checked above: re-reading
+  // `standard.validate` for the cache could observe a different (transient,
+  // non-function) value through a getter and poison the cache with it.
+  return { standard, validate: validate as StandardSchema["~standard"]["validate"] };
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -159,8 +165,7 @@ export function executeStandardSchema<Input, Output>(
 ): StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>> {
   let bound = validatedSchemas.get(schema);
   if (bound === undefined) {
-    const standard = assertStandard(schema);
-    bound = { standard, validate: standard.validate };
+    bound = assertStandard(schema);
     validatedSchemas.set(schema, bound);
   }
   const result = bound.validate.call(bound.standard, value);

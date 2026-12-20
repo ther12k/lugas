@@ -60,3 +60,7 @@ anti-smuggling / memory-bound guarantees.
 - Full typecheck/qualification on the recorded baseline host only; this
   shared VM is not a qualification host. Publish/tag HOLD, beta.9 NOT
   QUALIFIED unchanged.
+
+## Round 2 (Dot R1 89/100 P2 fix)
+- P2: assertion read `validate` once but the cache stored a second read; a transient non-function second read (getter) could poison the WeakMap cache. `assertStandard` now returns the exact `{standard, validate}` function object observed and checked; the cache stores that pair without re-reading. Invalid first reads remain uncached and re-asserted. Pins: transient-poison getter (validate read exactly once, both executions succeed), invalid-first-read re-assert.
+- P3: positive path-selection assertion added — normal transport-framed JSON and multipart bodies observably take the native `arrayBuffer()` fast path (call counted once each); bounded-reader assertions unchanged.

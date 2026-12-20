@@ -8,6 +8,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { defineApp, json, route } from "../../src";
+import { parseFormBody } from "../../src/internal/parse-form-body";
 import { parseJsonBody } from "../../src/internal/parse-json-body";
 
 const schema = {
@@ -57,6 +58,57 @@ describe("SEC-001 body native fast path", () => {
     if (over.ok) throw new Error("accepted Content-Length above budget");
     expect(over.error).toBe("body_budget_exceeded");
     expect(over.response.status).toBe(413);
+  });
+
+
+  test("positive path selection: normal framed JSON and multipart bodies take the native fast path", async () => {
+    // Observe path selection directly: the fast path reads via the platform
+    // arrayBuffer(); the bounded reader would pull the stream instead.
+    const jsonRequest = new Request("http://localhost/u", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "7" },
+      body: '{"a":1}',
+    });
+    let jsonArrayBufferCalls = 0;
+    const jsonOriginal = jsonRequest.arrayBuffer.bind(jsonRequest);
+    Object.defineProperty(jsonRequest, "arrayBuffer", {
+      value: () => {
+        jsonArrayBufferCalls += 1;
+        return jsonOriginal();
+      },
+    });
+    const jsonResult = await parseJsonBody(jsonRequest, 16, true);
+    expect(jsonResult).toEqual({ ok: true, data: { a: 1 } });
+    expect(jsonArrayBufferCalls).toBe(1);
+
+    const boundary = "lugas-test-boundary";
+    const multipartBody =
+      `--${boundary}\r\nContent-Disposition: form-data; name="field"\r\n\r\nvalue\r\n--${boundary}--\r\n`;
+    const formRequest = new Request("http://localhost/u", {
+      method: "POST",
+      headers: {
+        "content-type": `multipart/form-data; boundary=${boundary}`,
+        "content-length": String(new TextEncoder().encode(multipartBody).byteLength),
+      },
+      body: multipartBody,
+    });
+    let formArrayBufferCalls = 0;
+    const formOriginal = formRequest.arrayBuffer.bind(formRequest);
+    Object.defineProperty(formRequest, "arrayBuffer", {
+      value: () => {
+        formArrayBufferCalls += 1;
+        return formOriginal();
+      },
+    });
+    const formResult = await parseFormBody(
+      formRequest,
+      { repeated: "last", maxFields: 8, maxFiles: 8 } as never,
+      1024,
+      true,
+    );
+    if (!formResult.ok) throw new Error("framed multipart body refused");
+    expect(formResult.data.fields).toEqual({ field: "value" });
+    expect(formArrayBufferCalls).toBe(1);
   });
 
   test("fast-path backstop: received bytes above budget refuse even when Content-Length understates", async () => {
