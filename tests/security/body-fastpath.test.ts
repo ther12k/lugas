@@ -147,7 +147,7 @@ describe("SEC-001 body native fast path", () => {
     const server = app.serve({ port: 0, development: false, maxRequestBodySize: 64 });
     try {
       const url = new URL("/echo", server.url).href;
-      const post = (body: BodyInit, headers: Record<string, string> = {}) =>
+      const post = (body: string | ReadableStream, headers: Record<string, string> = {}) =>
         fetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
 
       // Content-Length within the route override: fast path, accepted.
