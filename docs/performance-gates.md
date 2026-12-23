@@ -4,9 +4,13 @@
 
 | Level | Meaning | Action |
 |---|---|---|
-| **Release-blocking** | Below this = must not ship | Fails CI, blocks merge |
-| **Alert** | Below target but above block minimum | Warning, requires investigation |
-| **Target** | Expected performance on pinned hardware | No action needed |
+| **Release-blocking** | Below the release floor | Performance checker fails |
+| **Alert** | Above the release floor but below target | Checker warns; strict beta packet refuses any alert |
+| **Target** | Minimum median for zero throughput alerts on the baseline host | No throughput alert |
+
+The alert threshold distinguishes two warning bands; it is not a substitute
+for meeting the target. Ordinary CI with no archives skips the performance
+checker in development mode. Green CI is not release qualification.
 
 ## Baseline updates
 
@@ -19,6 +23,15 @@ Updates require a PR with justification referencing new evidence.
 |---|---|---|---|
 | v1–v2 | 13th Gen Intel Core i5-13420H (maintainer laptop, 15 GiB) | 1.4.0 | thresholds derived at M5 (`d4e87c3`); typecheck budget recalibrated 2026-09-11 |
 | v3 | 4 vCPU `AMD EPYC` KVM guest (dedicated sandbox, 8 GiB) | 1.4.0 | 2026-12-04, host move; thresholds **unchanged** |
+| v4 | Oracle Linux ARM64, `Neoverse-N1`, 2 vCPU, 10,898 MiB visible RAM | 1.4.0 | [2026-12-23 paired calibration](reports/issues/494-oracle-baseline-v4.md); thresholds re-derived; bundle cap unchanged |
+
+v4 is the host-relative baseline for future evidence, not a qualification
+of beta.9. Capture fresh evidence on the same quiet Oracle host with the
+approved package source SHA. Do not reuse the paired archives as evidence
+for a different SHA or substitute a permissive checker exit code for a
+strict zero-alert packet-builder pass. Core count and RAM are inventory, not
+fields that the checker authenticates; matching one CPU model string is not
+proof of the exact host or of quiet conditions.
 
 The v3 move was made because the laptop stopped being an idle measurement
 host, and release mode reports a differing `cpuModel` as an alert that the

@@ -20,12 +20,20 @@ const ROOT = resolve(import.meta.dir, "../..");
  * process, so synthetic archives must claim the baseline — CI's 1.4.x cell
  * intentionally runs a newer patch than the calibrated 1.4.0.
  */
-const BASELINE_ENV = (JSON.parse(
+const BASELINE = JSON.parse(
   readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
-) as { environment: { bunVersion: string; cpuModel?: string } }).environment;
-const BASELINE_BUN = BASELINE_ENV.bunVersion;
+) as {
+  environment: { bunVersion: string; cpuModel?: string };
+  thresholds: Record<"plain-static" | "plain-json", {
+    releaseBlockMinRps: number;
+    alertMinRps: number;
+    targetRps: number;
+  }>;
+};
+const BASELINE_BUN = BASELINE.environment.bunVersion;
+const STATIC_THRESHOLDS = BASELINE.thresholds["plain-static"];
 /** Baseline CPU, so synthetic archives do not trip the #478 cpu alert. */
-const BASELINE_CPU = BASELINE_ENV.cpuModel ?? "baseline-cpu";
+const BASELINE_CPU = BASELINE.environment.cpuModel ?? "baseline-cpu";
 const CHECKER = resolve(ROOT, "scripts/check-performance-budget.ts");
 
 type Row = { scenario: string; framework: string; samples: Array<{ rps: number; p50us: number; p95us: number; p99us: number }> };
@@ -141,7 +149,10 @@ function buildSandbox() {
 }
 
 const FAST_RAW = { rps: 100000, p50us: 10, p95us: 20, p99us: 30 };
-const SLOW_LUGAS = { rps: 10000, p50us: 90, p95us: 95, p99us: 99 };
+const slowLugas = (scenario: keyof typeof BASELINE.thresholds) => ({
+  rps: BASELINE.thresholds[scenario].releaseBlockMinRps - 1,
+  p50us: 90, p95us: 95, p99us: 99,
+});
 const HEALTHY_LUGAS = { rps: 60000, p50us: 15, p95us: 25, p99us: 35 };
 
 describe("perf gate integrity (M6R2)", () => {
@@ -150,9 +161,9 @@ describe("perf gate integrity (M6R2)", () => {
     try {
       writePlainArchive(join(sb.root, "benchmarks", "results"), [
         { scenario: "plain-static", framework: "raw-bun", samples: Array(5).fill(FAST_RAW) },
-        { scenario: "plain-static", framework: "lugas", samples: Array(5).fill(SLOW_LUGAS) },
+        { scenario: "plain-static", framework: "lugas", samples: Array(5).fill(slowLugas("plain-static")) },
         { scenario: "plain-json", framework: "raw-bun", samples: Array(5).fill(FAST_RAW) },
-        { scenario: "plain-json", framework: "lugas", samples: Array(5).fill(SLOW_LUGAS) },
+        { scenario: "plain-json", framework: "lugas", samples: Array(5).fill(slowLugas("plain-json")) },
       ]);
       const proc = Bun.spawnSync(["bun", "run", sb.checkerPath], {
         cwd: sb.root, stdout: "pipe", stderr: "pipe",
@@ -252,7 +263,9 @@ describe("perf gate integrity (M6R2)", () => {
   test("below-target-but-above-alert is reported as missed target (#282)", () => {
     const sb = buildSandbox();
     try {
-      const midRps = 45000; // plain-static target 60k, alert 40k
+      const midRps = Math.floor((STATIC_THRESHOLDS.alertMinRps + STATIC_THRESHOLDS.targetRps) / 2);
+      expect(midRps).toBeGreaterThanOrEqual(STATIC_THRESHOLDS.alertMinRps);
+      expect(midRps).toBeLessThan(STATIC_THRESHOLDS.targetRps);
       const mid = { rps: midRps, p50us: 20, p95us: 30, p99us: 40 };
       const rd = join(sb.root, "benchmarks", "results");
       writePlainArchive(rd, [
