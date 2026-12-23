@@ -287,6 +287,9 @@ describe("perf gate integrity (M6R2)", () => {
       const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
       expect(proc.exitCode).toBe(0); // alerting, not blocking
       expect(out).toContain("BELOW target");
+      // Missed target is exactly one alert — printing the warning without
+      // counting it would let a strict packet pass on missed-target evidence.
+      expect(out).toContain("PASS: 0 blocking failure(s), 1 alert(s)");
       // The missed scenario's own line must not claim target attainment.
       const staticLine = out.split("\n").find((l) => l.includes("plain-static"));
       expect(staticLine).toBeDefined();
@@ -459,6 +462,40 @@ describe("perf gate integrity (M6R2)", () => {
       expect(proc.exitCode).toBe(1);
       expect(out).toContain("≠ baseline");
       expect(out).toContain("budgets are calibrated on the baseline host");
+      // Client bundle binding independently verified, not masked by the
+      // throughput failures above.
+      expect(out).toContain("client bundle: archive environment");
+      expect(out).toContain("≠ baseline");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode fails closed on incomplete baseline environment (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      // Dropping a binding field must not silently disable its comparison.
+      const blPath = join(sb.root, "benchmarks", "baselines", "m5-accepted.json");
+      const bl = JSON.parse(readFileSync(blPath, "utf8")) as { environment: Record<string, unknown> };
+      delete bl.environment.arch;
+      delete bl.environment.cpuModel;
+      writeFileSync(blPath, JSON.stringify(bl));
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("baseline environment incomplete");
+      expect(out).toContain("arch");
+      expect(out).toContain("cpuModel");
     } finally {
       sb.cleanup();
     }

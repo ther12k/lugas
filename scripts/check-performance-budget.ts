@@ -246,6 +246,23 @@ function main() {
     return;
   }
 
+  // Fail closed on incomplete baseline identity: every release binding
+  // below compares against baselines.environment, so a missing/blank field
+  // would silently disable that comparison and let foreign evidence pass
+  // with zero alerts. The committed baseline is complete; this guards the
+  // next recalibration edit.
+  if (RELEASE_MODE) {
+    const env = baselines.environment;
+    const missing = (["bunVersion", "platform", "arch", "cpuModel"] as const)
+      .filter((k) => !env?.[k]?.trim());
+    if (missing.length > 0) {
+      console.error(
+        `✗ baseline environment incomplete: missing/blank ${missing.join(", ")} — release bindings cannot be enforced; restore the calibrated identity in benchmarks/baselines/m5-accepted.json`,
+      );
+      process.exit(1);
+    }
+  }
+
   console.log(`=== Performance Budget Check ${RELEASE_MODE ? "(RELEASE MODE)" : "(development mode)"} ===\n`);
   console.log(`Baseline version: ${baselines.version}`);
   console.log(`Client bundle max: ${baselines.clientBundleMaxBytes}B\n`);

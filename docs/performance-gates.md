@@ -79,10 +79,14 @@ conditions.
   platform/arch are compared against `baselines.environment`, not only
   against whichever host/runtime invokes the gate (#478, #495), so a faster
   foreign-architecture host cannot clear the baseline floors as zero-alert
-  evidence; second-host diagnostics belong in dev mode. A differing or
-  absent/blank `cpuModel` (producers emit `""` when `lscpu` is unavailable
-  or localized) is reported as an alert, which the strict packet builder
-  refuses: the numbers remain comparable only if you accept the hardware
+  evidence; second-host diagnostics belong in dev mode. Release mode also
+  fails closed if the baseline environment itself is missing/blank
+  `bunVersion`, `platform`, `arch`, or `cpuModel`, so an incomplete
+  recalibration cannot silently disable a binding. A differing or
+  absent/blank `cpuModel` in a throughput archive (producers emit `""` when
+  `lscpu` is unavailable or localized) is reported as an alert, which the
+  strict packet builder refuses; the client bundle archive carries no
+  `cpuModel` and is bound by commit, platform/arch, and Bun only: the numbers remain comparable only if you accept the hardware
   difference, which is a policy call, and failing on it outright would forbid
   legitimate second-host corroboration. Evidence from a different Bun is
   rejected rather than merely noted, because that is a different compiler
