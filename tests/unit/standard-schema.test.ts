@@ -81,3 +81,94 @@ describe("Standard Schema executor", () => {
     }
   });
 });
+
+describe("Standard Schema validated cache", () => {
+  test("calls the validator with its metadata receiver even if it has an own call property", () => {
+    const standard = {
+      version: 1 as const,
+      vendor: "fixture",
+      validate: Object.assign(function (this: { vendor: string }, value: unknown) {
+        expect(this).toBe(standard);
+        return { value: [this.vendor, value] };
+      }, { call: null }),
+    };
+    const schema = { "~standard": standard };
+    expect(executeStandardSchema(schema, "a")).toEqual({ value: ["fixture", "a"] });
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: ["fixture", "b"] });
+  });
+
+  test("metadata asserted once; bound validator keeps running after mutation", () => {
+    let standardReads = 0;
+    let calls = 0;
+    const standard = {
+      version: 1 as const,
+      vendor: "lugas.test",
+      validate: (value: unknown) => {
+        calls += 1;
+        return { value };
+      },
+    };
+    const schema = {
+      get "~standard"() {
+        standardReads += 1;
+        return standard;
+      },
+    } as never;
+    expect(executeStandardSchema(schema, "a")).toEqual({ value: "a" });
+    // Mutating the validator after first execution must not swap it in.
+    (standard as { validate: unknown }).validate = () => ({ value: "swapped" });
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: "b" });
+    expect(calls).toBe(2);
+    expect(standardReads).toBe(1);
+  });
+
+
+  test("transient non-function second validate read cannot poison the cache", () => {
+    let validateReads = 0;
+    let calls = 0;
+    const standard = {
+      version: 1 as const,
+      vendor: "lugas.test",
+      get validate() {
+        validateReads += 1;
+        // First read (the assertion check) is the real validator; a second
+        // read would observe a non-function. The cache must store the exact
+        // function that was observed and checked, never re-read it.
+        if (validateReads > 1) return "poison" as never;
+        return (value: unknown) => {
+          calls += 1;
+          return { value };
+        };
+      },
+    };
+    const schema = { "~standard": standard } as never;
+    expect(executeStandardSchema(schema, "a")).toEqual({ value: "a" });
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: "b" });
+    expect(calls).toBe(2);
+    expect(validateReads).toBe(1);
+  });
+
+  test("invalid first validate read is left uncached and re-asserted", () => {
+    let validateReads = 0;
+    const standard = {
+      version: 1 as const,
+      vendor: "lugas.test",
+      get validate() {
+        validateReads += 1;
+        if (validateReads === 1) return "not-a-function" as never;
+        return (value: unknown) => ({ value });
+      },
+    };
+    const schema = { "~standard": standard } as never;
+    expect(() => executeStandardSchema(schema, "a")).toThrowError(/validate/);
+    // Not cached: the next execution re-asserts and now succeeds.
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: "b" });
+    expect(validateReads).toBe(2);
+  });
+
+  test("invalid schemas are not cached and throw on every execution", () => {
+    const invalid = { "~standard": { version: 2, vendor: "x", validate: () => ({ value: 1 }) } } as never;
+    expect(() => executeStandardSchema(invalid, "v")).toThrowError(/version/);
+    expect(() => executeStandardSchema(invalid, "v")).toThrowError(/version/);
+  });
+});

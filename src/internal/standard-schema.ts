@@ -91,6 +91,13 @@ export function isStandardSchema(value: unknown): value is StandardSchema {
 export function assertStandardSchema<Input, Output>(
   value: unknown,
 ): asserts value is StandardSchema<Input, Output> {
+  assertStandard(value);
+}
+
+function assertStandard(value: unknown): {
+  readonly standard: StandardSchema["~standard"];
+  readonly validate: StandardSchema["~standard"]["validate"];
+} {
   const standard = readStandard(value);
   if (standard === undefined) {
     throw invalidSchema("schema must expose a '~standard' object");
@@ -108,6 +115,10 @@ export function assertStandardSchema<Input, Output>(
   if (version !== 1) throw invalidSchema("schema '~standard.version' must be 1");
   if (typeof vendor !== "string") throw invalidSchema("schema '~standard.vendor' must be a string");
   if (typeof validate !== "function") throw invalidSchema("schema '~standard.validate' must be a function");
+  // Return the exact function object observed and checked above: re-reading
+  // `standard.validate` for the cache could observe a different (transient,
+  // non-function) value through a getter and poison the cache with it.
+  return { standard, validate: validate as StandardSchema["~standard"]["validate"] };
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
@@ -134,12 +145,30 @@ function normalizeResult<Output>(value: unknown): StandardSchemaResult<Output> {
   return { value: result.value as Output };
 }
 
+/**
+ * Validated-schema cache: schemas are route-compile constants, so the
+ * `~standard` metadata is asserted once per schema object and the bound
+ * validate function (with its `this`) is reused per request instead of
+ * re-reading metadata. Binding semantics: replacing `~standard` or its
+ * `validate` after first execution has no effect — the originally asserted
+ * validator keeps running. Invalid schemas are never cached; they throw on
+ * every execution. Weak keys let discarded schemas be collected.
+ */
+const validatedSchemas = new WeakMap<
+  object,
+  { readonly standard: StandardSchema["~standard"]; readonly validate: StandardSchema["~standard"]["validate"] }
+>();
+
 export function executeStandardSchema<Input, Output>(
   schema: StandardSchema<Input, Output>,
   value: Input,
 ): StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>> {
-  assertStandardSchema<Input, Output>(schema);
-  const result = schema["~standard"].validate(value);
+  let bound = validatedSchemas.get(schema);
+  if (bound === undefined) {
+    bound = assertStandard(schema);
+    validatedSchemas.set(schema, bound);
+  }
+  const result = Reflect.apply(bound.validate, bound.standard, [value]);
   if (isPromiseLike(result)) return Promise.resolve(result).then(normalizeResult<Output>);
   return normalizeResult<Output>(result);
 }

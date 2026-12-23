@@ -14,7 +14,7 @@
  */
 import type { GuardDescriptor, RouteDescriptor } from "../core/types";
 import { diagnostic } from "./diagnostics";
-import { resolveEffectiveBudget, type BudgetsContext } from "./body-budget";
+import { isTransportRequest, resolveEffectiveBudget, type BudgetsContext } from "./body-budget";
 import { validateHeaders } from "./validate-headers";
 import { validateParams } from "./validate-params";
 import { validateQuery } from "./validate-query";
@@ -121,9 +121,11 @@ export function compilePipeline(
         queryData = qRes.data;
       }
 
-      // 4. Body validation (bounded by the effective budget, clamped by
-      // the receiving listener's ceiling — SEC-001 per-listener binding)
-      const bRes = await validateBody(bodySchema, request, resolveEffectiveBudget(routeBudget, budgets, server));
+      // 4. Body validation. The server selects the ceiling, but only
+      // the listener's route entry can establish transport framing.
+      const bRes = await validateBody(
+        bodySchema, request, resolveEffectiveBudget(routeBudget, budgets, server), isTransportRequest(request),
+      );
       if (!bRes.ok) return bRes.response;
       const bodyData = bRes.data;
 
