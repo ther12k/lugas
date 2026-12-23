@@ -4,9 +4,13 @@
 
 | Level | Meaning | Action |
 |---|---|---|
-| **Release-blocking** | Below this = must not ship | Fails CI, blocks merge |
-| **Alert** | Below target but above block minimum | Warning, requires investigation |
-| **Target** | Expected performance on pinned hardware | No action needed |
+| **Release-blocking** | Below the release floor | Performance checker fails |
+| **Alert** | Above the release floor but below target | Checker warns; strict beta packet refuses any alert |
+| **Target** | Minimum median for zero throughput alerts on the baseline host | No throughput alert |
+
+The alert threshold distinguishes two warning bands; it is not a substitute
+for meeting the target. Ordinary CI with no archives skips the performance
+checker in development mode. Green CI is not release qualification.
 
 ## Baseline updates
 
@@ -19,6 +23,15 @@ Updates require a PR with justification referencing new evidence.
 |---|---|---|---|
 | v1–v2 | 13th Gen Intel Core i5-13420H (maintainer laptop, 15 GiB) | 1.4.0 | thresholds derived at M5 (`d4e87c3`); typecheck budget recalibrated 2026-09-11 |
 | v3 | 4 vCPU `AMD EPYC` KVM guest (dedicated sandbox, 8 GiB) | 1.4.0 | 2026-12-04, host move; thresholds **unchanged** |
+| v4 | Oracle Linux ARM64, `Neoverse-N1`, 2 vCPU, 10,898 MiB visible RAM | 1.4.0 | [2026-12-23 paired calibration](reports/issues/494-oracle-baseline-v4.md); thresholds re-derived; bundle cap unchanged |
+
+v4 is the host-relative baseline for future evidence, not a qualification
+of beta.9. Capture fresh evidence on the same quiet Oracle host with the
+approved package source SHA. Do not reuse the paired archives as evidence
+for a different SHA or substitute a permissive checker exit code for a
+strict zero-alert packet-builder pass. Core count and RAM are inventory, not
+fields that the checker authenticates; matching one CPU model string is not
+proof of the exact host or of quiet conditions.
 
 The v3 move was made because the laptop stopped being an idle measurement
 host, and release mode reports a differing `cpuModel` as an alert that the
@@ -62,24 +75,34 @@ pinned there) and are not meaningful on other hardware or under other
 conditions.
 
 - **Enforced bindings.** Release mode fails on an archive whose commit,
-  platform/arch, or **Bun version** disagrees with the requirement — Bun is
-  compared against `baselines.environment.bunVersion`, not against whichever
-  runtime invokes the gate (#478). A differing `cpuModel` is reported as an
-  alert: the numbers remain comparable only if you accept the hardware
+  platform/arch, or **Bun version** disagrees with the requirement — Bun and
+  platform/arch are compared against `baselines.environment`, not only
+  against whichever host/runtime invokes the gate (#478, #495), so a faster
+  foreign-architecture host cannot clear the baseline floors as zero-alert
+  evidence; second-host diagnostics belong in dev mode. Release mode also
+  fails closed if the baseline environment itself is missing/blank
+  `bunVersion`, `platform`, `arch`, or `cpuModel`, so an incomplete
+  recalibration cannot silently disable a binding. A differing or
+  absent/blank `cpuModel` in a throughput archive (producers emit `""` when
+  `lscpu` is unavailable or localized) is reported as an alert, which the
+  strict packet builder refuses; the client bundle archive carries no
+  `cpuModel` and is bound by commit, platform/arch, and Bun only: the numbers remain comparable only if you accept the hardware
   difference, which is a policy call, and failing on it outright would forbid
   legitimate second-host corroboration. Evidence from a different Bun is
   rejected rather than merely noted, because that is a different compiler
-  and runtime generating the samples.
+  and runtime generating the samples — in particular Bun 1.5 archives do
+  not qualify against the Bun 1.4.0-calibrated v4 baseline.
 
 - **Quiet host required.** Throughput and typecheck-budget evidence must be
   captured on an idle machine — no concurrent builds, tests, soak jobs, or
   other significant load. The typecheck budget is a single-shot measurement
   and is the most load-sensitive number in the gate.
 - **Calibration vs check.** `typecheckBudgetMs` is calibrated from ≥5
-  standalone `tsc --noEmit` runs, median, on the idle baseline host (v2
-  evidence: median 2.19 s, 2026-09-11). The gate's in-`verify` measurement
-  is a single-shot *check* against that calibration — it is not itself
-  calibration evidence.
+  standalone `tsc --noEmit` runs on the idle baseline host (v2 evidence:
+  median 2.19 s, 2026-09-11; v4 uses the slowest of ten paired full-tree
+  observations plus 15%, rounded up to 250 ms — see the v4 report). The
+  gate's in-`verify` measurement is a single-shot *check* against that
+  calibration — it is not itself calibration evidence.
 - **Loaded-machine failures are environmental.** A gate failure measured
   under load is not evidence about the budget. Re-run on a quiet host; never
   re-baseline from loaded-machine numbers.

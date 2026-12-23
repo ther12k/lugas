@@ -20,12 +20,20 @@ const ROOT = resolve(import.meta.dir, "../..");
  * process, so synthetic archives must claim the baseline — CI's 1.4.x cell
  * intentionally runs a newer patch than the calibrated 1.4.0.
  */
-const BASELINE_ENV = (JSON.parse(
+const BASELINE = JSON.parse(
   readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
-) as { environment: { bunVersion: string; cpuModel?: string } }).environment;
-const BASELINE_BUN = BASELINE_ENV.bunVersion;
+) as {
+  environment: { bunVersion: string; cpuModel?: string };
+  thresholds: Record<"plain-static" | "plain-json", {
+    releaseBlockMinRps: number;
+    alertMinRps: number;
+    targetRps: number;
+  }>;
+};
+const BASELINE_BUN = BASELINE.environment.bunVersion;
+const STATIC_THRESHOLDS = BASELINE.thresholds["plain-static"];
 /** Baseline CPU, so synthetic archives do not trip the #478 cpu alert. */
-const BASELINE_CPU = BASELINE_ENV.cpuModel ?? "baseline-cpu";
+const BASELINE_CPU = BASELINE.environment.cpuModel ?? "baseline-cpu";
 const CHECKER = resolve(ROOT, "scripts/check-performance-budget.ts");
 
 type Row = { scenario: string; framework: string; samples: Array<{ rps: number; p50us: number; p95us: number; p99us: number }> };
@@ -114,8 +122,16 @@ function buildSandbox() {
     // spawned run dies on resolution before any assertion can run (CA-3).
     const cv = readFileSync(resolve(ROOT, "scripts/release/candidate-version.ts"), "utf8");
     writeFileSync(join(root, "scripts", "release", "candidate-version.ts"), cv);
-    const bl = readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8");
-    writeFileSync(join(root, "benchmarks", "baselines", "m5-accepted.json"), bl);
+    // Synthetic release archives claim this host as the baseline host:
+    // release mode binds archive platform/arch to BOTH the executing host
+    // and the baseline, so the sandbox baseline records this platform/arch
+    // (thresholds/cpu/bun stay the committed values). Tests for a foreign
+    // baseline rewrite the sandbox baseline env explicitly.
+    const bl = JSON.parse(readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8")) as {
+      environment: Record<string, unknown>;
+    };
+    bl.environment = { ...bl.environment, platform: process.platform, arch: process.arch };
+    writeFileSync(join(root, "benchmarks", "baselines", "m5-accepted.json"), JSON.stringify(bl));
     // Release mode fails closed when the typecheck budget cannot be measured,
     // which happens BEFORE the evidence write — sandboxes that exercise the
     // write need a tsc that succeeds so the run reaches it.
@@ -141,7 +157,10 @@ function buildSandbox() {
 }
 
 const FAST_RAW = { rps: 100000, p50us: 10, p95us: 20, p99us: 30 };
-const SLOW_LUGAS = { rps: 10000, p50us: 90, p95us: 95, p99us: 99 };
+const slowLugas = (scenario: keyof typeof BASELINE.thresholds) => ({
+  rps: BASELINE.thresholds[scenario].releaseBlockMinRps - 1,
+  p50us: 90, p95us: 95, p99us: 99,
+});
 const HEALTHY_LUGAS = { rps: 60000, p50us: 15, p95us: 25, p99us: 35 };
 
 describe("perf gate integrity (M6R2)", () => {
@@ -150,9 +169,9 @@ describe("perf gate integrity (M6R2)", () => {
     try {
       writePlainArchive(join(sb.root, "benchmarks", "results"), [
         { scenario: "plain-static", framework: "raw-bun", samples: Array(5).fill(FAST_RAW) },
-        { scenario: "plain-static", framework: "lugas", samples: Array(5).fill(SLOW_LUGAS) },
+        { scenario: "plain-static", framework: "lugas", samples: Array(5).fill(slowLugas("plain-static")) },
         { scenario: "plain-json", framework: "raw-bun", samples: Array(5).fill(FAST_RAW) },
-        { scenario: "plain-json", framework: "lugas", samples: Array(5).fill(SLOW_LUGAS) },
+        { scenario: "plain-json", framework: "lugas", samples: Array(5).fill(slowLugas("plain-json")) },
       ]);
       const proc = Bun.spawnSync(["bun", "run", sb.checkerPath], {
         cwd: sb.root, stdout: "pipe", stderr: "pipe",
@@ -252,7 +271,9 @@ describe("perf gate integrity (M6R2)", () => {
   test("below-target-but-above-alert is reported as missed target (#282)", () => {
     const sb = buildSandbox();
     try {
-      const midRps = 45000; // plain-static target 60k, alert 40k
+      const midRps = Math.floor((STATIC_THRESHOLDS.alertMinRps + STATIC_THRESHOLDS.targetRps) / 2);
+      expect(midRps).toBeGreaterThanOrEqual(STATIC_THRESHOLDS.alertMinRps);
+      expect(midRps).toBeLessThan(STATIC_THRESHOLDS.targetRps);
       const mid = { rps: midRps, p50us: 20, p95us: 30, p99us: 40 };
       const rd = join(sb.root, "benchmarks", "results");
       writePlainArchive(rd, [
@@ -266,6 +287,9 @@ describe("perf gate integrity (M6R2)", () => {
       const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
       expect(proc.exitCode).toBe(0); // alerting, not blocking
       expect(out).toContain("BELOW target");
+      // Missed target is exactly one alert — printing the warning without
+      // counting it would let a strict packet pass on missed-target evidence.
+      expect(out).toContain("PASS: 0 blocking failure(s), 1 alert(s)");
       // The missed scenario's own line must not claim target attainment.
       const staticLine = out.split("\n").find((l) => l.includes("plain-static"));
       expect(staticLine).toBeDefined();
@@ -378,6 +402,100 @@ describe("perf gate integrity (M6R2)", () => {
       const out2 = new TextDecoder().decode(proc2.stdout) + new TextDecoder().decode(proc2.stderr);
       expect(proc2.exitCode).toBe(1);
       expect(out2).toContain("client bundle: archive environment");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode alerts on blank cpuModel instead of zero-alert pass (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      writeBoundArchives(rd, "candidate-sha");
+      // Producers emit cpuModel: "" when lscpu is unavailable/localized.
+      for (const sub of ["m5-plain", "m5-validated"]) {
+        const p = join(rd, sub, "results.json");
+        const data = JSON.parse(readFileSync(p, "utf8")) as { env: Record<string, unknown> };
+        writeFileSync(p, JSON.stringify({ ...data, env: { ...data.env, cpuModel: "" } }));
+      }
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      // Alert, not failure: checker exits 0 but never with zero alerts, so
+      // the strict packet builder refuses this as baseline-host evidence.
+      expect(proc.exitCode).toBe(0);
+      expect(out).toContain("records no cpuModel");
+      expect(out).not.toContain("0 alert(s)");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode rejects current-host archive against foreign baseline arch (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      // Baseline calibrated on another architecture than this host: archives
+      // measured AND checked here must still fail the baseline binding.
+      const blPath = join(sb.root, "benchmarks", "baselines", "m5-accepted.json");
+      const bl = JSON.parse(readFileSync(blPath, "utf8")) as { environment: Record<string, unknown> };
+      bl.environment = { ...bl.environment, arch: process.arch === "arm64" ? "x64" : "arm64" };
+      writeFileSync(blPath, JSON.stringify(bl));
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("≠ baseline");
+      expect(out).toContain("budgets are calibrated on the baseline host");
+      // Client bundle binding independently verified, not masked by the
+      // throughput failures above.
+      expect(out).toContain("client bundle: archive environment");
+      expect(out).toContain("≠ baseline");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode fails closed on incomplete baseline environment (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      // Dropping a binding field must not silently disable its comparison.
+      const blPath = join(sb.root, "benchmarks", "baselines", "m5-accepted.json");
+      const bl = JSON.parse(readFileSync(blPath, "utf8")) as { environment: Record<string, unknown> };
+      delete bl.environment.arch;
+      delete bl.environment.cpuModel;
+      writeFileSync(blPath, JSON.stringify(bl));
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("baseline environment incomplete");
+      expect(out).toContain("arch");
+      expect(out).toContain("cpuModel");
     } finally {
       sb.cleanup();
     }
