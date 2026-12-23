@@ -327,8 +327,17 @@ function main() {
       // #478: cpuModel is recorded for audit. Budgets are host-relative, so a
       // differing CPU is an alert, not a silent pass. Making it a failure
       // needs an explicit owner decision (it would forbid any second host).
+      // Absent/blank CPU (the producers emit "" when lscpu is unavailable or
+      // localized) must alert too: otherwise a faster foreign host with no
+      // CPU string clears the lower baseline floors with zero alerts and the
+      // strict packet builder accepts it as baseline-host evidence.
       const baselineCpu = baselines.environment?.cpuModel;
-      if (baselineCpu && env.cpuModel && env.cpuModel !== baselineCpu) {
+      if (baselineCpu && !env.cpuModel?.trim()) {
+        console.warn(
+          `⚠ ${scenario}: archive records no cpuModel — cannot show it was measured on baseline cpu "${baselineCpu}"; strict packet refuses alerts`,
+        );
+        alerts++;
+      } else if (baselineCpu && env.cpuModel !== baselineCpu) {
         console.warn(
           `⚠ ${scenario}: archive cpu "${env.cpuModel}" ≠ baseline cpu "${baselineCpu}" — budgets are calibrated on the baseline host`,
         );
@@ -340,6 +349,23 @@ function main() {
       if (env.platform !== process.platform || env.arch !== process.arch) {
         console.error(
           `✗ ${scenario}: archive environment ${env.platform ?? "?"}/${env.arch ?? "?"} ≠ this host ${process.platform}/${process.arch} — cross-machine evidence`,
+        );
+        failures++;
+        continue;
+      }
+      // Baseline binding: matching the executing host is not enough — budgets
+      // are calibrated on the baseline platform/arch, so release evidence
+      // from a different architecture (e.g. fast x64 against an ARM64
+      // baseline) must fail even when measured and checked on that host.
+      // Second-host diagnostics remain available in dev mode.
+      const baselinePlatform = baselines.environment?.platform;
+      const baselineArch = baselines.environment?.arch;
+      if (
+        (baselinePlatform && env.platform !== baselinePlatform) ||
+        (baselineArch && env.arch !== baselineArch)
+      ) {
+        console.error(
+          `✗ ${scenario}: archive environment ${env.platform ?? "?"}/${env.arch ?? "?"} ≠ baseline ${baselinePlatform ?? "?"}/${baselineArch ?? "?"} — budgets are calibrated on the baseline host; re-measure there`,
         );
         failures++;
         continue;
@@ -400,6 +426,12 @@ function main() {
           failures++;
         } else if (client.env.platform !== process.platform || client.env.arch !== process.arch) {
           console.error(`✗ client bundle: archive environment ${client.env.platform ?? "?"}/${client.env.arch ?? "?"} ≠ this host ${process.platform}/${process.arch} — cross-machine evidence`);
+          failures++;
+        } else if (
+          (baselines.environment?.platform && client.env.platform !== baselines.environment.platform) ||
+          (baselines.environment?.arch && client.env.arch !== baselines.environment.arch)
+        ) {
+          console.error(`✗ client bundle: archive environment ${client.env.platform ?? "?"}/${client.env.arch ?? "?"} ≠ baseline ${baselines.environment?.platform ?? "?"}/${baselines.environment?.arch ?? "?"} — budgets are calibrated on the baseline host; re-measure there`);
           failures++;
         } else if (baselines.environment?.bunVersion && client.env.bunVersion !== baselines.environment.bunVersion) {
           // #478: same baseline-runtime binding as the throughput archives —

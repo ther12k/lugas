@@ -75,24 +75,30 @@ pinned there) and are not meaningful on other hardware or under other
 conditions.
 
 - **Enforced bindings.** Release mode fails on an archive whose commit,
-  platform/arch, or **Bun version** disagrees with the requirement — Bun is
-  compared against `baselines.environment.bunVersion`, not against whichever
-  runtime invokes the gate (#478). A differing `cpuModel` is reported as an
-  alert: the numbers remain comparable only if you accept the hardware
+  platform/arch, or **Bun version** disagrees with the requirement — Bun and
+  platform/arch are compared against `baselines.environment`, not only
+  against whichever host/runtime invokes the gate (#478, #495), so a faster
+  foreign-architecture host cannot clear the baseline floors as zero-alert
+  evidence; second-host diagnostics belong in dev mode. A differing or
+  absent/blank `cpuModel` (producers emit `""` when `lscpu` is unavailable
+  or localized) is reported as an alert, which the strict packet builder
+  refuses: the numbers remain comparable only if you accept the hardware
   difference, which is a policy call, and failing on it outright would forbid
   legitimate second-host corroboration. Evidence from a different Bun is
   rejected rather than merely noted, because that is a different compiler
-  and runtime generating the samples.
+  and runtime generating the samples — in particular Bun 1.5 archives do
+  not qualify against the Bun 1.4.0-calibrated v4 baseline.
 
 - **Quiet host required.** Throughput and typecheck-budget evidence must be
   captured on an idle machine — no concurrent builds, tests, soak jobs, or
   other significant load. The typecheck budget is a single-shot measurement
   and is the most load-sensitive number in the gate.
 - **Calibration vs check.** `typecheckBudgetMs` is calibrated from ≥5
-  standalone `tsc --noEmit` runs, median, on the idle baseline host (v2
-  evidence: median 2.19 s, 2026-09-11). The gate's in-`verify` measurement
-  is a single-shot *check* against that calibration — it is not itself
-  calibration evidence.
+  standalone `tsc --noEmit` runs on the idle baseline host (v2 evidence:
+  median 2.19 s, 2026-09-11; v4 uses the slowest of ten paired full-tree
+  observations plus 15%, rounded up to 250 ms — see the v4 report). The
+  gate's in-`verify` measurement is a single-shot *check* against that
+  calibration — it is not itself calibration evidence.
 - **Loaded-machine failures are environmental.** A gate failure measured
   under load is not evidence about the budget. Re-run on a quiet host; never
   re-baseline from loaded-machine numbers.

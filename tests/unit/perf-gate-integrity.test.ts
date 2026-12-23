@@ -122,8 +122,16 @@ function buildSandbox() {
     // spawned run dies on resolution before any assertion can run (CA-3).
     const cv = readFileSync(resolve(ROOT, "scripts/release/candidate-version.ts"), "utf8");
     writeFileSync(join(root, "scripts", "release", "candidate-version.ts"), cv);
-    const bl = readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8");
-    writeFileSync(join(root, "benchmarks", "baselines", "m5-accepted.json"), bl);
+    // Synthetic release archives claim this host as the baseline host:
+    // release mode binds archive platform/arch to BOTH the executing host
+    // and the baseline, so the sandbox baseline records this platform/arch
+    // (thresholds/cpu/bun stay the committed values). Tests for a foreign
+    // baseline rewrite the sandbox baseline env explicitly.
+    const bl = JSON.parse(readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8")) as {
+      environment: Record<string, unknown>;
+    };
+    bl.environment = { ...bl.environment, platform: process.platform, arch: process.arch };
+    writeFileSync(join(root, "benchmarks", "baselines", "m5-accepted.json"), JSON.stringify(bl));
     // Release mode fails closed when the typecheck budget cannot be measured,
     // which happens BEFORE the evidence write — sandboxes that exercise the
     // write need a tsc that succeeds so the run reaches it.
@@ -391,6 +399,66 @@ describe("perf gate integrity (M6R2)", () => {
       const out2 = new TextDecoder().decode(proc2.stdout) + new TextDecoder().decode(proc2.stderr);
       expect(proc2.exitCode).toBe(1);
       expect(out2).toContain("client bundle: archive environment");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode alerts on blank cpuModel instead of zero-alert pass (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      writeBoundArchives(rd, "candidate-sha");
+      // Producers emit cpuModel: "" when lscpu is unavailable/localized.
+      for (const sub of ["m5-plain", "m5-validated"]) {
+        const p = join(rd, sub, "results.json");
+        const data = JSON.parse(readFileSync(p, "utf8")) as { env: Record<string, unknown> };
+        writeFileSync(p, JSON.stringify({ ...data, env: { ...data.env, cpuModel: "" } }));
+      }
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      // Alert, not failure: checker exits 0 but never with zero alerts, so
+      // the strict packet builder refuses this as baseline-host evidence.
+      expect(proc.exitCode).toBe(0);
+      expect(out).toContain("records no cpuModel");
+      expect(out).not.toContain("0 alert(s)");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("release mode rejects current-host archive against foreign baseline arch (#495)", () => {
+    const sb = buildSandbox();
+    try {
+      const rd = join(sb.root, "benchmarks", "results");
+      // Baseline calibrated on another architecture than this host: archives
+      // measured AND checked here must still fail the baseline binding.
+      const blPath = join(sb.root, "benchmarks", "baselines", "m5-accepted.json");
+      const bl = JSON.parse(readFileSync(blPath, "utf8")) as { environment: Record<string, unknown> };
+      bl.environment = { ...bl.environment, arch: process.arch === "arm64" ? "x64" : "arm64" };
+      writeFileSync(blPath, JSON.stringify(bl));
+      writeBoundArchives(rd, "candidate-sha");
+      writeClientArchive(rd, {
+        format: "lugas-client-benchmark-v2",
+        env: { commit: "candidate-sha", bunVersion: BASELINE_BUN, platform: process.platform, arch: process.arch },
+        bundle: { rawBytes: 14000 },
+      });
+      const proc = Bun.spawnSync(["bun", "run", sb.checkerPath, "--release"], {
+        cwd: sb.root, stdout: "pipe", stderr: "pipe",
+        env: { ...process.env, LUGAS_PACKAGE_SOURCE_SHA: "candidate-sha" },
+      });
+      const out = new TextDecoder().decode(proc.stdout) + new TextDecoder().decode(proc.stderr);
+      expect(proc.exitCode).toBe(1);
+      expect(out).toContain("≠ baseline");
+      expect(out).toContain("budgets are calibrated on the baseline host");
     } finally {
       sb.cleanup();
     }
