@@ -168,7 +168,7 @@ export function executeStandardSchema<Input, Output>(
     bound = assertStandard(schema);
     validatedSchemas.set(schema, bound);
   }
-  const result = bound.validate.call(bound.standard, value);
+  const result = Reflect.apply(bound.validate, bound.standard, [value]);
   if (isPromiseLike(result)) return Promise.resolve(result).then(normalizeResult<Output>);
   return normalizeResult<Output>(result);
 }

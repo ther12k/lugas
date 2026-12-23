@@ -6,9 +6,8 @@
  * requests) keeps the bounded counting reader. The 413 / ceiling / override
  * contract is identical on both paths.
  */
-import { describe, expect, test } from "bun:test";
-import { defineApp, json, route } from "../../src";
-import { parseFormBody } from "../../src/internal/parse-form-body";
+import { describe, expect, spyOn, test } from "bun:test";
+import { defineApp, form, json, route } from "../../src";
 import { parseJsonBody } from "../../src/internal/parse-json-body";
 
 const schema = {
@@ -60,55 +59,35 @@ describe("SEC-001 body native fast path", () => {
     expect(over.response.status).toBe(413);
   });
 
+  test("live framed JSON and multipart bodies take the native fast path", async () => {
+    const app = defineApp({
+      routes: {
+        "/json": { POST: route({ body: schema, handler: ({ body }) => json(200, body) }) },
+        "/form": route({ body: form(), handler: ({ body }) => json(200, body.fields) }),
+      },
+    });
+    const server = app.serve({ port: 0, development: false });
+    const arrayBuffer = spyOn(Request.prototype, "arrayBuffer");
+    try {
+      const jsonResponse = await fetch(new URL("/json", server.url), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: '{"a":1}',
+      });
+      expect(jsonResponse.status).toBe(200);
+      expect(await jsonResponse.json()).toEqual({ a: 1 });
+      expect(arrayBuffer).toHaveBeenCalledTimes(1);
 
-  test("positive path selection: normal framed JSON and multipart bodies take the native fast path", async () => {
-    // Observe path selection directly: the fast path reads via the platform
-    // arrayBuffer(); the bounded reader would pull the stream instead.
-    const jsonRequest = new Request("http://localhost/u", {
-      method: "POST",
-      headers: { "content-type": "application/json", "content-length": "7" },
-      body: '{"a":1}',
-    });
-    let jsonArrayBufferCalls = 0;
-    const jsonOriginal = jsonRequest.arrayBuffer.bind(jsonRequest);
-    Object.defineProperty(jsonRequest, "arrayBuffer", {
-      value: () => {
-        jsonArrayBufferCalls += 1;
-        return jsonOriginal();
-      },
-    });
-    const jsonResult = await parseJsonBody(jsonRequest, 16, true);
-    expect(jsonResult).toEqual({ ok: true, data: { a: 1 } });
-    expect(jsonArrayBufferCalls).toBe(1);
-
-    const boundary = "lugas-test-boundary";
-    const multipartBody =
-      `--${boundary}\r\nContent-Disposition: form-data; name="field"\r\n\r\nvalue\r\n--${boundary}--\r\n`;
-    const formRequest = new Request("http://localhost/u", {
-      method: "POST",
-      headers: {
-        "content-type": `multipart/form-data; boundary=${boundary}`,
-        "content-length": String(new TextEncoder().encode(multipartBody).byteLength),
-      },
-      body: multipartBody,
-    });
-    let formArrayBufferCalls = 0;
-    const formOriginal = formRequest.arrayBuffer.bind(formRequest);
-    Object.defineProperty(formRequest, "arrayBuffer", {
-      value: () => {
-        formArrayBufferCalls += 1;
-        return formOriginal();
-      },
-    });
-    const formResult = await parseFormBody(
-      formRequest,
-      { repeated: "last", maxFields: 8, maxFiles: 8 } as never,
-      1024,
-      true,
-    );
-    if (!formResult.ok) throw new Error("framed multipart body refused");
-    expect(formResult.data.fields).toEqual({ field: "value" });
-    expect(formArrayBufferCalls).toBe(1);
+      const fields = new FormData();
+      fields.set("field", "value");
+      const formResponse = await fetch(new URL("/form", server.url), { method: "POST", body: fields });
+      expect(formResponse.status).toBe(200);
+      expect(await formResponse.json()).toEqual({ field: "value" });
+      expect(arrayBuffer).toHaveBeenCalledTimes(2);
+    } finally {
+      arrayBuffer.mockRestore();
+      server.stop(true);
+    }
   });
 
   test("fast-path backstop: received bytes above budget refuse even when Content-Length understates", async () => {
@@ -178,6 +157,75 @@ describe("SEC-001 body native fast path", () => {
     expect(result.error).toBe("body_budget_exceeded");
     expect(state.cancelled).toBe(true);
     expect(state.pulls).toBe(1);
+  });
+
+  test("a real server argument clamps the budget but does not frame a synthetic request", async () => {
+    const app = defineApp({
+      routes: { "/echo": { POST: route({ body: schema, handler: () => json(200, {}) }) } },
+    });
+    const server = app.serve({ port: 0, development: false, maxRequestBodySize: 16 });
+    try {
+      let pulls = 0;
+      let cancelled = false;
+      const chunk = new TextEncoder().encode(jsonBody(17));
+      const body = new ReadableStream({
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(chunk);
+          if (pulls === 3) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        },
+      }, { highWaterMark: 0 });
+      const request = new Request(new URL("/echo", server.url).href, {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": "1" },
+        body,
+      });
+      const { POST } = app.prepared.bunRoutes["/echo"] as {
+        POST: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response>;
+      };
+      const arrayBuffer = spyOn(request, "arrayBuffer");
+      const response = await POST(request, server);
+      expect(response.status).toBe(413);
+      expect(await response.json()).toMatchObject({ code: "BODY_BUDGET_EXCEEDED" });
+      expect(pulls).toBe(1);
+      expect(cancelled).toBe(true);
+      expect(arrayBuffer).not.toHaveBeenCalled();
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test.each(["Uint8Array", "Buffer"])("bounded reader snapshots chunks from a reused %s", async (kind) => {
+    const chunk = kind === "Buffer" ? Buffer.alloc(4) : new Uint8Array(4);
+    const encoder = new TextEncoder();
+    let pulls = 0;
+    const body = new ReadableStream({
+      pull(controller) {
+        switch (pulls++) {
+          case 0:
+            chunk.set(encoder.encode('{"a"'));
+            controller.enqueue(chunk);
+            break;
+          case 1:
+            controller.enqueue(new Uint8Array(0));
+            break;
+          case 2:
+            chunk.set(encoder.encode(":1} "));
+            controller.enqueue(chunk);
+            controller.close();
+            break;
+        }
+      },
+    }, { highWaterMark: 0 });
+    const request = new Request("http://localhost/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    expect(await parseJsonBody(request, 8)).toEqual({ ok: true, data: { a: 1 } });
   });
 
   test("live server: Content-Length, chunked, route override and ceiling keep the 413 contract", async () => {

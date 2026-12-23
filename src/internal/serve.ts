@@ -1,5 +1,5 @@
 /** Native Bun server assembly for `app.serve()` (M1-015, M4R1-001, M7-004). */
-import { registerServerCeiling } from "./body-budget";
+import { markTransportRequest, registerServerCeiling } from "./body-budget";
 import { defaultNotFound } from "./error-policy";
 import { diagnostic } from "./diagnostics";
 import { corsWrapFallback } from "./cors";
@@ -14,6 +14,34 @@ export type { LugasLifecycle, ShutdownOutcome, ShutdownOptions } from "./lifecyc
 
 /** Bun server augmented with the ADR-0020 lifecycle handle. */
 export type LugasServer = Bun.Server<unknown> & { readonly lugasLifecycle: LugasLifecycle };
+
+type RouteHandler = (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response>;
+
+/** Mark provenance only in the callbacks installed on the native router. */
+function listenerRoutes(prepared: PreparedApp): Readonly<Record<string, unknown>> {
+  const framed = (handler: RouteHandler): RouteHandler => (request, server) => {
+    markTransportRequest(request);
+    return handler(request, server);
+  };
+  let routes: Record<string, unknown> | undefined;
+  const methodMaps = new Map<string, Record<string, unknown>>();
+  for (const { path, method, validates } of prepared.facts) {
+    if (!validates.includes("body")) continue;
+    routes ??= { ...prepared.bunRoutes };
+    if (method === "*") {
+      routes[path] = framed(routes[path] as RouteHandler);
+    } else {
+      let methods = methodMaps.get(path);
+      if (methods === undefined) {
+        methods = { ...(routes[path] as Record<string, unknown>) };
+        methodMaps.set(path, methods);
+        routes[path] = methods;
+      }
+      methods[method] = framed(methods[method] as RouteHandler);
+    }
+  }
+  return routes ?? prepared.bunRoutes;
+}
 
 /**
  * Second-line fallback for a failing CUSTOM notFound policy (M6R2 #288),
@@ -138,7 +166,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // pre-arming gate.
   const server = Bun.serve({
     ...options,
-    routes: prepared.bunRoutes,
+    routes: listenerRoutes(prepared),
     fetch: fetchHandler,
     ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
   } as Bun.Serve.Options<any>) as Bun.Server<unknown>;

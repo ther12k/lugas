@@ -83,6 +83,20 @@ describe("Standard Schema executor", () => {
 });
 
 describe("Standard Schema validated cache", () => {
+  test("calls the validator with its metadata receiver even if it has an own call property", () => {
+    const standard = {
+      version: 1 as const,
+      vendor: "fixture",
+      validate: Object.assign(function (this: { vendor: string }, value: unknown) {
+        expect(this).toBe(standard);
+        return { value: [this.vendor, value] };
+      }, { call: null }),
+    };
+    const schema = { "~standard": standard };
+    expect(executeStandardSchema(schema, "a")).toEqual({ value: ["fixture", "a"] });
+    expect(executeStandardSchema(schema, "b")).toEqual({ value: ["fixture", "b"] });
+  });
+
   test("metadata asserted once; bound validator keeps running after mutation", () => {
     let standardReads = 0;
     let calls = 0;

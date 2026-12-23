@@ -8,10 +8,10 @@ the reader on every request.
 
 - Shared `readBodyBytes` (body-budget.ts) used by JSON + multipart parsers.
 - Native fast path (`request.arrayBuffer()` + received-length verification)
-  only when ALL hold: request accepted by a Bun listener
-  (`transportFramed`, set by compile-pipeline when a server is present, so
-  the stream is framed by the wire headers), declared Content-Length is a
-  plain decimal within the effective budget, and no Transfer-Encoding.
+  only when ALL hold: the request is marked by an `app.serve()` route
+  callback, the declared Content-Length is a plain decimal within the
+  effective budget, and no Transfer-Encoding is present. The server
+  argument selects the ceiling but is not proof of transport framing.
 - Bounded counting reader otherwise: chunked / no Content-Length,
   non-decimal or duplicate Content-Length, Transfer-Encoding present, and
   synthetic/direct-pipeline requests (caller-asserted headers are never
@@ -64,3 +64,43 @@ anti-smuggling / memory-bound guarantees.
 ## Round 2 (Dot R1 89/100 P2 fix)
 - P2: assertion read `validate` once but the cache stored a second read; a transient non-function second read (getter) could poison the WeakMap cache. `assertStandard` now returns the exact `{standard, validate}` function object observed and checked; the cache stores that pair without re-reading. Invalid first reads remain uncached and re-asserted. Pins: transient-poison getter (validate read exactly once, both executions succeed), invalid-first-read re-assert.
 - P3: positive path-selection assertion added — normal transport-framed JSON and multipart bodies observably take the native `arrayBuffer()` fast path (call counted once each); bounded-reader assertions unchanged.
+
+## Astra Max follow-up
+
+Baseline: clean `agent/upstream-body-fastpath` at `53697d6` (Bun 1.4.4).
+The new regressions gave 20 pass / 4 fail before the fixes: the synthetic
+request drained all three chunks, both reused buffers corrupted JSON, and
+an own `call` property broke validator invocation.
+
+- **P2, transport provenance** (`src/internal/serve.ts`,
+  `src/internal/compile-pipeline.ts`, `src/internal/body-budget.ts`):
+  `app.serve()` wraps only body-validating route entries registered with Bun.
+  Those callbacks mark the original request in a `WeakSet` before any
+  policy wrappers run; direct calls to the prepared routes do not mark it.
+  Bun still dispatches the routes and supplies the server for ceiling selection.
+  `tests/security/body-fastpath.test.ts` checks that direct invocation with
+  a real listener and understated Content-Length cancels after one pull at
+  the listener ceiling, without `arrayBuffer()`. Live JSON and multipart
+  POSTs still take the native path (method map and bare descriptor).
+- **P2, mutable chunks** (`src/internal/body-budget.ts`): the bounded reader
+  copies each nonempty chunk after the budget check and before the next pull.
+  Tests preserve exact JSON bytes with reused `Uint8Array` and Bun `Buffer`
+  backing storage, including an empty chunk, at the inclusive byte cap.
+- **P3, callable validator** (`src/internal/standard-schema.ts`):
+  `Reflect.apply` invokes the cached function with its original receiver,
+  independent of its `call` property. `tests/unit/standard-schema.test.ts`
+  checks both the first and cached calls.
+
+Verification:
+
+- `bun test tests/security/body-fastpath.test.ts tests/unit/standard-schema.test.ts`
+  — 24 pass, 0 fail after the fixes.
+- `bun test tests/security/ tests/forms/ tests/unit/ tests/integration/ tests/conformance/ tests/m1/`
+  — 771 pass, 1 existing skip, 0 fail.
+- `bun run build:dist && bun run typecheck && bun run verify:docs && git diff --check`
+  — passed. Typecheck uses the generated package declarations.
+
+No dependency, export, or wire-contract changes. Out-of-band invocations
+without listener provenance intentionally use the bounded reader. No
+benchmark or release qualification was run for this follow-up. Changes
+are left uncommitted; nothing was pushed.

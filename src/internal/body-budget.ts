@@ -12,6 +12,17 @@
  */
 export const DEFAULT_BODY_BUDGET_BYTES = 1024 * 1024;
 
+const transportRequests = new WeakSet<Request>();
+
+/** Mark the original request at the Bun listener's route entry point. */
+export function markTransportRequest(request: Request): void {
+  transportRequests.add(request);
+}
+
+export function isTransportRequest(request: Request): boolean {
+  return transportRequests.has(request);
+}
+
 export type BudgetsContext = {
   /** Application default budget in bytes (`defineApp({ bodyBudget })`). */
   readonly appDefault: number | undefined;
@@ -115,7 +126,8 @@ export async function readBodyBytes(
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    received += value!.byteLength;
+    if (value.byteLength === 0) continue;
+    received += value.byteLength;
     if (received > budget) {
       try {
         await reader.cancel();
@@ -124,7 +136,9 @@ export async function readBodyBytes(
       }
       return false;
     }
-    chunks.push(value!);
+    // Snapshot before the next pull: producers may reuse backing storage,
+    // and a Bun Buffer's slice() would only create another view.
+    chunks.push(new Uint8Array(value));
   }
   const bytes = new Uint8Array(received);
   let offset = 0;
