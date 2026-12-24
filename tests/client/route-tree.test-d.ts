@@ -1,4 +1,6 @@
 import { createClient, routeTree, type ClientCallResult, type RouteTree } from "../../src/client/index";
+import type { AppContract } from "../../src/core/contract";
+import type { LugasApp } from "../../src/core/types";
 import type { TypedResponse } from "../../src/core/response";
 import type { MatrixAPI } from "./fixtures";
 
@@ -6,6 +8,7 @@ type API = MatrixAPI & {
   "/": { ALL: { responses: TypedResponse<200, { root: true }> } };
   "/m/recent": { GET: { responses: TypedResponse<200, { recent: true }> } };
   "/m/:id/notes/:noteId": { GET: { responses: TypedResponse<200, { content: string }> } };
+  "/m/:id/notes/:noteId/history": { GET: { responses: TypedResponse<200, { changes: number }> } };
   "/hidden": MatrixAPI["/plain"];
 };
 
@@ -16,6 +19,7 @@ const descriptor = {
   "/m/:id": ["get", "post"],
   "/m/recent": ["get"],
   "/m/:id/notes/:noteId": ["get"],
+  "/m/:id/notes/:noteId/history": ["get"],
 } as const;
 const api: RouteTree<API, typeof descriptor> = routeTree(client, descriptor);
 
@@ -25,8 +29,10 @@ async function calls() {
   const recent = await api.m.recent.get();
   const recentBody: true = recent.data.recent;
   const item = api.m({ id: "1" });
-  const note = await item.notes({ noteId: "2" }).get();
+  const boundNote = item.notes({ noteId: "2" });
+  const note = await boundNote.get();
   const content: string = note.data.content;
+  const history: number = (await boundNote.history.get()).data.changes;
   await item.get({ query: { q: "notes", tag: ["a", "b"] }, init: { cache: "no-store" } });
   const created = await item.post({ headers: { authorization: "Bearer token" }, body: { name: "note" } });
   if (created.ok) {
@@ -45,7 +51,7 @@ async function calls() {
     const ok: boolean = result.data.ok;
     void ok;
   }
-  void [rootStatus, recentBody, content];
+  void [rootStatus, recentBody, content, history];
 
   // @ts-expect-error unknown segment
   api.missing.get();
@@ -107,3 +113,35 @@ routeTree(client, { "/plain": [] });
 routeTree(client, {});
 // @ts-expect-error optional paths cannot prove that a leaf exists
 routeTree(client, {} as { "/plain"?: readonly ["get"] });
+
+// A template-literal index signature describes possible paths, not own keys.
+// The assigned object really only has /health; no assertion hides that fact.
+type Health = { GET: TypedResponse<200, { status: "ok" }>; POST: TypedResponse<201, { created: true }> };
+type PatternRoutes = Record<`/feature/${string}`, Health> & { "/health": Health };
+type PatternAPI = AppContract<LugasApp<unknown, PatternRoutes>>;
+declare const patternClient: ReturnType<typeof createClient<PatternAPI>>;
+const patternDescriptor: Record<`/feature/${string}`, readonly ["get"]> & { "/health": readonly ["get"] } = {
+  "/health": ["get"],
+};
+// @ts-expect-error open key pattern admits absent runtime branches
+routeTree(patternClient, patternDescriptor);
+routeTree(patternClient, { "/health": ["get"], "/feature/a": ["get"] }).feature.a.get;
+
+const verbs = ["get", "post"] satisfies ["get", "post"];
+verbs.pop();
+// @ts-expect-error mutable tuple can lose a verb while retaining its original type
+routeTree(patternClient, { "/health": verbs });
+const readonlyVerbs = ["get", "post"] as const;
+routeTree(patternClient, { "/health": readonlyVerbs }).health.post;
+routeTree(patternClient, { "/health": ["get", "post"] }).health.post;
+
+type Entry = MatrixAPI["/plain"]["GET"];
+declare const allClient: ReturnType<typeof createClient<{
+  "/all": { ALL: Entry; POST: never };
+  "/variant": { GET: Entry } | { POST: Entry };
+}>>;
+routeTree(allClient, { "/all": ["get", "options"] }).all.options;
+// @ts-expect-error an explicit unusable entry overrides ALL
+routeTree(allClient, { "/all": ["post"] });
+// @ts-expect-error a verb must exist on every variant of the path entry
+routeTree(allClient, { "/variant": ["get"] });

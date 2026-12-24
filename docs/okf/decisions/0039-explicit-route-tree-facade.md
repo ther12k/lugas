@@ -24,7 +24,7 @@ Accepted for the opt-in façade in job `266bc62b`. Explicit methods on `createCl
 
 ## Decision
 
-- Export `routeTree(client, descriptor)` from `lugas/client`. The descriptor explicitly maps selected literal paths to non-empty lists of unique lowercase verbs. TypeScript checks the pairs against the same validator-agnostic `AppContract`; runtime validates shape and path syntax, not the erased contract. There is no discovery, Proxy, or new dependency.
+- Export `routeTree(client, descriptor)` from `lugas/client`. The descriptor explicitly maps selected concrete literal paths to non-empty readonly tuples of unique lowercase verbs (inline literals infer as readonly). Open key patterns and mutable tuples do not prove a fixed set of leaves and are rejected. TypeScript checks the pairs against the same validator-agnostic `AppContract`; runtime validates shape and path syntax, not the erased contract. There is no discovery, Proxy, or new dependency.
 - Materialize ordinary objects and callable nodes with enumerable route and verb properties. Static and parameter siblings can coexist; two differently named parameter siblings at one node cannot. Each callable binds one string path parameter and passes accumulated params to the canonical client. Registered root verbs live directly on the root.
 - Leaves take the canonical query, headers, body and platform options without a `params` slot. URL construction, request/response handling and the status-discriminated result still belong to the explicit client. No server or router behavior changes.
 
@@ -37,8 +37,21 @@ Accepted for the opt-in façade in job `266bc62b`. Explicit methods on `createCl
 ## Consequences
 
 - Setup lists both paths and verbs; call sites are short, and unlisted pairs are absent in the types and at runtime. A duplicate path key cannot survive in a JavaScript object; combine verbs in one entry. No claim is made that JavaScript construction verifies server capabilities.
-- The seven lowercase verb names are reserved static segments. Wildcards, empty segments, trailing slashes other than root, and ambiguous parameter siblings are excluded. The canonical client remains available for valid routes outside this shape.
-- Type recursion consumes one path segment at a time and looks up methods at the exact terminal path. The façade's type cost at 1,000 routes has **not** been benchmarked; the existing explicit-client benchmarks do not cover it. Benchmark 25–1,000 routes before making scale claims or recommending the façade as a default.
+- The seven lowercase verb names are reserved static segments. Wildcards, empty segments, trailing slashes other than root, and ambiguous parameter siblings are excluded. A static `then` directly followed by a param is also rejected at any depth: a callable `then` would make its parent thenable. Non-callable `then` nodes are allowed. The canonical client remains available for valid routes outside this shape.
+
+## Type cost
+
+Allowed verbs are derived from one indexed contract entry per path. The tree groups suffixes by their next segment once per level and recurses into each group, so static siblings do not rescan the whole path union and routes sharing a param still produce a single callable.
+
+Run `bun run scripts/benchmark-route-tree-types.ts` (or `--smoke` for 25 routes). The probe makes a cold `tsc --extendedDiagnostics` invocation per mode/size using the committed M3-005 app fixtures and forces the return type for the same verb on every path. It measures compiler work, not runtime, editor latency, or type cost for every possible route topology. Single runs on a shared Linux x64 VM (4 vCPUs, AMD EPYC 9D25; Bun 1.4.4, TypeScript 7.0.2); wall-clock timings are sensitive to contention. Each cell gives instantiations / compiler check seconds.
+
+| Routes | Explicit at `c6609778` | Tree at `c6609778` | Explicit after fix | Tree after fix |
+|---:|---:|---:|---:|---:|
+| 100 | 322,316 / 0.526 | 859,170 / 0.984 | 322,394 / 1.393 | 371,691 / 1.591 |
+| 500 | 2,541,528 / 2.148 | 15,019,420 / 15.553 | 2,541,606 / 6.382 | 3,580,741 / 3.413 |
+| 1,000 | 8,014,724 / 9.453 | 57,470,182 / 46.158 | 8,014,802 / 8.793 | 12,092,788 / 13.962 |
+
+At 1,000 routes the fix cuts tree instantiations by 79%, but still costs 1.51× the explicit baseline. The façade stays opt-in for selected subsets; prefer explicit calls for large APIs. Before recommending or publishing the façade as a full-tree default, require at most **1.25× explicit-client instantiations** at both 500 and 1,000 routes in this probe. That limits the additional compiler work to 25% for a syntax-only convenience and uses the more reproducible metric than timing on a shared host. The present results do not meet that budget.
 
 ## Validation
 

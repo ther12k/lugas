@@ -14,7 +14,11 @@ describe("routeTree() dispatch", () => {
     expect(types.isProxy(api)).toBe(false);
     expect(types.isProxy(api.m)).toBe(false);
     expect(Object.keys(api.m)).toEqual([]);
-    expect(Object.keys(api.m({ id: "x" })).sort()).toEqual(["get", "post"]);
+    const bound = api.m({ id: "x" });
+    expect(Object.keys(bound).sort()).toEqual(["get", "post"]);
+    expect(Object.isFrozen(api)).toBe(true);
+    expect(Object.isFrozen(api.m)).toBe(true);
+    expect(Object.isFrozen(bound)).toBe(true);
     expect(Reflect.get(api.plain, "post")).toBeUndefined();
     expect(Reflect.get(api.m, "get")).toBeUndefined();
     expect(captured).toEqual([]);
@@ -79,6 +83,21 @@ describe("routeTree() dispatch", () => {
     expect((await otherNotes({ id: "b" }).get()).data.url).toBe("https://tree.test/orgs/two/notes/b");
   });
 
+  test("non-callable 'then' is an ordinary segment even under Promise resolution", async () => {
+    type Entry = MatrixAPI["/plain"];
+    const client = createClient<{ "/then": Entry; "/then/status": Entry; "/a/:id/then/status": Entry }>({
+      baseUrl: "https://matrix.test/api",
+      fetch: recordingClient().client.fetch,
+    });
+    const api = routeTree(client, { "/then": ["get"], "/then/status": ["get"], "/a/:id/then/status": ["get"] });
+    expect(await Promise.resolve(api)).toBe(api);
+    expect(Object.keys(api.then).sort()).toEqual(["get", "status"]);
+    expect((await api.then.get()).status).toBe(200);
+    const bound = api.a({ id: "x" });
+    expect(await Promise.resolve(bound)).toBe(bound);
+    expect((await bound.then.status.get()).status).toBe(200);
+  });
+
   test("returns the canonical client's promise and result unchanged", async () => {
     for (const status of [200, 503] as const) {
       const response = Response.json(status === 200 ? { ok: true } : { nope: true }, { status });
@@ -132,6 +151,8 @@ describe("routeTree() construction validation", () => {
     ["empty segment", { "/a//b": ["get"] }, 'empty segment in path "/a//b"'],
     ["trailing slash", { "/a/": ["get"] }, 'trailing slash in path "/a/"'],
     ["reserved segment", { "/a/get": ["post"] }, `reserved segment 'get' in path "/a/get"`],
+    ["callable then", { "/then/:id": ["get"] }, `callable segment 'then' is not supported in path "/then/:id"`],
+    ["callable then below a binding", { "/a/:id/then/:slug/status": ["get"] }, `callable segment 'then' is not supported in path "/a/:id/then/:slug/status"`],
     ["conflicting param siblings", { "/a/:id": ["get"], "/a/:slug/posts": ["get"] }, `conflicting param siblings ':id' and ':slug' in path "/a/:slug/posts"`],
     ["empty param name", { "/a/:": ["get"] }, 'invalid param token ":" in path "/a/:"'],
     ["duplicate param", { "/a/:id/b/:id": ["get"] }, `duplicate param ':id' in path "/a/:id/b/:id"`],

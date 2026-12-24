@@ -1,13 +1,26 @@
-import type { RouteEntryForMethod, ClientCallResult, MethodCallInput } from "./types";
+import type { ClientCallResult, MethodCallInput } from "./types";
 import { CLIENT_HTTP_METHODS, type LugasClient } from "./create-client";
 
 type Verb = Lowercase<(typeof CLIENT_HTTP_METHODS)[number]>;
 type VerbList = readonly [Verb, ...Verb[]];
 type Descriptor = Readonly<Record<string, VerbList>>;
 
-type AllowedVerbs<C, P extends string> = {
-  [V in Verb]: [RouteEntryForMethod<C, P, Uppercase<V>>] extends [never] ? never : V;
-}[Verb];
+type MethodKeys<Entry> = Extract<keyof Entry, Uppercase<Verb>>;
+type DeclaredVerbs<Entry> = {
+  [M in MethodKeys<Entry>]: [Entry[M]] extends [never] ? never : Lowercase<M>;
+}[MethodKeys<Entry>];
+
+// Inspect one indexed entry. Keep only common keys for a union of method
+// maps, and let an explicit verb override ALL just as the client does.
+type EntryVerbs<Entry> = [Entry] extends [never] ? never
+  : [Entry] extends [Record<string, unknown>]
+    ? DeclaredVerbs<Entry> | ("ALL" extends keyof Entry
+        ? [Entry["ALL"]] extends [never] ? never : Exclude<Verb, Lowercase<MethodKeys<Entry>>>
+        : never)
+    : never;
+type AllowedVerbs<C, P extends string> = C extends Record<string, unknown>
+  ? P extends keyof C ? EntryVerbs<C[P]> : never
+  : never;
 
 type IsUnion<T, Whole = T> = T extends unknown ? ([Whole] extends [T] ? false : true) : never;
 
@@ -21,9 +34,12 @@ type ValidVerbs<List, Allowed> = true extends IsUnion<List> ? false
 
 type CheckDescriptor<C, D extends Descriptor> = true extends IsUnion<D> ? never
   : keyof D extends never ? never
-  : string extends keyof D ? never
   : { [P in keyof D]: P extends string
-      ? ValidVerbs<D[P], AllowedVerbs<C, P>> extends true ? unknown : never
+      // An open template key (or string) doesn't require any of its paths.
+      ? {} extends Record<P, unknown> ? never
+        // Mutable tuples can lose an element via pop() without TS noticing.
+        : D[P] extends unknown[] ? never
+        : ValidVerbs<D[P], AllowedVerbs<C, P>> extends true ? unknown : never
       : never };
 
 type LeafInput<C, P extends string, V extends Verb> =
@@ -39,24 +55,25 @@ type Leaves<C, D extends Descriptor, P extends string> = P extends keyof D
 
 type Segment<P extends string> = P extends `/${infer First}/${string}` ? First
   : P extends `/${infer Only}` ? Exclude<Only, ""> : never;
-type Tail<P extends string, S extends string> = P extends `/${S}/${infer Rest}` ? `/${Rest}` : never;
+type Tail<P> = P extends `/${string}/${infer Rest}` ? `/${Rest}` : never;
 
-type ParamBranch<C, D extends Descriptor, Prefix extends string, Paths extends string,
-  S = Extract<Segment<Paths>, `:${string}`>> = [S] extends [never] ? {}
+// Key remapping groups suffixes by their first segment once per node. A
+// lookup then narrows to a single group before taking tails: no sibling
+// rescans, and paths sharing a param produce one call signature.
+type Groups<Paths extends string> = { [P in Paths as Segment<P>]: P };
+type ParamBranch<C, D extends Descriptor, Prefix extends string, G,
+  S extends keyof G = Extract<keyof G, `:${string}`>> = [S] extends [never] ? {}
   : S extends `:${infer Name}`
-    ? (params: { readonly [K in Name]: string }) => Node<C, D, `${Prefix}/${S}`, Tail<Paths, S>>
+    ? (params: { readonly [K in Name]: string }) => Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>>
     : never;
 
-// Recurse one segment at a time, passing only the current branch's suffixes.
-// Methods and results are indexed by the exact terminal path, never by a
-// union of the application's route entries.
-type Node<C, D extends Descriptor, Prefix extends string, Paths extends string> =
+type Node<C, D extends Descriptor, Prefix extends string, G> =
   Leaves<C, D, Prefix extends "" ? "/" : Prefix> &
-  { readonly [S in Exclude<Segment<Paths>, `:${string}`>]: Node<C, D, `${Prefix}/${S}`, Tail<Paths, S>> } &
-  ParamBranch<C, D, Prefix, Paths>;
+  { readonly [S in Exclude<keyof G & string, `:${string}`>]: Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>> } &
+  ParamBranch<C, D, Prefix, G>;
 
 /** The callable/property tree for the paths and verbs in an explicit descriptor. */
-export type RouteTree<API, D extends Descriptor> = Node<API, D, "", Extract<keyof D, string>>;
+export type RouteTree<API, D extends Descriptor> = Node<API, D, "", Groups<Extract<keyof D, string>>>;
 
 type Branch = {
   readonly statics: Map<string, Branch>;
@@ -115,7 +132,8 @@ function buildTree(descriptor: unknown): Branch {
 
     let branch = root;
     const names = new Set<string>();
-    for (const segment of path === "/" ? [] : path.slice(1).split("/")) {
+    const segments = path === "/" ? [] : path.slice(1).split("/");
+    for (const [i, segment] of segments.entries()) {
       if (segment.startsWith(":")) {
         const name = segment.slice(1);
         if (name === "" || /[^A-Za-z0-9_]/.test(name)) {
@@ -130,6 +148,10 @@ function buildTree(descriptor: unknown): Branch {
         branch = branch.param.branch;
       } else {
         if (isVerb(segment)) invalid(`reserved segment '${segment}' in path ${JSON.stringify(path)}`);
+        // Promise resolution calls a function-valued .then at any depth.
+        if (segment === "then" && segments[i + 1]?.startsWith(":")) {
+          invalid(`callable segment 'then' is not supported in path ${JSON.stringify(path)}`);
+        }
         let child = branch.statics.get(segment);
         if (child === undefined) {
           child = buildBranch();
