@@ -6,23 +6,38 @@ type VerbList = readonly [Verb, ...Verb[]];
 type Descriptor = Readonly<Record<string, VerbList>>;
 
 type MethodKeys<Entry> = Extract<Uppercase<Verb>, keyof Entry>;
+type Usable<Entry> = [Entry] extends [never] ? false : undefined extends Entry ? false : true;
+type IsUnion<T, Whole = T> = T extends unknown ? ([Whole] extends [T] ? false : true) : never;
 type DeclaredVerbs<Entry> = {
-  [M in MethodKeys<Entry>]: [Entry[M]] extends [never] ? never : Lowercase<M>;
+  [M in MethodKeys<Entry>]: Usable<Entry[M]> extends true ? Lowercase<M> : never;
 }[MethodKeys<Entry>];
 
-// Inspect one indexed entry. Keep only common keys for a union of method
-// maps, and let an explicit verb override ALL just as the client does.
+// ALL fills absent slots, not optional or never-valued explicit slots: the
+// canonical client selects the specific key when it exists in the type.
 type EntryVerbs<Entry> = [Entry] extends [never] ? never
   : [Entry] extends [Record<string, unknown>]
     ? DeclaredVerbs<Entry> | ("ALL" extends keyof Entry
-        ? [Entry["ALL"]] extends [never] ? never : Exclude<Verb, Lowercase<MethodKeys<Entry>>>
+        ? Usable<Entry["ALL"]> extends true ? Exclude<Verb, Lowercase<MethodKeys<Entry>>> : never
         : never)
     : never;
-type AllowedVerbs<C, P extends string> = C extends Record<string, unknown>
-  ? P extends keyof C ? EntryVerbs<C[P]> : never
-  : never;
 
-type IsUnion<T, Whole = T> = T extends unknown ? ([Whole] extends [T] ? false : true) : never;
+// In a method-map union, drop anything a variant cannot guarantee. Also
+// reject a variant-specific override: canonical lookup only sees common
+// keys and would lose that override's response/input by selecting ALL.
+type RejectedEntryVerbs<Entry, CommonKeys = keyof Entry> = Entry extends unknown
+  ? Exclude<Verb, EntryVerbs<Entry>> | Lowercase<Exclude<MethodKeys<Entry>, CommonKeys>>
+  : never;
+type SafeEntryVerbs<Entry> = true extends IsUnion<Entry>
+  ? Exclude<EntryVerbs<Entry>, RejectedEntryVerbs<Entry>>
+  : EntryVerbs<Entry>;
+
+type ContractVerbs<C, P extends string> = [C] extends [Record<string, unknown>]
+  ? P extends keyof C ? SafeEntryVerbs<C[P]> : never
+  : never;
+type RejectedContractVerbs<C, P extends string> = C extends unknown
+  ? Exclude<Verb, ContractVerbs<C, P>> : never;
+type AllowedVerbs<C, P extends string> = true extends IsUnion<C>
+  ? Exclude<Verb, RejectedContractVerbs<C, P>> : ContractVerbs<C, P>;
 
 // Each slot must represent one actual verb. Consuming it from Allowed checks
 // duplicates and bounds validation to the seven possible verbs (plus a failure).
@@ -210,10 +225,10 @@ function materialize(client: Dispatch, branch: Branch, params?: Readonly<Record<
 /** Bind just the declared route/verb pairs to an existing canonical client. */
 export function routeTree<API, const D extends Descriptor>(
   client: LugasClient<API>,
-  descriptor: D & CheckDescriptor<NoInfer<API>, D>,
+  descriptor: D & NoInfer<CheckDescriptor<API, D>>,
 ): RouteTree<API, D> {
-  // The runtime contract is erased. CheckDescriptor proves the path/method
-  // pairs to TS; buildTree validates their runtime shape before any binding.
+  // The runtime contract is erased. CheckDescriptor validates the inferred
+  // contract and descriptor; buildTree checks their runtime shape.
   // Keep the assertions here, where the runtime and type representations meet.
   return materialize(client as unknown as Dispatch, buildTree(descriptor)) as RouteTree<API, D>;
 }

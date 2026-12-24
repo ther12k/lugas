@@ -194,3 +194,56 @@ declare const neverPatternClient: ReturnType<typeof createClient<{
 routeTree(neverPatternClient, { "/pattern": ["get"] }).pattern.get;
 // @ts-expect-error a never-valued matching pattern still overrides ALL
 routeTree(neverPatternClient, { "/pattern": ["post"] });
+
+type OptionalNeverVariant = { GET: Entry; POST?: never } | { POST: Entry; GET?: never };
+declare const optionalNeverClient: ReturnType<typeof createClient<{ "/variant": OptionalNeverVariant }>>;
+// @ts-expect-error GET is not available in the POST-only variant
+routeTree(optionalNeverClient, { "/variant": ["get"] });
+// @ts-expect-error POST is not available in the GET-only variant
+routeTree(optionalNeverClient, { "/variant": ["post"] });
+
+type SharedGet = { GET: Entry; POST: Entry } | { GET: Entry; PUT: Entry };
+declare const sharedEntryClient: ReturnType<typeof createClient<{ "/variant": SharedGet }>>;
+routeTree(sharedEntryClient, { "/variant": ["get"] }).variant.get;
+// @ts-expect-error POST is absent in one method-map variant
+routeTree(sharedEntryClient, { "/variant": ["post"] });
+
+type OuterVariant =
+  | { "/variant": { GET: Entry; POST: Entry }; "/only-one": { GET: Entry } }
+  | { "/variant": { GET: Entry; PUT: Entry } };
+declare const outerVariantClient: ReturnType<typeof createClient<OuterVariant>>;
+routeTree(outerVariantClient, { "/variant": ["get"] }).variant.get;
+// @ts-expect-error the path is shared, but POST is not
+routeTree(outerVariantClient, { "/variant": ["post"] });
+// @ts-expect-error every contract variant must support the selected verb, even with explicit generics
+routeTree<OuterVariant, { "/variant": readonly ["post"] }>(outerVariantClient, { "/variant": ["post"] });
+// @ts-expect-error the entire path is absent from one contract variant
+routeTree(outerVariantClient, { "/only-one": ["get"] });
+
+declare const optionalMethodClient: ReturnType<typeof createClient<{
+  "/optional": { GET?: Entry };
+  "/optional-all": { ALL?: Entry };
+  "/fallback": { ALL: Entry; GET?: Entry };
+}>>;
+// @ts-expect-error a possibly absent method does not promise a leaf
+routeTree(optionalMethodClient, { "/optional": ["get"] });
+// @ts-expect-error a possibly absent ALL does not promise a leaf either
+routeTree(optionalMethodClient, { "/optional-all": ["get"] });
+// @ts-expect-error canonical result lookup selects the optional GET and misses ALL
+routeTree(optionalMethodClient, { "/fallback": ["get"] });
+routeTree(optionalMethodClient, { "/fallback": ["post"] }).fallback.post;
+
+type Specific = { responses: TypedResponse<201, { created: true }> };
+type MixedEntry = { ALL: Entry; POST: Specific } | { ALL: Entry };
+declare const mixedEntryClient: ReturnType<typeof createClient<{ "/mixed": MixedEntry }>>;
+routeTree(mixedEntryClient, { "/mixed": ["get"] }).mixed.get;
+// @ts-expect-error canonical lookup uses the common ALL and drops the variant's explicit POST result
+routeTree(mixedEntryClient, { "/mixed": ["post"] });
+
+type OuterFallback = { "/mixed": { ALL: Entry } } | { "/mixed": { POST: Specific } };
+declare const outerFallbackClient: ReturnType<typeof createClient<OuterFallback>>;
+const sharedPost = routeTree(outerFallbackClient, { "/mixed": ["post"] }).mixed.post;
+type SharedPostStatus = Awaited<ReturnType<typeof sharedPost>>["status"];
+const explicitStatus: SharedPostStatus = 201;
+const fallbackStatus: SharedPostStatus = 503;
+void [explicitStatus, fallbackStatus];
