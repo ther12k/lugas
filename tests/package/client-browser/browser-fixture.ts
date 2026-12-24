@@ -10,7 +10,7 @@
  * The bundle of this file is executed by `smoke-wrapper.ts` after
  * `globalThis.Bun` has been deleted; any Bun reference throws.
  */
-import { createClient } from "../../../src/client/create-client";
+import { createClient, routeTree } from "../../../src/client/index";
 import { interpolatePath } from "../../../src/client/path";
 import { appendQuery, serializeQuery } from "../../../src/client/query";
 import { buildRequestInit } from "../../../src/client/request";
@@ -47,7 +47,8 @@ const fetchStub = (async (input: string | URL | Request, init?: RequestInit) => 
 
 const client = createClient<FixtureAPI>({ baseUrl: "https://x.test/api", fetch: fetchStub });
 
-const got = await client.get("/u/:id", { params: { id: "a b" }, query: { q: "日本" } });
+const tree = routeTree(client, { "/u/:id": ["get"], "/act": ["post"] });
+const got = await tree.u({ id: "a b" }).get({ query: { q: "日本" } });
 if (!got.ok) {
   throw new Error(`SMOKE-FAIL GET status ${String(got.status)}`);
 }
@@ -55,7 +56,7 @@ if (got.data?.ok !== true) {
   throw new Error(`SMOKE-FAIL GET payload ${JSON.stringify(got.data)}`);
 }
 
-const posted = await client.post("/act", { body: { name: "Ada" } });
+const posted = await tree.act.post({ body: { name: "Ada" } });
 if (!posted.ok || posted.data?.done !== true) {
   throw new Error("SMOKE-FAIL POST");
 }

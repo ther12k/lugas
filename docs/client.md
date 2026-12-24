@@ -10,7 +10,7 @@ tags:
 
 # Typed client
 
-`lugas/client` turns your **application type** into a browser-safe HTTP client. There is no code generation, no runtime `Proxy`, and no object-tree RPC façade: the client uses explicit method calls with path strings, checked against the contract your routes already declare.
+`lugas/client` turns your **application type** into a browser-safe HTTP client without code generation or a runtime `Proxy`. Explicit method calls with path strings are the canonical API. For dot autocomplete, an opt-in `routeTree()` façade binds selected path/verb pairs to that same client.
 
 ## From app type to client
 
@@ -51,6 +51,37 @@ const r3 = await api.post("/invoices", {
 ```
 
 Unsupported paths and methods are **compile errors** — `api.get("/nope")` does not type-check. For genuinely dynamic calls there is a typed escape hatch, `api.request(method, path)`, which returns the raw `Response` and never weakens the canonical methods.
+
+## Optional route tree
+
+```ts
+import { createClient, routeTree } from "lugas/client";
+import type { API } from "./shared-contract";
+
+const client = createClient<API>({ baseUrl: "https://api.example.com" });
+const api = routeTree(client, {
+  "/health": ["get"],
+  "/notes": ["post"],
+  "/notes/:id": ["get", "patch"],
+} as const);
+
+const headers = { authorization: "Bearer token" };
+await api.health.get();
+const created = await api.notes.post({ headers, body: { title: "My note" } });
+if (created.status === 201) {
+  const note = api.notes({ id: created.data.note.id });
+  await note.get({ headers });
+  await note.patch({ headers, body: { title: "Updated note" } });
+}
+```
+
+The descriptor is a non-empty object keyed by literal path, with a non-empty list of unique lowercase verbs per path. TypeScript checks that each path/verb pair is in `API`. Only listed pairs appear in the tree, even when the contract supports more. JavaScript callers get construction-time validation of the descriptor's shape and syntax, but the server contract is erased at runtime and cannot be checked there. A path key has only one value in an object: TypeScript rejects duplicate literal keys, but JavaScript overwrites them before `routeTree()` can see them. Put all selected verbs for a path in one list.
+
+A static segment is an enumerable property. A `:param` makes its parent callable; that node can also have static children and verb properties. Each call binds one string param, so `/orgs/:orgId/notes/:id` becomes `api.orgs({ orgId }).notes({ id })`. Pass `query`, `headers`, `body`, and `init` at the leaf as usual, but not `params`. The canonical client still handles URL encoding, transport, and the same discriminated result. Register `"/"` to install verb properties directly on the root.
+
+Construction throws a `routeTree():` error for malformed descriptors, including wildcard paths, empty segments, trailing slashes (except `"/"`), and two differently named parameter siblings (such as `/a/:id` and `/a/:slug`). The seven lowercase verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`) are reserved as method names and cannot be static segments. Use the explicit client for routes that the façade cannot represent.
+
+Eden Treaty builds a Proxy tree from Elysia's app type without requiring a route list. Lugas offers similarly short call sites but requires a path **and verb** list in exchange for plain, enumerable nodes with no Proxy or runtime discovery. Both Lugas client styles use the same validator-agnostic Standard Schema contract and return the same status-discriminated results. The explicit client remains canonical.
 
 ## Headers: the declared schema is the only channel
 

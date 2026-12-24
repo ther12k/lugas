@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createTestServer, type TestServer } from "../../src/testing/index";
 import { createReferenceApp, type ReferenceApp } from "./app";
-import { bearerHeaders, createReferenceClient, runClientDemo, type ReferenceApi } from "./client";
+import { bearerHeaders, createReferenceClient, createReferenceTree, runClientDemo, type ReferenceApi } from "./client";
 import { createReferenceStore, hashPassword, verifyPassword } from "./store";
 import type { LugasClient } from "../../src/client/index";
 
@@ -546,6 +546,29 @@ describe("OpenAPI document and consistent error handling", () => {
 });
 
 describe("Typed client example (client.ts)", () => {
+  test("createReferenceTree drives real routes through injected fetch", async () => {
+    const server = startApp();
+    // Inject the test server's transport; Bun's native server.fetch() does
+    // not dispatch the native route table like a loopback HTTP request does.
+    const tree = createReferenceTree(server.url, server.fetch as typeof fetch);
+
+    const health = await tree.health.get();
+    expect(health.ok && health.data.status).toBe("ok");
+    const registered = await tree.auth.register.post({
+      body: { email: "tree@example.com", name: "Tree User", password: "secure-tree-password" },
+    });
+    if (registered.status !== 201) throw new Error(`Register failed: ${registered.status}`);
+    const headers = bearerHeaders(registered.data.token);
+    const created = await tree.notes.post({ headers, body: { title: "Initial title" } });
+    if (created.status !== 201) throw new Error(`Create failed: ${created.status}`);
+    const note = tree.notes({ id: created.data.note.id });
+    const changed = await note.patch({ headers, body: { title: "Updated through the tree" } });
+    expect(changed.status).toBe(200);
+    const read = await note.get({ headers });
+    expect(read.ok && read.data.note.title).toBe("Updated through the tree");
+    expect((await note.get({ headers: {} })).status).toBe(401);
+  });
+
   test("runClientDemo completes the full typed end-to-end walkthrough", async () => {
     const server = startApp();
     const summary = await runClientDemo(server.url);

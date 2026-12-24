@@ -12,7 +12,7 @@
  * Override target URL via `BASE_URL` (or `PORT`), e.g.:
  *   BASE_URL=http://localhost:4000 bun run examples/reference-app/client.ts
  */
-import { createClient, type ClientFetch } from "../../src/client/index";
+import { createClient, routeTree, type ClientFetch } from "../../src/client/index";
 import type { AppContract } from "../../src/index";
 import type { ReferenceApp } from "./app";
 
@@ -22,6 +22,15 @@ export function createReferenceClient(baseUrl: string, customFetch?: ClientFetch
   return createClient<ReferenceApi>(
     customFetch !== undefined ? { baseUrl, fetch: customFetch } : { baseUrl },
   );
+}
+
+export function createReferenceTree(baseUrl: string, customFetch?: ClientFetch) {
+  return routeTree(createReferenceClient(baseUrl, customFetch), {
+    "/health": ["get"],
+    "/auth/register": ["post"],
+    "/notes": ["post"],
+    "/notes/:id": ["get", "patch"],
+  } as const);
 }
 
 export function bearerHeaders(token: string) {

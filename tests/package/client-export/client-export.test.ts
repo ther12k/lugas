@@ -40,11 +40,12 @@ function runBunScript(name: string, code: string): { code: number | null; stdout
 }
 
 describe("lugas/client export surface", () => {
-  test("bare specifier resolves under Bun and exposes createClient", () => {
+  test("bare specifier resolves under Bun and exposes createClient and routeTree", () => {
     const out = runBunScript(
       "probe-selfref.ts",
       `import * as m from "lugas/client";
        if (typeof m.createClient !== "function") { console.error("missing createClient"); process.exit(1); }
+       if (typeof m.routeTree !== "function") { console.error("missing routeTree"); process.exit(1); }
        if (typeof m.ClientDecodeError !== "function") { console.error("missing ClientDecodeError"); process.exit(1); }
        console.log("EXPORT-OK");`,
     );
@@ -75,6 +76,7 @@ describe("lugas/client export surface", () => {
     // The public surface is client-only: no defineApp / route / guard leak.
     expect(keys).not.toContain("defineApp");
     expect(keys).toContain("createClient");
+    expect(keys).toContain("routeTree");
     expect(keys).toContain("parseResponse");
   });
 
@@ -168,6 +170,8 @@ describe("lugas/client export surface", () => {
       "dist/client/query.d.ts",
       "dist/client/request.js",
       "dist/client/request.d.ts",
+      "dist/client/route-tree.js",
+      "dist/client/route-tree.d.ts",
       "dist/client/types.d.ts",
     ];
     for (const mod of declaredClientModules) {
