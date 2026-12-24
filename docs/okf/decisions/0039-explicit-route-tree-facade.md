@@ -45,7 +45,7 @@ Accepted for the opt-in façade in job `266bc62b`. Explicit methods on `createCl
 
 Concrete contract paths are filtered once per descriptor; allowed verbs are derived from one indexed entry per path in each contract variant. The tree filters to guaranteed paths, groups suffixes by their next segment once per level, and recurses into each group. A terminal suffix marks a leaf in the group: an optional parent path does not acquire methods just because a required child exists. Static siblings do not rescan the whole path union, and routes sharing a param still produce a single callable.
 
-Run `bun run scripts/benchmark-route-tree-types.ts` (or `--smoke` for 25 routes). The probe makes a cold `tsc --extendedDiagnostics` invocation per mode/size using the committed M3-005 app fixtures and forces the return type for the same verb on every path. It measures compiler work, not runtime, editor latency, or type cost for every possible route topology. Single runs on a shared Linux x64 VM (4 vCPUs, AMD EPYC 9D25; Bun 1.4.4, TypeScript 7.0.2); wall-clock timings are sensitive to contention. Each cell gives instantiations / compiler check seconds.
+Run `bun run scripts/benchmark-route-tree-types.ts` (or `--smoke` for 25 routes, `--subset` for the selected-subset matrix below). The probe makes a cold `tsc --extendedDiagnostics` invocation per mode/size using the committed M3-005 app fixtures and forces the return type for the same verb on every path. It measures compiler work, not runtime, editor latency, or type cost for every possible route topology. Single runs on a shared Linux x64 VM (4 vCPUs, AMD EPYC 9D25; Bun 1.4.4, TypeScript 7.0.2); wall-clock timings are sensitive to contention. Each cell gives instantiations / compiler check seconds.
 
 | Routes | Explicit at `c6609778` | Tree at `c6609778` | Explicit after round 4 | Tree after round 4 |
 |---:|---:|---:|---:|---:|
@@ -54,6 +54,19 @@ Run `bun run scripts/benchmark-route-tree-types.ts` (or `--smoke` for 25 routes)
 | 1,000 | 8,014,724 / 9.453 | 57,470,182 / 46.158 | 8,015,006 / 8.505 | 12,213,023 / 42.159 |
 
 At 1,000 routes the current tree cuts instantiations by about 79% from the original tree, but still costs 1.52× explicit calls. The façade stays opt-in for selected subsets; prefer explicit calls for large APIs. Before recommending or publishing the façade as a full-tree default, require at most **1.25× explicit-client instantiations** at both 500 and 1,000 routes in this probe. That limits the additional compiler work to 25% for a syntax-only convenience and uses the more reproducible metric than timing on a shared host. The present results do not meet that budget.
+
+### Selected subsets (job 5723ae0d)
+
+`--subset` keeps the full contract fixture but selects a deterministic 10/25/50/100% subset (floor, at least one route), stratified by route form so the static/`:param` mix matches the fixture (a plain evenly spaced stride aliases with the generator pattern and skews it: 1/10 param routes in the 100-route 10% cell vs 43/100 in the fixture). Both modes force the return type for exactly the selected path/verb pairs, so the ratio compares selected-route call-site cost on a common contract import; it does not measure an application that also forces explicit types for the unselected remainder. Single cold run per cell, same toolchain/host as above; instantiation counts are the reproducible metric, check times on the shared host are not used for guidance. The 100% cells reproduce the full-tree counts in the table above exactly, which anchors the subset cells to the earlier probe. Cells give explicit → tree instantiations (ratio, rounded to two decimals; compare raw counts for threshold claims).
+
+| Contract routes | ~10% selected | ~25% selected | ~50% selected | 100% selected |
+|---:|---|---|---|---|
+| 25 | 2 routes: 80,553 → 76,746 (0.95×) | 6: 87,687 → 83,337 (0.95×) | 12: 98,122 → 98,805 (1.01×) | 25: 117,879 → 127,038 (1.08×) |
+| 100 | 10: 166,610 → 131,820 (0.79×) | 25: 189,892 → 171,081 (0.90×) | 50: 236,112 → 243,773 (1.03×) | 100: 322,598 → 384,121 (1.19×) |
+| 500 | 50: 690,700 → 592,689 (0.86×) | 125: 999,745 → 1,101,793 (1.10×) | 250: 1,509,258 → 1,943,076 (1.29×) | 500: 2,541,810 → 3,641,071 (1.43×) |
+| 1,000 | 100: 1,617,787 → 1,620,019 (1.00×, tree 0.14% above explicit) | 250: 2,673,874 → 3,374,904 (1.26×) | 500: 4,457,024 → 6,324,463 (1.42×) | 1,000: 8,015,006 → 12,213,023 (1.52×) |
+
+What these samples support, and no more: in the measured stratified selections, a tenth of the contract was near or below explicit cost for the same pairs (0.79–1.00× rounded; the 1,000-route cell is marginally above parity in raw counts), a quarter was 0.90–1.26×, and half/full coverage of 500–1,000 routes exceeded the 1.25× budget. Coverage share alone is not a threshold: one sample per cell was measured, and a different selection of the same size (clustered prefixes, single-verb groups, param-heavy groups) can land on either side of these ratios. The supported positioning stays a selected-subset façade with explicit calls elsewhere, sized by measuring the actual descriptor; recommending or publishing the façade as a full-tree default remains blocked by the 1.25× rule above. Route topology also differs in real APIs (shared prefixes, deeper nesting, more verbs per path).
 
 ## Validation
 
