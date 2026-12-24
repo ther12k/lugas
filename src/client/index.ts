@@ -17,6 +17,9 @@ export type {
   NormalizedBaseUrl,
 } from "./create-client";
 
+export { routeTree } from "./route-tree";
+export type { RouteTree } from "./route-tree";
+
 export { ClientDecodeError, CLIENT_DECODE_ERROR_CODE } from "./errors";
 
 export { ClientPathError, interpolatePath } from "./path";
