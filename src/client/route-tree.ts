@@ -5,7 +5,7 @@ type Verb = Lowercase<(typeof CLIENT_HTTP_METHODS)[number]>;
 type VerbList = readonly [Verb, ...Verb[]];
 type Descriptor = Readonly<Record<string, VerbList>>;
 
-type MethodKeys<Entry> = Extract<keyof Entry, Uppercase<Verb>>;
+type MethodKeys<Entry> = Extract<Uppercase<Verb>, keyof Entry>;
 type DeclaredVerbs<Entry> = {
   [M in MethodKeys<Entry>]: [Entry[M]] extends [never] ? never : Lowercase<M>;
 }[MethodKeys<Entry>];
@@ -32,14 +32,24 @@ type ValidVerbs<List, Allowed> = true extends IsUnion<List> ? false
     : [First] extends [Allowed] ? ValidVerbs<Rest, Exclude<Allowed, First>> : false
   : List extends readonly [] ? true : false;
 
+// Index signatures and optional/never entries don't guarantee a leaf. Keep
+// the filtered path union separate from D so leaf verb lookup stays indexed
+// into the original descriptor, not a remapped copy of the entire object.
+type DescriptorPaths<D extends Descriptor> = keyof {
+  [P in keyof D as P extends string
+    ? [D[P]] extends [never] ? never : undefined extends D[P] ? never : {} extends Record<P, unknown> ? never : P
+    : never]-?: unknown;
+} & string;
+
 type CheckDescriptor<C, D extends Descriptor> = true extends IsUnion<D> ? never
-  : keyof D extends never ? never
+  : DescriptorPaths<D> extends never ? never
   : { [P in keyof D]: P extends string
       // An open template key (or string) doesn't require any of its paths.
       ? {} extends Record<P, unknown> ? never
         // Mutable tuples can lose an element via pop() without TS noticing.
-        : D[P] extends unknown[] ? never
-        : ValidVerbs<D[P], AllowedVerbs<C, P>> extends true ? unknown : never
+        // For an optional entry, check the verb list if present.
+        : Exclude<D[P], undefined> extends unknown[] ? never
+        : ValidVerbs<Exclude<D[P], undefined>, AllowedVerbs<C, P>> extends true ? unknown : never
       : never };
 
 type LeafInput<C, P extends string, V extends Verb> =
@@ -55,12 +65,13 @@ type Leaves<C, D extends Descriptor, P extends string> = P extends keyof D
 
 type Segment<P extends string> = P extends `/${infer First}/${string}` ? First
   : P extends `/${infer Only}` ? Exclude<Only, ""> : never;
-type Tail<P> = P extends `/${string}/${infer Rest}` ? `/${Rest}` : never;
+type Tail<P> = P extends `/${string}/${infer Rest}` ? `/${Rest}` : "/";
 
 // Key remapping groups suffixes by their first segment once per node. A
 // lookup then narrows to a single group before taking tails: no sibling
-// rescans, and paths sharing a param produce one call signature.
-type Groups<Paths extends string> = { [P in Paths as Segment<P>]: P };
+// rescans, and paths sharing a param produce one call signature. A remaining
+// suffix of "/" marks a leaf at that node, not a child segment.
+type Groups<Paths extends string> = { [P in Paths as P extends "/" ? "/" : Segment<P>]: P };
 type ParamBranch<C, D extends Descriptor, Prefix extends string, G,
   S extends keyof G = Extract<keyof G, `:${string}`>> = [S] extends [never] ? {}
   : S extends `:${infer Name}`
@@ -68,12 +79,12 @@ type ParamBranch<C, D extends Descriptor, Prefix extends string, G,
     : never;
 
 type Node<C, D extends Descriptor, Prefix extends string, G> =
-  Leaves<C, D, Prefix extends "" ? "/" : Prefix> &
-  { readonly [S in Exclude<keyof G & string, `:${string}`>]: Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>> } &
+  ("/" extends keyof G ? Leaves<C, D, Prefix extends "" ? "/" : Prefix> : {}) &
+  { readonly [S in Exclude<keyof G & string, "/" | `:${string}`>]: Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>> } &
   ParamBranch<C, D, Prefix, G>;
 
 /** The callable/property tree for the paths and verbs in an explicit descriptor. */
-export type RouteTree<API, D extends Descriptor> = Node<API, D, "", Groups<Extract<keyof D, string>>>;
+export type RouteTree<API, D extends Descriptor> = Node<API, D, "", Groups<DescriptorPaths<D>>>;
 
 type Branch = {
   readonly statics: Map<string, Branch>;

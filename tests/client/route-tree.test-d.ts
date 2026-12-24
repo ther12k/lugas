@@ -1,4 +1,5 @@
 import { createClient, routeTree, type ClientCallResult, type RouteTree } from "../../src/client/index";
+import { defineApp } from "../../src/core/app";
 import type { AppContract } from "../../src/core/contract";
 import type { LugasApp } from "../../src/core/types";
 import type { TypedResponse } from "../../src/core/response";
@@ -91,6 +92,7 @@ void calls;
 
 // Inline application descriptors infer literal keys/verbs without an assertion.
 routeTree(client, { "/plain": ["get"] }).plain.get;
+routeTree(client, { "/": ["head"] }).head;
 // @ts-expect-error dynamic descriptor type cannot prove which leaves exist
 routeTree(client, {} as Record<string, readonly ["get"]>);
 // @ts-expect-error a descriptor union cannot prove which leaves exist
@@ -127,6 +129,38 @@ const patternDescriptor: Record<`/feature/${string}`, readonly ["get"]> & { "/he
 routeTree(patternClient, patternDescriptor);
 routeTree(patternClient, { "/health": ["get"], "/feature/a": ["get"] }).feature.a.get;
 
+const impossiblePattern: { "/health": readonly ["get"] } & Record<`/feature/${string}`, never> = {
+  "/health": ["get"],
+};
+const treeWithPattern = routeTree(patternClient, impossiblePattern);
+treeWithPattern.health.get;
+// @ts-expect-error never-valued index cannot promise a runtime branch
+Object.keys(treeWithPattern.feature);
+
+const optionalNever: { "/health": readonly ["get"]; "/thing"?: never } = { "/health": ["get"] };
+const treeWithOptionalNever = routeTree(patternClient, optionalNever);
+treeWithOptionalNever.health.get;
+// @ts-expect-error optional never cannot promise a runtime branch
+Object.keys(treeWithOptionalNever.thing);
+
+const optionalRoutes: {
+  "/plain": readonly ["get"];
+  "/m/:id/notes/:noteId": readonly ["get"];
+  "/m/:id"?: readonly ["post"];
+  "/hidden"?: readonly ["get"];
+  "/"?: readonly ["head"];
+} = { "/plain": ["get"], "/m/:id/notes/:noteId": ["get"], "/m/:id": ["post"] };
+const optionalTree = routeTree(client, optionalRoutes);
+optionalTree.plain.get;
+optionalTree.m({ id: "a" }).notes({ noteId: "b" }).get;
+// @ts-expect-error optional literal path cannot promise a runtime branch
+optionalTree.hidden.get;
+// @ts-expect-error optional root cannot promise a leaf at the existing root node
+optionalTree.head;
+
+// @ts-expect-error a required descendant does not make the prefix's optional verb required
+optionalTree.m({ id: "a" }).post;
+
 const verbs = ["get", "post"] satisfies ["get", "post"];
 verbs.pop();
 // @ts-expect-error mutable tuple can lose a verb while retaining its original type
@@ -145,3 +179,18 @@ routeTree(allClient, { "/all": ["get", "options"] }).all.options;
 routeTree(allClient, { "/all": ["post"] });
 // @ts-expect-error a verb must exist on every variant of the path entry
 routeTree(allClient, { "/variant": ["get"] });
+
+const patternMethods: Record<`P${string}`, () => Response> = { POST: () => new Response("ok") };
+const app = defineApp({ routes: { "/pattern": patternMethods } });
+const methodClient = createClient<AppContract<typeof app>>({ baseUrl: "https://tree.test" });
+void (() => methodClient.post("/pattern"));
+routeTree(methodClient, { "/pattern": ["post"] }).pattern.post;
+// @ts-expect-error GET does not match the P* key pattern
+routeTree(methodClient, { "/pattern": ["get"] });
+
+declare const neverPatternClient: ReturnType<typeof createClient<{
+  "/pattern": { ALL: Entry } & Record<`P${string}`, never>;
+}>>;
+routeTree(neverPatternClient, { "/pattern": ["get"] }).pattern.get;
+// @ts-expect-error a never-valued matching pattern still overrides ALL
+routeTree(neverPatternClient, { "/pattern": ["post"] });

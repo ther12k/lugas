@@ -49,6 +49,18 @@ describe("routeTree() dispatch", () => {
     expect(Reflect.get(item, "post")).toBeUndefined();
   });
 
+  test("snapshots verb lists without freezing caller-owned arrays", () => {
+    const { client } = recordingClient();
+    const mutable: ["get", "post"] = ["get", "post"];
+    const readonlyAlias: readonly ["get", "post"] = mutable;
+    const api = routeTree(client, { "/m/:id": readonlyAlias });
+    expect(Object.isFrozen(mutable)).toBe(false);
+    mutable.pop();
+    // Bind after mutation to prove the snapshot belongs to construction,
+    // not to the later call that materializes the bound subtree.
+    expect(Object.keys(api.m({ id: "x" })).sort()).toEqual(["get", "post"]);
+  });
+
   test("root leaf, static sibling and multi-level params stay independent", async () => {
     type API = {
       "/": { GET: { responses: TypedResponse<200, { url: string }> } };
