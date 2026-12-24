@@ -78,6 +78,24 @@
     "hint": "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize"
   },
   {
+    "code": "LUGAS_SERVE_001",
+    "thrownBy": "serve()",
+    "meaning": "non-boolean HTTP protocol option",
+    "hint": "use true or false, or omit the option to use Bun's default"
+  },
+  {
+    "code": "LUGAS_SERVE_002",
+    "thrownBy": "serve()",
+    "meaning": "HTTP/3 enabled without TLS",
+    "hint": "configure TLS or omit http3"
+  },
+  {
+    "code": "LUGAS_SERVE_003",
+    "thrownBy": "serve()",
+    "meaning": "HTTP/1.1 disabled without HTTP/3 enabled",
+    "hint": "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS"
+  },
+  {
     "code": "LUGAS_CORS_001",
     "thrownBy": "defineApp()",
     "meaning": "invalid cors configuration",
