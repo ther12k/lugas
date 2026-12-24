@@ -127,7 +127,28 @@ const patternDescriptor: Record<`/feature/${string}`, readonly ["get"]> & { "/he
 };
 // @ts-expect-error open key pattern admits absent runtime branches
 routeTree(patternClient, patternDescriptor);
-routeTree(patternClient, { "/health": ["get"], "/feature/a": ["get"] }).feature.a.get;
+routeTree(patternClient, { "/health": ["get"] }).health.get;
+
+const patternPaths: Record<`/feature/${string}`, { GET: () => Response }> = {
+  "/feature/a": { GET: () => new Response("ok") },
+};
+const patternPathApp = defineApp({ routes: patternPaths });
+const patternPathClient = createClient<AppContract<typeof patternPathApp>>({ baseUrl: "https://tree.test" });
+void (() => patternPathClient.get("/feature/b"));
+// @ts-expect-error the contract's pattern does not prove /feature/b is registered
+routeTree(patternPathClient, { "/feature/b": ["get"] });
+
+declare const explicitPatternPathClient: ReturnType<typeof createClient<PatternAPI & { "/feature/a": Health }>>;
+routeTree(explicitPatternPathClient, { "/feature/a": ["get"] }).feature.a.get;
+
+declare const indexedPathClient: ReturnType<typeof createClient<Record<string, Health> & { "/health": Health }>>;
+routeTree(indexedPathClient, { "/health": ["get"] }).health.get;
+// @ts-expect-error a broad string index is not a concrete path key
+routeTree(indexedPathClient, { "/other": ["get"] });
+
+declare const mixedPatternPathClient: ReturnType<typeof createClient<PatternAPI | { "/feature/a": Health }>>;
+// @ts-expect-error a concrete path in one variant does not prove registration in a pattern-only variant
+routeTree(mixedPatternPathClient, { "/feature/a": ["get"] });
 
 const impossiblePattern: { "/health": readonly ["get"] } & Record<`/feature/${string}`, never> = {
   "/health": ["get"],
@@ -180,13 +201,42 @@ routeTree(allClient, { "/all": ["post"] });
 // @ts-expect-error a verb must exist on every variant of the path entry
 routeTree(allClient, { "/variant": ["get"] });
 
-const patternMethods: Record<`P${string}`, () => Response> = { POST: () => new Response("ok") };
+declare const neverVariantClient: ReturnType<typeof createClient<{
+  "/variant": { ALL: Entry; POST: never } | { ALL: Entry; POST: Entry };
+}>>;
+// @ts-expect-error the never entry cannot be hidden by a usable POST in another variant
+routeTree(neverVariantClient, { "/variant": ["post"] });
+routeTree(neverVariantClient, { "/variant": ["get"] }).variant.get;
+
+const patternMethods: Record<`P${string}`, () => Response> = { PUT: () => new Response("ok") };
 const app = defineApp({ routes: { "/pattern": patternMethods } });
 const methodClient = createClient<AppContract<typeof app>>({ baseUrl: "https://tree.test" });
 void (() => methodClient.post("/pattern"));
-routeTree(methodClient, { "/pattern": ["post"] }).pattern.post;
+// @ts-expect-error the P* pattern is not a concrete POST key (only PUT is registered)
+routeTree(methodClient, { "/pattern": ["post"] });
+// @ts-expect-error even PUT isn't known to exist from the pattern contract alone
+routeTree(methodClient, { "/pattern": ["put"] });
 // @ts-expect-error GET does not match the P* key pattern
 routeTree(methodClient, { "/pattern": ["get"] });
+
+declare const explicitPatternMethodClient: ReturnType<typeof createClient<{
+  "/pattern": Record<`P${string}`, Entry> & { POST: Entry };
+}>>;
+routeTree(explicitPatternMethodClient, { "/pattern": ["post"] }).pattern.post;
+
+declare const indexedMethodClient: ReturnType<typeof createClient<{
+  "/indexed": Record<string, Entry> & { GET: Entry };
+}>>;
+routeTree(indexedMethodClient, { "/indexed": ["get"] }).indexed.get;
+// @ts-expect-error a broad method index does not prove POST is registered
+routeTree(indexedMethodClient, { "/indexed": ["post"] });
+
+declare const mixedPatternMethodClient: ReturnType<typeof createClient<{
+  "/pattern": ({ GET: Entry } & Record<`P${string}`, Entry>) | { GET: Entry; POST: Entry };
+}>>;
+routeTree(mixedPatternMethodClient, { "/pattern": ["get"] }).pattern.get;
+// @ts-expect-error POST is indexable in both variants but only one declares it
+routeTree(mixedPatternMethodClient, { "/pattern": ["post"] });
 
 declare const neverPatternClient: ReturnType<typeof createClient<{
   "/pattern": { ALL: Entry } & Record<`P${string}`, never>;
@@ -194,6 +244,10 @@ declare const neverPatternClient: ReturnType<typeof createClient<{
 routeTree(neverPatternClient, { "/pattern": ["get"] }).pattern.get;
 // @ts-expect-error a never-valued matching pattern still overrides ALL
 routeTree(neverPatternClient, { "/pattern": ["post"] });
+
+declare const openAllClient: ReturnType<typeof createClient<{ "/pattern": Record<`A${string}`, Entry> }>>;
+// @ts-expect-error ALL itself must be declared; an A* pattern does not prove a fallback
+routeTree(openAllClient, { "/pattern": ["get"] });
 
 type OptionalNeverVariant = { GET: Entry; POST?: never } | { POST: Entry; GET?: never };
 declare const optionalNeverClient: ReturnType<typeof createClient<{ "/variant": OptionalNeverVariant }>>;
@@ -232,6 +286,42 @@ routeTree(optionalMethodClient, { "/optional-all": ["get"] });
 // @ts-expect-error canonical result lookup selects the optional GET and misses ALL
 routeTree(optionalMethodClient, { "/fallback": ["get"] });
 routeTree(optionalMethodClient, { "/fallback": ["post"] }).fallback.post;
+
+type Base = { responses: TypedResponse<200, { base: { value: string } }> };
+type Override = {
+  input: { headers: { authorization: string } };
+  responses: TypedResponse<201, { created: true }>;
+};
+// The variants are mutually assignable, but canonical lookup sees only ALL.
+type OptionalOverride = { ALL: Base } | { ALL: Base; POST?: Override };
+const optionalOverrideClient = createClient<{ "/variant": OptionalOverride; "/all": { ALL: Base } }>({
+  baseUrl: "https://tree.test",
+  fetch: Object.assign(async () => Response.json({ created: true }, { status: 201 }), { preconnect: fetch.preconnect }),
+});
+// @ts-expect-error would allow variant.post() with no header and type its 201 response as 200
+routeTree(optionalOverrideClient, { "/variant": ["post"] });
+routeTree(optionalOverrideClient, { "/variant": ["get"] }).variant.get;
+routeTree(optionalOverrideClient, { "/all": ["post"] }).all.post;
+
+declare const outerOptionalOverrideClient: ReturnType<typeof createClient<
+  { "/variant": { ALL: Base } } | { "/variant": { ALL: Base; POST?: Override } }
+>>;
+// @ts-expect-error an optional override in one outer variant is no guarantee either
+routeTree(outerOptionalOverrideClient, { "/variant": ["post"] });
+routeTree(outerOptionalOverrideClient, { "/variant": ["get"] }).variant.get;
+
+declare const requiredOverrideClient: ReturnType<typeof createClient<{
+  "/variant": { ALL: Base; POST: Override } | { ALL: Base; POST: Override; PUT: Entry };
+}>>;
+const requiredOverride = routeTree(requiredOverrideClient, { "/variant": ["get", "post"] }).variant;
+// @ts-expect-error required specific override still requires headers
+requiredOverride.post();
+const requiredOverrideResult = requiredOverride.post({ headers: { authorization: "Bearer token" } });
+type RequiredOverrideStatus = Awaited<typeof requiredOverrideResult>["status"];
+const requiredOverrideStatus: RequiredOverrideStatus = 201;
+// @ts-expect-error canonical lookup does not use ALL for a guaranteed POST override
+const wrongOverrideStatus: RequiredOverrideStatus = 200;
+void [requiredOverrideStatus, wrongOverrideStatus];
 
 type Specific = { responses: TypedResponse<201, { created: true }> };
 type MixedEntry = { ALL: Entry; POST: Specific } | { ALL: Entry };

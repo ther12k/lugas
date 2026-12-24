@@ -5,39 +5,38 @@ type Verb = Lowercase<(typeof CLIENT_HTTP_METHODS)[number]>;
 type VerbList = readonly [Verb, ...Verb[]];
 type Descriptor = Readonly<Record<string, VerbList>>;
 
-type MethodKeys<Entry> = Extract<Uppercase<Verb>, keyof Entry>;
+// Filter the original keys: a literal may match an index signature without
+// being declared. Filtering before keyof also keeps literals beside an index.
+type ConcreteKeys<T> = keyof { [K in keyof T as {} extends Record<K, unknown> ? never : K]: unknown };
+type VariantKeys<T> = T extends unknown ? keyof T : never;
 type Usable<Entry> = [Entry] extends [never] ? false : undefined extends Entry ? false : true;
 type IsUnion<T, Whole = T> = T extends unknown ? ([Whole] extends [T] ? false : true) : never;
-type DeclaredVerbs<Entry> = {
-  [M in MethodKeys<Entry>]: Usable<Entry[M]> extends true ? Lowercase<M> : never;
-}[MethodKeys<Entry>];
 
-// ALL fills absent slots, not optional or never-valued explicit slots: the
-// canonical client selects the specific key when it exists in the type.
+// Filter values before taking common keys so a never-valued override in one
+// variant cannot disappear into the union of the other variants' values.
+type UsableMethodKeys<Entry> = keyof {
+  [K in keyof Entry as K extends Uppercase<Verb> | "ALL"
+    ? Usable<Entry[K]> extends true ? K : never
+    : never]: unknown;
+} & keyof Entry;
+
+// Canonical lookup uses common keys within each method map. An explicit
+// method must be concrete and usable in every variant. ALL fills only slots
+// absent in every variant, even when the variants are mutually assignable.
 type EntryVerbs<Entry> = [Entry] extends [never] ? never
   : [Entry] extends [Record<string, unknown>]
-    ? DeclaredVerbs<Entry> | ("ALL" extends keyof Entry
-        ? Usable<Entry["ALL"]> extends true ? Exclude<Verb, Lowercase<MethodKeys<Entry>>> : never
+    ? Lowercase<Extract<UsableMethodKeys<Entry>, Uppercase<Verb>>> | ("ALL" extends UsableMethodKeys<Entry>
+        ? Exclude<Verb, Lowercase<Extract<Uppercase<Verb>, VariantKeys<Entry>>>>
         : never)
     : never;
 
-// In a method-map union, drop anything a variant cannot guarantee. Also
-// reject a variant-specific override: canonical lookup only sees common
-// keys and would lose that override's response/input by selecting ALL.
-type RejectedEntryVerbs<Entry, CommonKeys = keyof Entry> = Entry extends unknown
-  ? Exclude<Verb, EntryVerbs<Entry>> | Lowercase<Exclude<MethodKeys<Entry>, CommonKeys>>
-  : never;
-type SafeEntryVerbs<Entry> = true extends IsUnion<Entry>
-  ? Exclude<EntryVerbs<Entry>, RejectedEntryVerbs<Entry>>
-  : EntryVerbs<Entry>;
-
-type ContractVerbs<C, P extends string> = [C] extends [Record<string, unknown>]
-  ? P extends keyof C ? SafeEntryVerbs<C[P]> : never
-  : never;
-type RejectedContractVerbs<C, P extends string> = C extends unknown
-  ? Exclude<Verb, ContractVerbs<C, P>> : never;
-type AllowedVerbs<C, P extends string> = true extends IsUnion<C>
-  ? Exclude<Verb, RejectedContractVerbs<C, P>> : ContractVerbs<C, P>;
+// Unlike the method-map lookup, canonical lookup distributes over contracts.
+// Intersect support without an IsUnion shortcut (assignability can hide variants).
+type RejectedContractVerbs<C, P extends string> = C extends Record<string, unknown>
+  ? P extends keyof C ? Exclude<Verb, EntryVerbs<C[P]>> : Verb
+  : Verb;
+type AllowedVerbs<C, P extends string> = [C] extends [never]
+  ? never : Exclude<Verb, RejectedContractVerbs<C, P>>;
 
 // Each slot must represent one actual verb. Consuming it from Allowed checks
 // duplicates and bounds validation to the seven possible verbs (plus a failure).
@@ -56,7 +55,9 @@ type DescriptorPaths<D extends Descriptor> = keyof {
     : never]-?: unknown;
 } & string;
 
-type CheckDescriptor<C, D extends Descriptor> = true extends IsUnion<D> ? never
+// Compute the concrete path intersection once per descriptor. Index into
+// each original contract variant for canonical input/result compatibility.
+type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true extends IsUnion<D> ? never
   : DescriptorPaths<D> extends never ? never
   : { [P in keyof D]: P extends string
       // An open template key (or string) doesn't require any of its paths.
@@ -64,7 +65,8 @@ type CheckDescriptor<C, D extends Descriptor> = true extends IsUnion<D> ? never
         // Mutable tuples can lose an element via pop() without TS noticing.
         // For an optional entry, check the verb list if present.
         : Exclude<D[P], undefined> extends unknown[] ? never
-        : ValidVerbs<Exclude<D[P], undefined>, AllowedVerbs<C, P>> extends true ? unknown : never
+        : ValidVerbs<Exclude<D[P], undefined>, P extends Paths ? AllowedVerbs<C, P> : never> extends true
+          ? unknown : never
       : never };
 
 type LeafInput<C, P extends string, V extends Verb> =
