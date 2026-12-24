@@ -4,7 +4,13 @@
  * instantiate the same verb's return type using either the explicit path
  * or the tree leaf. No server, network, or generated files kept in the repo.
  *
- * Usage: bun run scripts/benchmark-route-tree-types.ts [--smoke]
+ * Usage: bun run scripts/benchmark-route-tree-types.ts [--smoke | --subset]
+ *
+ * --subset measures the opt-in case ADR-0039 recommends: the contract keeps
+ * all 25/100/500/1,000 routes, but the descriptor (and, for a fair
+ * comparison, the explicit ReturnType probes) select only a deterministic
+ * evenly spaced 10/25/50/100% subset. The ratio is tree instantiations over
+ * explicit instantiations for the same selected routes.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
@@ -38,7 +44,16 @@ function fixture(size: number) {
   return { name, routes };
 }
 
-function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode): string {
+type Route = ReturnType<typeof fixture>["routes"][number];
+
+function subset(routes: Route[], fraction: number): Route[] {
+  const count = Math.max(1, Math.floor(routes.length * fraction));
+  // Evenly spaced, deterministic, and spanning the whole fixture so the
+  // subset mixes static and :param routes like the full descriptor does.
+  return Array.from({ length: count }, (_, i) => routes[Math.floor((i * routes.length) / count)]!);
+}
+
+function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode, selected: Route[] = routes): string {
   const lines = [
     `import app from "../../tests/type-performance/fixtures/${name}";`,
     `import { createClient${mode === "tree" ? ", routeTree" : ""} } from "../../src/client/index";`,
@@ -47,10 +62,10 @@ function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode): string
   ];
   if (mode === "tree") {
     lines.push("const tree = routeTree(client, {");
-    for (const { path, verb } of routes) lines.push(`  ${JSON.stringify(path)}: [${JSON.stringify(verb)}],`);
+    for (const { path, verb } of selected) lines.push(`  ${JSON.stringify(path)}: [${JSON.stringify(verb)}],`);
     lines.push("} as const);");
   }
-  for (const [i, { path, verb }] of routes.entries()) {
+  for (const [i, { path, verb }] of selected.entries()) {
     if (mode === "explicit") {
       lines.push(`export type Result${i} = ReturnType<typeof client.${verb}<${JSON.stringify(path)}>>;`);
     } else {
@@ -72,8 +87,12 @@ function metric(text: string, pattern: RegExp): string {
 }
 
 const args = Bun.argv.slice(2);
-if (args.some((arg) => arg !== "--smoke")) throw new Error("usage: benchmark-route-tree-types.ts [--smoke]");
-const sizes = args.includes("--smoke") ? [25] : [100, 500, 1000];
+if (args.length > 1 || args.some((arg) => arg !== "--smoke" && arg !== "--subset")) {
+  throw new Error("usage: benchmark-route-tree-types.ts [--smoke | --subset]");
+}
+const subsetMode = args.includes("--subset");
+const sizes = args.includes("--smoke") ? [25] : subsetMode ? [25, 100, 500, 1000] : [100, 500, 1000];
+const fractions = subsetMode ? [0.1, 0.25, 0.5, 1] : [1];
 const staging = join(root, ".worktrees"); // ignored and on the workspace disk
 mkdirSync(staging, { recursive: true });
 const dir = mkdtempSync(join(staging, "route-tree-types-"));
@@ -82,17 +101,40 @@ try {
   console.log(`Bun ${Bun.version}; TypeScript ${version}; ${platform()}/${arch()}, ${cpus().length} vCPUs (${cpus()[0]?.model ?? "unknown"})`);
   const config = join(dir, "tsconfig.json");
   writeFileSync(config, JSON.stringify({ extends: "../../tsconfig.json", files: ["entry.ts"], include: [] }));
-  console.log("| Routes | Mode | Instantiations | Check time (s) | Total time (s) |");
-  console.log("|---:|---|---:|---:|---:|");
+  if (subsetMode) {
+    console.log("| Contract routes | Selected | Share | Explicit instantiations | Tree instantiations | Ratio | Explicit check (s) | Tree check (s) |");
+    console.log("|---:|---:|---:|---:|---:|---:|---:|---:|");
+  } else {
+    console.log("| Routes | Mode | Instantiations | Check time (s) | Total time (s) |");
+    console.log("|---:|---|---:|---:|---:|");
+  }
   for (const size of sizes) {
     const input = fixture(size);
-    for (const mode of modes) {
-      writeFileSync(join(dir, "entry.ts"), entry(input, mode));
-      const diagnostics = compiler(["-p", config, "--extendedDiagnostics", "--pretty", "false"]);
-      const instantiations = metric(diagnostics, /^Instantiations:\s+(\d+)/m);
-      const check = metric(diagnostics, /^Check time:\s+([\d.]+)s/m);
-      const total = metric(diagnostics, /^Total time:\s+([\d.]+)s/m);
-      console.log(`| ${size} | ${mode} | ${instantiations} | ${check} | ${total} |`);
+    for (const fraction of fractions) {
+      const selected = subset(input.routes, fraction);
+      const cells = new Map<Mode, { instantiations: number; check: string; total: string }>();
+      for (const mode of modes) {
+        writeFileSync(join(dir, "entry.ts"), entry(input, mode, selected));
+        const diagnostics = compiler(["-p", config, "--extendedDiagnostics", "--pretty", "false"]);
+        cells.set(mode, {
+          instantiations: Number(metric(diagnostics, /^Instantiations:\s+(\d+)/m)),
+          check: metric(diagnostics, /^Check time:\s+([\d.]+)s/m),
+          total: metric(diagnostics, /^Total time:\s+([\d.]+)s/m),
+        });
+      }
+      if (subsetMode) {
+        const explicit = cells.get("explicit")!;
+        const tree = cells.get("tree")!;
+        const ratio = (tree.instantiations / explicit.instantiations).toFixed(2);
+        console.log(
+          `| ${size} | ${selected.length} | ${Math.round(fraction * 100)}% | ${explicit.instantiations} | ${tree.instantiations} | ${ratio}x | ${explicit.check} | ${tree.check} |`,
+        );
+      } else {
+        for (const mode of modes) {
+          const cell = cells.get(mode)!;
+          console.log(`| ${size} | ${mode} | ${cell.instantiations} | ${cell.check} | ${cell.total} |`);
+        }
+      }
     }
   }
 } finally {
