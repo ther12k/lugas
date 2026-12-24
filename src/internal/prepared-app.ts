@@ -45,6 +45,24 @@ export type SafeServeOptions = {
   hostname?: string;
   development?: boolean;
   /**
+   * TLS configuration forwarded to Bun. Bun's serve types expose no `http2`
+   * flag; where available, `h2` is negotiated via ALPN over TLS. This option
+   * is not a Lugas guarantee of HTTP/2 support.
+   */
+  tls?: Bun.Serve.BaseServeOptions<unknown>["tls"];
+  /**
+   * Listen for HTTP/1.1 over TCP. Set to `false` only with `http3: true`.
+   * @default true
+   * @experimental
+   */
+  http1?: Bun.Serve.HostnamePortServeOptions<unknown>["http1"];
+  /**
+   * Enable Bun's HTTP/3 (QUIC) listener. Requires `tls`.
+   * @default false
+   * @experimental
+   */
+  http3?: Bun.Serve.HostnamePortServeOptions<unknown>["http3"];
+  /**
    * Server body ceiling in bytes, forwarded to `Bun.serve`. Bun enforces it
    * while consuming the body: requests whose body is larger than this value
    * are rejected at the transport layer with a bare `413` (empty body) before

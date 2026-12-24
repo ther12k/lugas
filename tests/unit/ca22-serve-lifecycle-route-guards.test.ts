@@ -3,7 +3,7 @@
  * gate settling, lifecycle slot keying, health/OpenAPI path ownership.
  * Adapted to current main (not cherry-picked from 3b8e1e7).
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { defineApp, route, service, websocket } from "../../src";
 
 const okRoute = { "/work": { GET: route({ handler: () => Response.json({ ok: true }) }) } };
@@ -41,6 +41,51 @@ describe("CA-22 serve() validation order + rollback", () => {
     });
     expect(() => app.serve({ port: 0, websocket: { message: () => {} } } as never)).toThrow(/LUGAS_WS_002|websocket/);
     expect(initCount).toBe(0);
+  });
+
+  test.each([
+    [{ http1: "false" }, "LUGAS_SERVE_001", "http1"],
+    [{ http3: 1 }, "LUGAS_SERVE_001", "http3"],
+    [{ http3: null }, "LUGAS_SERVE_001", "http3"],
+    [{ http3: true }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: [] }, "LUGAS_SERVE_002", "http3"],
+    [{ http1: false }, "LUGAS_SERVE_003", "http1"],
+    [{ http1: false, http3: false }, "LUGAS_SERVE_003", "http1"],
+  ] as const)("invalid protocol options %j reject before bind and lifecycle init", (options, code, key) => {
+    let initCount = 0;
+    const app = defineApp({
+      services: { db: service({ name: "db", value: {}, init: () => { initCount += 1; } }) },
+      routes: okRoute,
+    });
+    const bind = spyOn(Bun, "serve").mockImplementation(() => { throw new Error("unexpected bind"); });
+    try {
+      // Deliberately bypass TypeScript to exercise the runtime guard for JS callers.
+      expect(() => app.serve({ ...options, port: 0 } as never)).toThrow(expect.objectContaining({
+        name: "LugasDiagnosticError",
+        code,
+        context: { key },
+      }));
+      expect(bind).not.toHaveBeenCalled();
+      expect(initCount).toBe(0);
+    } finally {
+      bind.mockRestore();
+    }
+  });
+
+  test("valid protocol options are forwarded to Bun unchanged", () => {
+    const app = defineApp({ routes: okRoute });
+    const tls = { cert: "test cert placeholder", key: "test key placeholder" };
+    const options = { port: 0, http1: false, http3: true, tls };
+    // Intercept the native call; this tests forwarding, not TLS or QUIC negotiation.
+    const stopBeforeBind = new Error("intercepted bind");
+    const bind = spyOn(Bun, "serve").mockImplementation(() => { throw stopBeforeBind; });
+    try {
+      expect(() => app.serve(options)).toThrow(stopBeforeBind);
+      expect(bind).toHaveBeenCalledTimes(1);
+      expect(bind).toHaveBeenCalledWith(expect.objectContaining(options));
+    } finally {
+      bind.mockRestore();
+    }
   });
 
   test("3. Bun.serve() bind failure runs no init and needs no rollback (bind-first)", async () => {

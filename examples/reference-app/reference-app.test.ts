@@ -11,7 +11,7 @@ const activeServers: RefTestServer[] = [];
 
 function startApp(options?: Parameters<typeof createReferenceApp>[0]): RefTestServer {
   const app: ReferenceApp = createReferenceApp(options);
-  const server = createTestServer(app);
+  const server = createTestServer(app, { hostname: "127.0.0.1" });
   activeServers.push(server);
   return server;
 }
@@ -546,13 +546,12 @@ describe("OpenAPI document and consistent error handling", () => {
 });
 
 describe("Typed client example (client.ts)", () => {
-  test("createReferenceTree drives real routes through injected fetch", async () => {
+  test("createReferenceTree drives real routes over loopback using default fetch", async () => {
     const server = startApp();
-    // Inject the test server's transport; Bun's native server.fetch() does
-    // not dispatch the native route table like a loopback HTTP request does.
-    const tree = createReferenceTree(server.url, server.fetch as typeof fetch);
+    const tree = createReferenceTree(server.url);
 
     const health = await tree.health.get();
+    expect(health.status).toBe(200);
     expect(health.ok && health.data.status).toBe("ok");
     const registered = await tree.auth.register.post({
       body: { email: "tree@example.com", name: "Tree User", password: "secure-tree-password" },
@@ -565,8 +564,11 @@ describe("Typed client example (client.ts)", () => {
     const changed = await note.patch({ headers, body: { title: "Updated through the tree" } });
     expect(changed.status).toBe(200);
     const read = await note.get({ headers });
+    expect(read.status).toBe(200);
     expect(read.ok && read.data.note.title).toBe("Updated through the tree");
-    expect((await note.get({ headers: {} })).status).toBe(401);
+    const unauthorized = await note.get({ headers: {} });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.ok).toBe(false);
   });
 
   test("runClientDemo completes the full typed end-to-end walkthrough", async () => {

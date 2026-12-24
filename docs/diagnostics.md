@@ -34,6 +34,9 @@ Client-side codes `LUGAS_CLIENT_001`–`010` are defined in
 | LUGAS_BODY_001 | defineApp() / route() / serve() | invalid body budget configuration | budget and maxRequestBodySize must be positive integer numbers of bytes |
 | LUGAS_BODY_002 | defineApp() | body budget requires a declared framework-parsed body | declare a body schema on the route or remove the budget |
 | LUGAS_BODY_003 | serve() | body budget above the configured server ceiling | an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize |
+| LUGAS_SERVE_001 | serve() | non-boolean HTTP protocol option | use true or false, or omit the option to use Bun's default |
+| LUGAS_SERVE_002 | serve() | HTTP/3 enabled without TLS | configure TLS or omit http3 |
+| LUGAS_SERVE_003 | serve() | HTTP/1.1 disabled without HTTP/3 enabled | leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS |
 | LUGAS_CORS_001 | defineApp() | invalid cors configuration | allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge |
 | LUGAS_CORS_002 | defineApp() | invalid cors origin configuration | origin is a non-empty origin string, an allowlist without "*" mixing, "*" alone, or a function |
 | LUGAS_CORS_003 | defineApp() | cors credentials incompatible with wildcard origin | browsers reject credentialed wildcard responses; list concrete origins (or use a callback returning true) |

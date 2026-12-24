@@ -26,6 +26,7 @@ export type DiagnosticCode =
   | "LUGAS_ROUTES_001" | "LUGAS_ROUTES_002" | "LUGAS_ROUTES_003" | "LUGAS_ROUTES_004"
   | "LUGAS_RESPONSE_001" | "LUGAS_RESPONSE_002" | "LUGAS_RESPONSE_003" | "LUGAS_RESPONSE_004" | "LUGAS_RESPONSE_005"
   | "LUGAS_BODY_001" | "LUGAS_BODY_002" | "LUGAS_BODY_003"
+  | "LUGAS_SERVE_001" | "LUGAS_SERVE_002" | "LUGAS_SERVE_003"
   | "LUGAS_CORS_001" | "LUGAS_CORS_002" | "LUGAS_CORS_003" | "LUGAS_CORS_004"
   | "LUGAS_SSE_001" | "LUGAS_SSE_002"
   | "LUGAS_LOG_001"
@@ -86,6 +87,9 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_BODY_001", thrownBy: "defineApp() / route() / serve()", meaning: "invalid body budget configuration", hint: "budget and maxRequestBodySize must be positive integer numbers of bytes" },
   { code: "LUGAS_BODY_002", thrownBy: "defineApp()", meaning: "body budget requires a declared framework-parsed body", hint: "declare a body schema on the route or remove the budget" },
   { code: "LUGAS_BODY_003", thrownBy: "serve()", meaning: "body budget above the configured server ceiling", hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize" },
+  { code: "LUGAS_SERVE_001", thrownBy: "serve()", meaning: "non-boolean HTTP protocol option", hint: "use true or false, or omit the option to use Bun's default" },
+  { code: "LUGAS_SERVE_002", thrownBy: "serve()", meaning: "HTTP/3 enabled without TLS", hint: "configure TLS or omit http3" },
+  { code: "LUGAS_SERVE_003", thrownBy: "serve()", meaning: "HTTP/1.1 disabled without HTTP/3 enabled", hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS" },
   { code: "LUGAS_CORS_001", thrownBy: "defineApp()", meaning: "invalid cors configuration", hint: "allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge" },
   { code: "LUGAS_CORS_002", thrownBy: "defineApp()", meaning: "invalid cors origin configuration", hint: "origin is a non-empty origin string, an allowlist without \"*\" mixing, \"*\" alone, or a function" },
   { code: "LUGAS_CORS_003", thrownBy: "defineApp()", meaning: "cors credentials incompatible with wildcard origin", hint: "browsers reject credentialed wildcard responses; list concrete origins (or use a callback returning true)" },

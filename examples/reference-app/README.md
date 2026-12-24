@@ -8,7 +8,7 @@ A self-contained, realistic reference application built directly on this reposit
 - Per-user scoped Notes CRUD
 - Built-in OpenAPI 3.1 generation (`GET /openapi.json`) and Scalar API Reference UI (`GET /docs`)
 - Consistent RFC 9457 Problem Details JSON errors (`application/problem+json`)
-- End-to-end typed client (`client.ts`) using Lugas's `createClient` from `src/client/index`
+- End-to-end typed client (`client.ts`) using Lugas's `createClient` and `routeTree` from `src/client/index`
 
 > **Demo-only notice:** User accounts, bearer sessions, and notes are stored strictly **in memory** and reset whenever the server restarts. Passwords are hashed with Node/Bun `crypto.scryptSync` + per-user random salt and verified with `crypto.timingSafeEqual`, and tokens are random 256-bit strings, but this implementation is for local demonstration only—not production auth or persistence.
 
@@ -20,7 +20,7 @@ A self-contained, realistic reference application built directly on this reposit
 | `store.ts` | In-memory users, sessions, notes store, and `scrypt` password helpers |
 | `schemas.ts` | Zod Standard Schema v1 validators for all route inputs |
 | `server.ts` | Bun server entrypoint (`app.serve(...)`) |
-| `client.ts` | Typed client helper (`createReferenceClient`) + runnable end-to-end demo |
+| `client.ts` | Typed client helpers (`createReferenceClient`, `createReferenceTree`) + runnable end-to-end demo |
 | `reference-app.test.ts` | `bun test` suite covering store logic, health, auth, CRUD, validation, OpenAPI, errors, and client |
 
 ## Running
@@ -42,6 +42,10 @@ Run the reference app test suite:
 ```bash
 bun test examples/reference-app/reference-app.test.ts
 ```
+
+## Typed `routeTree` client
+
+`createReferenceTree(baseUrl)` builds a typed tree over a subset of the Notes API using an explicit route descriptor. It uses the default global `fetch` when no transport is supplied. For example, with `tree = createReferenceTree(baseUrl)`, call `tree.health.get()` or `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over a loopback HTTP socket without injecting `fetch`.
 
 ## Endpoints
 
