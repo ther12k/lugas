@@ -86,8 +86,8 @@
   {
     "code": "LUGAS_SERVE_002",
     "thrownBy": "serve()",
-    "meaning": "HTTP/3 enabled without TLS",
-    "hint": "configure TLS or omit http3"
+    "meaning": "HTTP/3 enabled without a TLS key and certificate pair",
+    "hint": "set key and cert together in one tls entry or at the top level, or omit http3"
   },
   {
     "code": "LUGAS_SERVE_003",

@@ -68,21 +68,13 @@ function safeNotFound(
   };
 }
 
-function snapshotTlsEntry(entry: Bun.TLSOptions): Bun.TLSOptions {
-  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return entry;
-  // Freeze the two values we validate, without mutating the caller's entry or
-  // evaluating getters on unrelated TLS options.
-  const { key, cert } = entry;
-  const descriptors = Object.getOwnPropertyDescriptors(entry);
-  if (key !== undefined || "key" in entry) descriptors.key = { value: key, enumerable: descriptors.key?.enumerable ?? true };
-  if (cert !== undefined || "cert" in entry) descriptors.cert = { value: cert, enumerable: descriptors.cert?.enumerable ?? true };
-  return Object.create(Object.getPrototypeOf(entry), descriptors) as Bun.TLSOptions;
-}
-
 function hasTlsPair(entry: unknown): boolean {
   if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
+  // Read on the caller's object so getter receivers (incl. private fields)
+  // stay intact; the same entry object is forwarded to Bun unchanged.
   const { key, cert } = entry as Bun.TLSOptions;
-  return key != null && cert != null;
+  const present = (value: unknown) => value != null && !(Array.isArray(value) && value.length === 0);
+  return present(key) && present(cert);
 }
 
 /**
@@ -189,15 +181,13 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     }
   }
   if (http3 === true) {
-    const tlsSnapshot = Array.isArray(tls) ? tls.map(snapshotTlsEntry) : tls === undefined ? undefined : snapshotTlsEntry(tls);
-    const hasNestedPair = Array.isArray(tlsSnapshot) ? tlsSnapshot.some(hasTlsPair) : hasTlsPair(tlsSnapshot);
+    const hasNestedPair = Array.isArray(tls) ? tls.some(hasTlsPair) : hasTlsPair(tls);
     if (!hasNestedPair && !hasTlsPair(bunOptions)) {
       throw diagnostic("LUGAS_SERVE_002", "serve(): 'http3: true' requires a TLS key and certificate pair", {
-        hint: "configure TLS or omit http3",
+        hint: "set key and cert together in one tls entry or at the top level, or omit http3",
         context: { key: "http3" },
       });
     }
-    if (tlsSnapshot !== undefined) bunOptions.tls = tlsSnapshot;
   }
   if (http1 === false && http3 !== true) {
     throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http3: true'", {

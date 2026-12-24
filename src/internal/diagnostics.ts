@@ -88,7 +88,7 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_BODY_002", thrownBy: "defineApp()", meaning: "body budget requires a declared framework-parsed body", hint: "declare a body schema on the route or remove the budget" },
   { code: "LUGAS_BODY_003", thrownBy: "serve()", meaning: "body budget above the configured server ceiling", hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize" },
   { code: "LUGAS_SERVE_001", thrownBy: "serve()", meaning: "non-boolean HTTP protocol option", hint: "use true or false, or omit the option to use Bun's default" },
-  { code: "LUGAS_SERVE_002", thrownBy: "serve()", meaning: "HTTP/3 enabled without TLS", hint: "configure TLS or omit http3" },
+  { code: "LUGAS_SERVE_002", thrownBy: "serve()", meaning: "HTTP/3 enabled without a TLS key and certificate pair", hint: "set key and cert together in one tls entry or at the top level, or omit http3" },
   { code: "LUGAS_SERVE_003", thrownBy: "serve()", meaning: "HTTP/1.1 disabled without HTTP/3 enabled", hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS" },
   { code: "LUGAS_CORS_001", thrownBy: "defineApp()", meaning: "invalid cors configuration", hint: "allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge" },
   { code: "LUGAS_CORS_002", thrownBy: "defineApp()", meaning: "invalid cors origin configuration", hint: "origin is a non-empty origin string, an allowlist without \"*\" mixing, \"*\" alone, or a function" },

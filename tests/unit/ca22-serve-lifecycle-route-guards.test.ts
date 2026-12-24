@@ -55,6 +55,8 @@ describe("CA-22 serve() validation order + rollback", () => {
     [{ http3: true, tls: [{ key: "key" }, { cert: "cert" }] }, "LUGAS_SERVE_002", "http3"],
     [{ http3: true, tls: "not a TLS object" }, "LUGAS_SERVE_002", "http3"],
     [{ http3: true, key: "key" }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: { key: [], cert: [] } }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, key: [], cert: [] }, "LUGAS_SERVE_002", "http3"],
     [{ http1: false }, "LUGAS_SERVE_003", "http1"],
     [{ http1: false, http3: false }, "LUGAS_SERVE_003", "http1"],
   ] as const)("invalid protocol options %j reject before bind and lifecycle init", (options, code, key) => {
@@ -97,25 +99,27 @@ describe("CA-22 serve() validation order + rollback", () => {
     }
   });
 
-  test("TLS array entry getters are sampled once and forwarded without mutating the entry", () => {
+  test("TLS entry object is forwarded unchanged so getter receivers stay intact", () => {
     const app = defineApp({ routes: okRoute });
-    let keyReads = 0;
-    let certReads = 0;
-    const entry = Object.freeze({
-      serverName: "localhost",
-      get key() { return ++keyReads === 1 ? keyPair.key : undefined; },
-      get cert() { return ++certReads === 1 ? keyPair.cert : undefined; },
-    });
+    class TlsEntry {
+      #name = "localhost";
+      get serverName() { return this.#name; }
+      get key() { return keyPair.key; }
+      get cert() { return keyPair.cert; }
+    }
+    const entry = new TlsEntry();
     const tls = [entry];
     const stopBeforeBind = new Error("intercepted bind");
     const bind = spyOn(Bun, "serve").mockImplementation((options) => {
-      expect(options.tls).toEqual([{ ...keyPair, serverName: "localhost" }]);
+      // Same object: Bun reads serverName/key/cert with the original receiver.
+      const forwarded = (options as unknown as { tls: TlsEntry[] }).tls;
+      expect(forwarded[0]).toBe(entry);
+      expect(forwarded[0]?.serverName).toBe("localhost");
       throw stopBeforeBind;
     });
     try {
-      expect(() => app.serve({ port: 0, http3: true, tls })).toThrow(stopBeforeBind);
+      expect(() => app.serve({ port: 0, http3: true, tls } as never)).toThrow(stopBeforeBind);
       expect(bind).toHaveBeenCalledTimes(1);
-      expect([keyReads, certReads]).toEqual([1, 1]);
       expect(tls[0]).toBe(entry);
     } finally {
       bind.mockRestore();
