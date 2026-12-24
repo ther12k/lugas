@@ -50,6 +50,10 @@ export type SafeServeOptions = {
    * is not a Lugas guarantee of HTTP/2 support.
    */
   tls?: Bun.Serve.BaseServeOptions<unknown>["tls"];
+  /** Bun's top-level TLS key shorthand; use together with `cert`. */
+  key?: Bun.TLSOptions["key"];
+  /** Bun's top-level TLS certificate shorthand; use together with `key`. */
+  cert?: Bun.TLSOptions["cert"];
   /**
    * Listen for HTTP/1.1 over TCP. Set to `false` only with `http3: true`.
    * @default true
@@ -57,7 +61,8 @@ export type SafeServeOptions = {
    */
   http1?: Bun.Serve.HostnamePortServeOptions<unknown>["http1"];
   /**
-   * Enable Bun's HTTP/3 (QUIC) listener. Requires `tls`.
+   * Enable Bun's HTTP/3 (QUIC) listener. Requires a `key` and `cert` pair
+   * in one `tls` entry or at the top level.
    * @default false
    * @experimental
    */

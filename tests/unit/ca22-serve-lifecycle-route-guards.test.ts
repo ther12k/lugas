@@ -49,6 +49,12 @@ describe("CA-22 serve() validation order + rollback", () => {
     [{ http3: null }, "LUGAS_SERVE_001", "http3"],
     [{ http3: true }, "LUGAS_SERVE_002", "http3"],
     [{ http3: true, tls: [] }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: {} }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: [{}] }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: { key: "key" } }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: [{ key: "key" }, { cert: "cert" }] }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, tls: "not a TLS object" }, "LUGAS_SERVE_002", "http3"],
+    [{ http3: true, key: "key" }, "LUGAS_SERVE_002", "http3"],
     [{ http1: false }, "LUGAS_SERVE_003", "http1"],
     [{ http1: false, http3: false }, "LUGAS_SERVE_003", "http1"],
   ] as const)("invalid protocol options %j reject before bind and lifecycle init", (options, code, key) => {
@@ -72,10 +78,13 @@ describe("CA-22 serve() validation order + rollback", () => {
     }
   });
 
-  test("valid protocol options are forwarded to Bun unchanged", () => {
+  const keyPair = { cert: "test cert placeholder", key: "test key placeholder" };
+  test.each([
+    ["nested TLS object", { tls: keyPair }],
+    ["top-level TLS shorthand", keyPair],
+  ] as const)("valid protocol options with %s are forwarded to Bun unchanged", (_label, tlsOptions) => {
     const app = defineApp({ routes: okRoute });
-    const tls = { cert: "test cert placeholder", key: "test key placeholder" };
-    const options = { port: 0, http1: false, http3: true, tls };
+    const options = { port: 0, http1: false, http3: true, ...tlsOptions };
     // Intercept the native call; this tests forwarding, not TLS or QUIC negotiation.
     const stopBeforeBind = new Error("intercepted bind");
     const bind = spyOn(Bun, "serve").mockImplementation(() => { throw stopBeforeBind; });
@@ -83,6 +92,31 @@ describe("CA-22 serve() validation order + rollback", () => {
       expect(() => app.serve(options)).toThrow(stopBeforeBind);
       expect(bind).toHaveBeenCalledTimes(1);
       expect(bind).toHaveBeenCalledWith(expect.objectContaining(options));
+    } finally {
+      bind.mockRestore();
+    }
+  });
+
+  test("TLS array entry getters are sampled once and forwarded without mutating the entry", () => {
+    const app = defineApp({ routes: okRoute });
+    let keyReads = 0;
+    let certReads = 0;
+    const entry = Object.freeze({
+      serverName: "localhost",
+      get key() { return ++keyReads === 1 ? keyPair.key : undefined; },
+      get cert() { return ++certReads === 1 ? keyPair.cert : undefined; },
+    });
+    const tls = [entry];
+    const stopBeforeBind = new Error("intercepted bind");
+    const bind = spyOn(Bun, "serve").mockImplementation((options) => {
+      expect(options.tls).toEqual([{ ...keyPair, serverName: "localhost" }]);
+      throw stopBeforeBind;
+    });
+    try {
+      expect(() => app.serve({ port: 0, http3: true, tls })).toThrow(stopBeforeBind);
+      expect(bind).toHaveBeenCalledTimes(1);
+      expect([keyReads, certReads]).toEqual([1, 1]);
+      expect(tls[0]).toBe(entry);
     } finally {
       bind.mockRestore();
     }
