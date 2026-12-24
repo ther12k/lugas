@@ -9,8 +9,10 @@
  * --subset measures the opt-in case ADR-0039 recommends: the contract keeps
  * all 25/100/500/1,000 routes, but the descriptor (and, for a fair
  * comparison, the explicit ReturnType probes) select only a deterministic
- * evenly spaced 10/25/50/100% subset. The ratio is tree instantiations over
- * explicit instantiations for the same selected routes.
+ * 10/25/50/100% subset, stratified so the static/:param mix matches the
+ * fixture. The ratio is tree instantiations over explicit instantiations
+ * for the same selected routes. One sample per cell: guidance, not a bound
+ * for clustered or param-heavy real subsets.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform } from "node:os";
@@ -48,9 +50,23 @@ type Route = ReturnType<typeof fixture>["routes"][number];
 
 function subset(routes: Route[], fraction: number): Route[] {
   const count = Math.max(1, Math.floor(routes.length * fraction));
-  // Evenly spaced, deterministic, and spanning the whole fixture so the
-  // subset mixes static and :param routes like the full descriptor does.
-  return Array.from({ length: count }, (_, i) => routes[Math.floor((i * routes.length) / count)]!);
+  if (count >= routes.length) return routes;
+  // Stratify by route form: a plain evenly spaced stride aliases with the
+  // generator's static/:param pattern and skews the mix (e.g. 1/10 param
+  // routes in the 100-route 10% cell vs 43/100 in the fixture). Select
+  // evenly within each stratum, allocated proportionally, in fixture order.
+  const strata = [routes.filter(({ path }) => !path.includes(":")), routes.filter(({ path }) => path.includes(":"))];
+  const picked = new Set<Route>();
+  let allocated = 0;
+  for (const [index, stratum] of strata.entries()) {
+    const share =
+      index === strata.length - 1
+        ? count - allocated
+        : Math.min(stratum.length, Math.round((count * stratum.length) / routes.length));
+    allocated += share;
+    for (let i = 0; i < share; i++) picked.add(stratum[Math.floor((i * stratum.length) / share)]!);
+  }
+  return routes.filter((route) => picked.has(route));
 }
 
 function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode, selected: Route[] = routes): string {
@@ -127,7 +143,7 @@ try {
         const tree = cells.get("tree")!;
         const ratio = (tree.instantiations / explicit.instantiations).toFixed(2);
         console.log(
-          `| ${size} | ${selected.length} | ${Math.round(fraction * 100)}% | ${explicit.instantiations} | ${tree.instantiations} | ${ratio}x | ${explicit.check} | ${tree.check} |`,
+          `| ${size} | ${selected.length} | ${((selected.length / size) * 100).toFixed((selected.length * 100) % size === 0 ? 0 : 1)}% | ${explicit.instantiations} | ${tree.instantiations} | ${ratio}x | ${explicit.check} | ${tree.check} |`,
         );
       } else {
         for (const mode of modes) {
