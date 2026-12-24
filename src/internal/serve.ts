@@ -68,6 +68,15 @@ function safeNotFound(
   };
 }
 
+function hasTlsPair(entry: unknown): boolean {
+  if (entry === null || typeof entry !== "object" || Array.isArray(entry)) return false;
+  // Read on the caller's object so getter receivers (incl. private fields)
+  // stay intact; the same entry object is forwarded to Bun unchanged.
+  const { key, cert } = entry as Bun.TLSOptions;
+  const present = (value: unknown) => value != null && !(Array.isArray(value) && value.length === 0);
+  return present(key) && present(cert);
+}
+
 /**
  * Starts a Bun server from the canonical prepared graph. Never reads user
  * configuration: routing structure was snapshotted, classified, and compiled
@@ -155,6 +164,38 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   const loggedFetch = prepared.logging !== undefined ? wrapLogFallback(prepared.logging, baseFetch) : baseFetch;
   const fetchHandler = prepared.cors !== undefined ? corsWrapFallback(prepared.cors, loggedFetch) : loggedFetch;
 
+  // Validate the same snapshot Bun will receive, without reading accessors twice.
+  const bunOptions = {
+    ...options,
+    routes: listenerRoutes(prepared),
+    fetch: fetchHandler,
+    ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
+  };
+  const { http1, http3, tls } = bunOptions;
+  for (const [key, value] of [["http1", http1], ["http3", http3]] as const) {
+    if (value !== undefined && typeof value !== "boolean") {
+      throw diagnostic("LUGAS_SERVE_001", `serve(): '${key}' must be a boolean`, {
+        hint: "use true or false, or omit the option to use Bun's default",
+        context: { key },
+      });
+    }
+  }
+  if (http3 === true) {
+    const hasNestedPair = Array.isArray(tls) ? tls.some(hasTlsPair) : hasTlsPair(tls);
+    if (!hasNestedPair && !hasTlsPair(bunOptions)) {
+      throw diagnostic("LUGAS_SERVE_002", "serve(): 'http3: true' requires a TLS key and certificate pair", {
+        hint: "set key and cert together in one tls entry or at the top level, or omit http3",
+        context: { key: "http3" },
+      });
+    }
+  }
+  if (http1 === false && http3 !== true) {
+    throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http3: true'", {
+      hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS",
+      context: { key: "http1" },
+    });
+  }
+
   // CA-22 (Dot review round): bind BEFORE starting the lifecycle. A
   // Bun.serve() failure (e.g. EADDRINUSE) then runs no service init at
   // all, so there is no asynchronous rollback disposal that could land
@@ -164,12 +205,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // synchronously below, in the same tick as the bind, so no request
   // handler can interleave (JS single thread) and observe the
   // pre-arming gate.
-  const server = Bun.serve({
-    ...options,
-    routes: listenerRoutes(prepared),
-    fetch: fetchHandler,
-    ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
-  } as Bun.Serve.Options<any>) as Bun.Server<unknown>;
+  const server = Bun.serve(bunOptions as Bun.Serve.Options<any>) as Bun.Server<unknown>;
   if (wsHub !== null) wsHub.serverRef.current = server;
   serverRef.current = server;
   const lifecycle = startLifecycle({
