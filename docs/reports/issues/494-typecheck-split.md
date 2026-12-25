@@ -22,17 +22,23 @@ Split, with coverage preserved — no checking strength change:
 3. `bun run verify` runs both scopes as separate fail-closed checks
    (`typecheck`, `typecheck:type-performance`); `bun run typecheck` runs
    both; new `typecheck:root` is the budget scope alone.
-4. Budget checker comment states root-only scope. **Budget value 6250ms
-   unchanged** — recalibrating it for the smaller scope is a baseline-host
-   decision, not done here; the cap is now looser relative to scope, never
-   tighter, so no false failure is introduced.
+4. **Budget scope binding preserved (Dot R1 P1):** the accepted 6250ms
+   baseline is bound to the FULL-TREE scope, so `--release` budget
+   measurement runs preserved `tsconfig.full.json` (fixtures included,
+   identical include/exclude to the pre-split root) and release evidence
+   records `typecheckScope: "full-tree"`. The packet builder fails closed
+   on any non-full-tree scope in both its initial and regenerated evidence
+   reads, so a narrower measurement can never yield a qualifying packet.
+   Dev-mode budget runs measure the root scope as a non-qualifying signal
+   and write no release evidence. **Budget value 6250ms unchanged.**
 5. `tests/unit/typecheck-scope-split.test.ts` pins the partition and the
    verify/package/budget wiring so fixtures cannot silently creep back
    into the root scope or fall out of every gate.
 
 ## Files changed
 - Owned: `tsconfig.json`, `tsconfig.type-performance.json` (new),
-  `scripts/verify.ts`, `scripts/check-performance-budget.ts` (comment),
+  `tsconfig.full.json` (new), `scripts/verify.ts`,
+  `scripts/check-performance-budget.ts`, `scripts/release/build-beta-packet.ts`,
   `package.json` (typecheck scripts), `tests/unit/typecheck-scope-split.test.ts`
   (new), this report.
 - Adjacent: none. No src/runtime code touched; no baseline numbers changed.
@@ -54,9 +60,12 @@ Split, with coverage preserved — no checking strength change:
 None: no runtime, auth, or body-handling change. SEC-001 contract untouched.
 
 ## Known limitations / deferred
-- Budget 6250ms was calibrated for the old full-tree scope on the Oracle
-  baseline host; against the new root scope it is conservative. Tightening
-  it needs a baseline-host recalibration run (owner decision).
+- Budget 6250ms remains calibrated for the full-tree scope and release
+  measurement still uses exactly that scope. A future root-only budget
+  would need baseline-host recalibration + a new scope ID (owner decision);
+  until then dev root numbers are non-qualifying only.
+- File-set proof: `tsc --listFilesOnly` fixture count root=0, full=4,
+  split=4.
 - Bun 1.5 parity/bench evidence (`typecheck-bun15-optional`, non-blocking)
   still compares arms on `tsconfig.json` — now the root scope; both arms
   remain identical-scope, so parity validity is unchanged, but its

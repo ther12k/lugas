@@ -54,10 +54,31 @@ describe("typecheck scope split (#494)", () => {
     expect(pkg.scripts["typecheck:root"]).toBe("tsc --noEmit");
   });
 
-  test("budget checker measures the root scope only and says so", () => {
+  test("release budget measures preserved full-tree scope; dev root is non-qualifying", () => {
+    const full = readJson("tsconfig.full.json") as {
+      extends: string;
+      include: string[];
+      exclude: string[];
+    };
+    expect(full.extends).toBe("./tsconfig.json");
+    expect(full.include).toEqual([
+      "src", "tests", "benchmarks", "examples", "scripts", "spikes",
+    ]);
+    // Full-tree must NOT exclude the fixtures the baseline was bound to.
+    expect(full.exclude).not.toContain("tests/type-performance");
+    expect(full.exclude).not.toContain("benchmarks/typecheck");
     const checker = read("scripts/check-performance-budget.ts");
-    expect(checker).toContain('Bun.spawnSync([tscBin, "--noEmit"]');
-    expect(checker).toContain("Scope is the");
-    expect(checker).toContain("root tsconfig only (#494)");
+    expect(checker).toContain(
+      'const typecheckProject = RELEASE_MODE ? "tsconfig.full.json" : "tsconfig.json"',
+    );
+    expect(checker).toContain('typecheckScope: "full-tree"');
+    expect(checker).toContain("typecheckScope: null");
+  });
+
+  test("packet builder fails closed on scope-mismatched evidence", () => {
+    const packet = read("scripts/release/build-beta-packet.ts");
+    // Both the initial and regenerated evidence reads enforce the scope.
+    expect(packet.split('typecheckScope !== "full-tree"').length - 1).toBe(2);
+    expect(packet).toContain('["typecheckScope", evidence.typecheckScope]');
   });
 });
