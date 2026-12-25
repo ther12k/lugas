@@ -18,7 +18,11 @@ Publish/tag/dist-tag/deploy: **HOLD**, not performed.
    startup with `LUGAS_SERVE_004` instead of starting a listener whose
    sockets can never upgrade. Keeping HTTP/1.1 enabled (the default) gives
    the documented same-port fallback.
-4. Production default was runtime-dependent: Bun 1.4 enables development
+4. A custom `serve({ fetch })` fallback that threw was not inside the app
+   error boundary at all (CI reproduced the thrown value escaping instead of
+   a redacted 500). It now goes through the resolved app `onError` policy
+   with the same redacted second-line fallback as pipeline routes.
+5. Production default was runtime-dependent: Bun 1.4 enables development
    behavior when `NODE_ENV=production` is omitted, while Bun 1.5 defaults to
    production. Lugas now passes `development: false` unless the caller
    explicitly sets `development: true`. Pipeline errors were already

@@ -1,6 +1,6 @@
 /** Native Bun server assembly for `app.serve()` (M1-015, M4R1-001, M7-004). */
 import { markTransportRequest, registerServerCeiling } from "./body-budget";
-import { defaultNotFound } from "./error-policy";
+import { defaultNotFound, withErrorPolicy } from "./error-policy";
 import { diagnostic } from "./diagnostics";
 import { corsWrapFallback } from "./cors";
 import { wrapLogFallback } from "./logging";
@@ -155,8 +155,15 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   const plainFallback = secureFallback ?? ((request: Request) => safeNotFound(prepared.notFound)(request));
   // M9-006 (ADR-0032): the not-found fallback reports telemetry too
   // (route "-"); request ids reuse the logging pipeline's convention.
+  // A custom fetch fallback is still inside the production error boundary:
+  // sync throws and async rejections go through the app error policy (with
+  // its redacted second-line fallback), never Bun's development page or a
+  // dropped connection carrying the thrown value.
+  const safeUserFetch = userFetch === undefined
+    ? undefined
+    : withErrorPolicy(userFetch, prepared.onError, "serve fetch fallback");
   const baseFetchUnwrapped: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response> =
-    userFetch ?? plainFallback;
+    safeUserFetch ?? plainFallback;
   const baseFetch =
     prepared.telemetry !== undefined && userFetch === undefined
       ? wrapTelemetryFallback(prepared.telemetry, prepared.telemetryRegistry, undefined, baseFetchUnwrapped)

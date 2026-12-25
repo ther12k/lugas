@@ -106,6 +106,8 @@ export type PreparedApp = {
   readonly bunRoutes: Readonly<Record<string, unknown>>;
   /** Resolved not-found policy captured at definition time. */
   readonly notFound: NotFoundPolicy;
+  /** Resolved unexpected-error policy, also applied to a custom serve fetch fallback. */
+  readonly onError: ErrorPolicy;
   /** Route facts captured at classification time (ADR-0017 single interpreter). */
   readonly facts: ReadonlyArray<RouteFact>;
   /** Service entries with declared lifecycle hooks (ADR-0020), declaration order. */
@@ -745,6 +747,7 @@ export function prepareApp<TServices>(config: {
   return Object.freeze({
     bunRoutes: Object.freeze(freezeContainers(compiled)),
     notFound: config.notFound ?? defaultNotFound,
+    onError,
     facts: Object.freeze(facts),
     lifecycleServices: Object.freeze(lifecycleServices),
     serviceSlots,
