@@ -32,6 +32,7 @@ import { execSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
+import { renderPerfTableRows, type PacketBaseline } from "./packet-perf-table";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const OUT_DIR = resolve(ROOT, "docs", "releases", "beta");
@@ -402,14 +403,26 @@ function main() {
   const overheadPlainPct = PERF_DEFERRED
     ? "n/a"
     : (((evidence.rawBunPlainStaticRps! - evidence.plainStaticRps!) / evidence.rawBunPlainStaticRps!) * 100).toFixed(1);
-  const plainRps = PERF_DEFERRED ? "DEFERRED" : fmt(evidence.plainStaticRps!);
-  const jsonRps = PERF_DEFERRED ? "DEFERRED" : fmt(evidence.plainJsonRps!);
-  const validatedRps = PERF_DEFERRED ? "DEFERRED" : fmt(evidence.validatedPostRps!);
   const overhead = `${overheadValidatedPct}%`;
   const typecheckMs = PERF_DEFERRED ? "DEFERRED" : String(evidence.typecheckMs);
-  const typecheckBudgetMs = JSON.parse(
+  // §4 thresholds come from the pinned baseline the perf gate enforced —
+  // never hardcoded floors from an older baseline (Dot P1, PR #503).
+  const baseline = JSON.parse(
     readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
-  ).typecheckBudgetMs as number;
+  ) as PacketBaseline;
+  const typecheckBudgetMs = baseline.typecheckBudgetMs;
+  const perfRows = renderPerfTableRows(
+    baseline,
+    PERF_DEFERRED
+      ? null
+      : {
+          plainStaticRps: evidence.plainStaticRps!,
+          plainJsonRps: evidence.plainJsonRps!,
+          validatedPostRps: evidence.validatedPostRps!,
+          plainStaticNote: `(${overheadPlainPct}% vs raw Bun)`,
+          validatedPostNote: `(${overhead} validated overhead vs raw Bun)`,
+        },
+  ).join("\n");
   const bundleBytes = PERF_DEFERRED ? "DEFERRED" : String(evidence.clientBundleBytes);
 
 
@@ -473,15 +486,13 @@ ${gateFiles.map((f) => `- [\`docs/reports/gates/${f}\`](../../reports/gates/${f}
 
 ${PERF_DEFERRED
     ? `> **DEFERRED by ${evidence.deferralRef}.** The release-mode performance gate was **not executed** for this candidate: the pinned baseline host is occupied by an unrelated soak campaign, and measurements captured under load are void per \`docs/performance-gates.md\` (loaded-machine failures are environmental, never evidence). No throughput, typecheck-budget, or bundle measurement is recorded for this candidate — the table below shows the *thresholds only*. The full gate plus a fresh ≥5-run typecheck calibration are committed to run on the quiet baseline host after the campaign ends, with calibration samples and the gate result recorded separately. Published versions are immutable: if the deferred gate later finds a regression, a successor version supersedes this one — this tarball is never republished.`
-    : "The release-mode performance gate was executed at assembly time on the recorded baseline host."}
+    : "The release-mode performance gate was executed at assembly time on the recorded baseline host. Thresholds below are the pinned baseline-v4 host-specific values from `benchmarks/baselines/m5-accepted.json`; a target met by a thin margin on a single confirmation rerun is not stable/comfortable qualification or proof of cross-host speed."}
 
 | Scenario / Metric | Release Floor | Alert Floor | Target | Candidate Measured | Result |
 |---|---|---|---|---|---|
-| \`plain-static\` | 30,000 rps | 40,000 rps | 60,000 rps | **${plainRps} rps** ${PERF_DEFERRED ? "" : `(${overheadPlainPct}% vs raw Bun)`} | ${PERF_DEFERRED ? "⏸ DEFERRED" : "✅ Exceeded"} |
-| \`plain-json\` | 25,000 rps | 35,000 rps | 50,000 rps | **${jsonRps} rps** | ${PERF_DEFERRED ? "⏸ DEFERRED" : "✅ Exceeded"} |
-| \`validated-post\` | 15,000 rps | 20,000 rps | 30,000 rps | **${validatedRps} rps** | ${PERF_DEFERRED ? "⏸ DEFERRED" : `✅ Exceeded (${overhead} validated overhead vs raw Bun)`} |
+${perfRows}
 | Typecheck Duration | — | — | < ${typecheckBudgetMs}ms | **${typecheckMs}ms** | ${PERF_DEFERRED ? "⏸ DEFERRED" : "✅ Measured on candidate"} |
-| Client Bundle Size | — | — | < 25,000 B | **${bundleBytes} B** | ${PERF_DEFERRED ? "⏸ DEFERRED" : "✅ Measured on candidate"} |
+| Client Bundle Size | — | — | < ${fmt(baseline.clientBundleMaxBytes)} B | **${bundleBytes} B** | ${PERF_DEFERRED ? "⏸ DEFERRED" : "✅ Measured on candidate"} |
 
 ---
 

@@ -1,12 +1,12 @@
 {
   "format": "lugas-package-rehearsal-v1",
-  "packageSourceCommit": "1e96d146fafd7ed830b0596ce8c393052d2b729f",
-  "tarballSha256": "8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4",
+  "packageSourceCommit": "684344648b79e4656b507936343e288bb6486779",
+  "tarballSha256": "57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c",
   "checksPassed": 34,
   "checksTotal": 34,
-  "entryCount": 222,
+  "entryCount": 228,
   "noticePresent": true,
   "licensePresent": true,
   "dryRunPublishPassed": true,
-  "generatedAt": "2026-12-04T00:50:49.926Z"
+  "generatedAt": "2026-12-25T14:39:24.719Z"
 }
