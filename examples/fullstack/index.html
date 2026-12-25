@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lugas Fullstack Reference</title>
+  </head>
+  <body>
+    <main>
+      <h1>Lugas Fullstack Reference</h1>
+      <p>
+        This page is the SPA shell served by the same Lugas app that hosts
+        <code>/api/notes</code>. Submitting runs the typed
+        <code>routeTree</code> client bundled from <code>browser.ts</code>:
+        create, fetch by id, patch, list, typed 404/422 results, delete.
+      </p>
+      <form id="note-form">
+        <label>
+          Note title
+          <input id="note-title" name="title" maxlength="120" required />
+        </label>
+        <button type="submit">Run typed flow</button>
+      </form>
+      <p id="note-output" role="status"></p>
+    </main>
+    <script type="module" src="/assets/browser.js"></script>
+  </body>
+</html>
