@@ -43,11 +43,17 @@ import type { ModuleDescriptor } from "../core/types";
 export type SafeServeOptions = {
   port?: number | string;
   hostname?: string;
+  /**
+   * Bun development error pages / HMR behavior. Lugas defaults this to
+   * `false` in serveApp so supported Bun 1.4 listeners do not inherit a
+   * development error page merely because NODE_ENV was omitted; set `true`
+   * only for an explicitly local development listener.
+   * @default false
+   */
   development?: boolean;
   /**
-   * TLS configuration forwarded to Bun. Bun's serve types expose no `http2`
-   * flag; where available, `h2` is negotiated via ALPN over TLS. This option
-   * is not a Lugas guarantee of HTTP/2 support.
+   * TLS configuration forwarded to Bun. With `http2: true`, Bun negotiates
+   * `h2` versus HTTP/1.1 via ALPN; Lugas does not terminate or inspect TLS.
    */
   tls?: Bun.Serve.BaseServeOptions<unknown>["tls"];
   /** Bun's top-level TLS key shorthand; use together with `cert`. */
@@ -60,6 +66,15 @@ export type SafeServeOptions = {
    * @experimental
    */
   http1?: Bun.Serve.HostnamePortServeOptions<unknown>["http1"];
+  /**
+   * Enable Bun's experimental HTTP/2 listener (Bun 1.4.1+; Lugas transport evidence is on Bun 1.5.0). With TLS, ALPN
+   * selects h2 or HTTP/1.1 per connection; without TLS, Bun accepts h2c
+   * prior-knowledge connections. WebSocket upgrade remains HTTP/1.1-only,
+   * so keep `http1` enabled for websocket routes.
+   * @default false
+   * @experimental
+   */
+  http2?: boolean;
   /**
    * Enable Bun's HTTP/3 (QUIC) listener. Requires a `key` and `cert` pair
    * in one `tls` entry or at the top level.
@@ -91,6 +106,8 @@ export type PreparedApp = {
   readonly bunRoutes: Readonly<Record<string, unknown>>;
   /** Resolved not-found policy captured at definition time. */
   readonly notFound: NotFoundPolicy;
+  /** Resolved unexpected-error policy, also applied to a custom serve fetch fallback. */
+  readonly onError: ErrorPolicy;
   /** Route facts captured at classification time (ADR-0017 single interpreter). */
   readonly facts: ReadonlyArray<RouteFact>;
   /** Service entries with declared lifecycle hooks (ADR-0020), declaration order. */
@@ -730,6 +747,7 @@ export function prepareApp<TServices>(config: {
   return Object.freeze({
     bunRoutes: Object.freeze(freezeContainers(compiled)),
     notFound: config.notFound ?? defaultNotFound,
+    onError,
     facts: Object.freeze(facts),
     lifecycleServices: Object.freeze(lifecycleServices),
     serviceSlots,

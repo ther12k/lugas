@@ -26,7 +26,7 @@ export type DiagnosticCode =
   | "LUGAS_ROUTES_001" | "LUGAS_ROUTES_002" | "LUGAS_ROUTES_003" | "LUGAS_ROUTES_004"
   | "LUGAS_RESPONSE_001" | "LUGAS_RESPONSE_002" | "LUGAS_RESPONSE_003" | "LUGAS_RESPONSE_004" | "LUGAS_RESPONSE_005"
   | "LUGAS_BODY_001" | "LUGAS_BODY_002" | "LUGAS_BODY_003"
-  | "LUGAS_SERVE_001" | "LUGAS_SERVE_002" | "LUGAS_SERVE_003"
+  | "LUGAS_SERVE_001" | "LUGAS_SERVE_002" | "LUGAS_SERVE_003" | "LUGAS_SERVE_004" | "LUGAS_SERVE_005"
   | "LUGAS_CORS_001" | "LUGAS_CORS_002" | "LUGAS_CORS_003" | "LUGAS_CORS_004"
   | "LUGAS_SSE_001" | "LUGAS_SSE_002"
   | "LUGAS_LOG_001"
@@ -89,7 +89,9 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_BODY_003", thrownBy: "serve()", meaning: "body budget above the configured server ceiling", hint: "an override relaxes the default, never the ceiling; lower the budget or raise maxRequestBodySize" },
   { code: "LUGAS_SERVE_001", thrownBy: "serve()", meaning: "non-boolean HTTP protocol option", hint: "use true or false, or omit the option to use Bun's default" },
   { code: "LUGAS_SERVE_002", thrownBy: "serve()", meaning: "HTTP/3 enabled without a TLS key and certificate pair", hint: "set key and cert together in one tls entry or at the top level, or omit http3" },
-  { code: "LUGAS_SERVE_003", thrownBy: "serve()", meaning: "HTTP/1.1 disabled without HTTP/3 enabled", hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS" },
+  { code: "LUGAS_SERVE_003", thrownBy: "serve()", meaning: "HTTP/1.1 disabled without HTTP/2 or HTTP/3 enabled", hint: "leave HTTP/1.1 enabled, enable HTTP/2, or explicitly enable HTTP/3 with TLS" },
+  { code: "LUGAS_SERVE_004", thrownBy: "serve()", meaning: "websocket routes require HTTP/1.1 upgrade support", hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3" },
+  { code: "LUGAS_SERVE_005", thrownBy: "serve()", meaning: "HTTP/2 enabled on a Bun version without HTTP/2 support", hint: "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2" },
   { code: "LUGAS_CORS_001", thrownBy: "defineApp()", meaning: "invalid cors configuration", hint: "allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge" },
   { code: "LUGAS_CORS_002", thrownBy: "defineApp()", meaning: "invalid cors origin configuration", hint: "origin is a non-empty origin string, an allowlist without \"*\" mixing, \"*\" alone, or a function" },
   { code: "LUGAS_CORS_003", thrownBy: "defineApp()", meaning: "cors credentials incompatible with wildcard origin", hint: "browsers reject credentialed wildcard responses; list concrete origins (or use a callback returning true)" },

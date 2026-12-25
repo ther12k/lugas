@@ -1,6 +1,6 @@
 /** Native Bun server assembly for `app.serve()` (M1-015, M4R1-001, M7-004). */
 import { markTransportRequest, registerServerCeiling } from "./body-budget";
-import { defaultNotFound } from "./error-policy";
+import { defaultNotFound, withErrorPolicy } from "./error-policy";
 import { diagnostic } from "./diagnostics";
 import { corsWrapFallback } from "./cors";
 import { wrapLogFallback } from "./logging";
@@ -155,8 +155,15 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   const plainFallback = secureFallback ?? ((request: Request) => safeNotFound(prepared.notFound)(request));
   // M9-006 (ADR-0032): the not-found fallback reports telemetry too
   // (route "-"); request ids reuse the logging pipeline's convention.
+  // A custom fetch fallback is still inside the production error boundary:
+  // sync throws and async rejections go through the app error policy (with
+  // its redacted second-line fallback), never Bun's development page or a
+  // dropped connection carrying the thrown value.
+  const safeUserFetch = userFetch === undefined
+    ? undefined
+    : withErrorPolicy((request, server) => userFetch(request, server as Bun.Server<unknown>), prepared.onError, "serve fetch fallback");
   const baseFetchUnwrapped: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response> =
-    userFetch ?? plainFallback;
+    safeUserFetch ?? plainFallback;
   const baseFetch =
     prepared.telemetry !== undefined && userFetch === undefined
       ? wrapTelemetryFallback(prepared.telemetry, prepared.telemetryRegistry, undefined, baseFetchUnwrapped)
@@ -167,12 +174,16 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // Validate the same snapshot Bun will receive, without reading accessors twice.
   const bunOptions = {
     ...options,
+    // Production-safe across the supported Bun range: Bun 1.4 defaults to
+    // development unless NODE_ENV=production, while Bun 1.5 defaults to
+    // production. Only an explicit development:true opts back in.
+    development: options.development ?? false,
     routes: listenerRoutes(prepared),
     fetch: fetchHandler,
     ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
   };
-  const { http1, http3, tls } = bunOptions;
-  for (const [key, value] of [["http1", http1], ["http3", http3]] as const) {
+  const { development, http1, http2, http3, tls } = bunOptions;
+  for (const [key, value] of [["development", development], ["http1", http1], ["http2", http2], ["http3", http3]] as const) {
     if (value !== undefined && typeof value !== "boolean") {
       throw diagnostic("LUGAS_SERVE_001", `serve(): '${key}' must be a boolean`, {
         hint: "use true or false, or omit the option to use Bun's default",
@@ -189,11 +200,27 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       });
     }
   }
-  if (http1 === false && http3 !== true) {
-    throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http3: true'", {
-      hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS",
+  if (http1 === false && http2 !== true && http3 !== true) {
+    throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http2: true' or 'http3: true'", {
+      hint: "leave HTTP/1.1 enabled, enable HTTP/2, or explicitly enable HTTP/3 with TLS",
       context: { key: "http1" },
     });
+  }
+  if (http1 === false && wsHub !== null) {
+    throw diagnostic("LUGAS_SERVE_004", "serve(): websocket routes require HTTP/1.1 upgrade support", {
+      hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3",
+      context: { key: "http1", routes: wsHub.routes.size },
+    });
+  }
+  if (http2 === true) {
+    const [major = 0, minor = 0, patch = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
+    const supported = major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 1)));
+    if (!supported) {
+      throw diagnostic("LUGAS_SERVE_005", "serve(): 'http2: true' requires Bun 1.4.1 or newer", {
+        hint: "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2",
+        context: { key: "http2", bunVersion: Bun.version },
+      });
+    }
   }
 
   // CA-22 (Dot review round): bind BEFORE starting the lifecycle. A

@@ -76,6 +76,35 @@ health: { livenessPath: "/healthz", readinessPath: "/readyz" }
 
 Colliding with an existing route or asset fails closed (`LUGAS_HEALTH_002`); invalid paths fail with `LUGAS_HEALTH_001`.
 
+
+## Listener protocols and production defaults
+
+`serve()` defaults `development` to `false` on every supported Bun version.
+Bun 1.4 otherwise enables development behavior when `NODE_ENV=production` is
+omitted, while Bun 1.5 defaults to production; Lugas makes the safe state
+explicit instead of depending on the runtime or environment. Set
+`development: true` only for a local development listener. Framework pipeline
+errors are redacted either way, and the production default also prevents a
+custom fallback/native route failure from becoming Bun's development error
+page.
+
+Bun 1.4.1 added experimental HTTP/2; Lugas rejects `http2: true` on older Bun (`LUGAS_SERVE_005`) and its transport evidence is on Bun 1.5.0. Opt in explicitly:
+
+```ts
+app.serve({ port: 443, tls: { key, cert }, http2: true });
+```
+
+With TLS, ALPN selects `h2` or HTTP/1.1 per connection. Without TLS, Bun
+accepts cleartext h2c prior-knowledge connections on the same port. The
+ordinary Lugas pipeline still receives standard `Request`/`Response` values:
+body budgets, CSRF/cookie guards, secure headers, and redacted errors compose
+the same way. This is not a claim that every Bun transport feature works over
+HTTP/2: WebSocket upgrade, server push, and response trailers are not
+supported over HTTP/2. Keep HTTP/1.1 enabled (the default) when the app has
+websocket routes; `http1: false` with websocket routes fails at startup with
+`LUGAS_SERVE_004`. `http1: false` otherwise requires `http2: true` or
+`http3: true` (`LUGAS_SERVE_003`).
+
 ## Deployment runbook
 
 Observable states, each with what probes and the process report (pinned by the lifecycle and deployment-smoke suites):
@@ -98,7 +127,7 @@ Two deployment facts that are easy to get wrong:
 
 Who owns what:
 
-- **The application owns** TLS (terminate it in a reverse proxy — recommended. `serve()` forwards unrecognized options to Bun's listener, so Bun's `tls` object is accepted and served, but Lugas does not type, document, or test TLS handling; prefer the proxy, or own the Bun TLS configuration yourself), dependency probes (compose them as your own handlers — see [What is deliberately not here](#what-is-deliberately-not-here)), upload budget overrides (set route `budget` or app `bodyBudget` for uploads above the 1 MiB raw-body default, within the `maxRequestBodySize` ceiling — [body limits](./body-limits.md)), and the static-asset policy boundary (native mounts carry no pipeline headers — [SPA and assets](./spa.md)).
+- **The application owns** TLS (terminate it in a reverse proxy — recommended. `serve()` types and forwards Bun's `tls`/`key`/`cert` and protocol flags, but Lugas does not terminate or inspect TLS; prefer the proxy, or own the Bun TLS configuration yourself), dependency probes (compose them as your own handlers — see [What is deliberately not here](#what-is-deliberately-not-here)), upload budget overrides (set route `budget` or app `bodyBudget` for uploads above the 1 MiB raw-body default, within the `maxRequestBodySize` ceiling — [body limits](./body-limits.md)), and the static-asset policy boundary (native mounts carry no pipeline headers — [SPA and assets](./spa.md)).
 - **The framework owns** the init traffic gate and readiness states, the drain deadline with reverse-order disposal, SSE stream cleanup on close, WebSocket close-1001 on shutdown, and health endpoints that answer on every probe.
 - **The proxy owns** connection timeouts (the shutdown budget is **one** deadline covering init wait, drain, and disposal — default 10s from shutdown start; set proxy timeouts above it, or the proxy kills requests the framework is still draining), retry and backoff policy, and readiness-based traffic shifting (target `/ready`, not `/health` — liveness is intentionally always 200, and there is no separate "draining" answer: the listener stops accepting at shutdown start).
 
