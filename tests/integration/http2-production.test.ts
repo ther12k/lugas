@@ -28,9 +28,9 @@ const FOREIGN = "https://other.example.test";
 const SESSION = "__Host-session=test-session";
 const SECRET = "http2-secret-must-not-leak";
 
-const bunAtLeast15 = (() => {
-  const [major = 0, minor = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
-  return major > 1 || (major === 1 && minor >= 5);
+const bunSupportsHttp2 = (() => {
+  const [major = 0, minor = 0, patch = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
+  return major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 1)));
 })();
 
 const auth = guard({
@@ -80,6 +80,9 @@ describe("serve protocol validation and production default", () => {
       fetch: () => { throw new Error(SECRET); },
     });
     try {
+      // Direct listener assertion: this isolates the development:false
+      // default from the safeUserFetch redaction asserted below.
+      expect(server.development).toBe(false);
       const response = await fetch(new URL("/missing", server.url));
       const body = await response.text();
       expect(response.status).toBeGreaterThanOrEqual(500);
@@ -87,6 +90,12 @@ describe("serve protocol validation and production default", () => {
       expect(body.toLowerCase()).not.toContain("stack");
     } finally {
       server.stop(true);
+    }
+    const devServer = app.serve({ port: 0, hostname: "127.0.0.1", development: true });
+    try {
+      expect(devServer.development).toBe(true);
+    } finally {
+      devServer.stop(true);
     }
   });
 });
@@ -131,7 +140,7 @@ function h2Request(
   });
 }
 
-describe.skipIf(!bunAtLeast15)("Bun 1.5 HTTP/2 pipeline", () => {
+describe.skipIf(!bunSupportsHttp2)("Bun HTTP/2 pipeline (evidence job: Bun 1.5.0)", () => {
   test("body budget, CSRF, cookie, redacted error, and WS origin compose", async () => {
     let writes = 0;
     let opened = 0;

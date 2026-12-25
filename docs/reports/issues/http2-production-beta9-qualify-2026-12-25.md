@@ -6,7 +6,9 @@ Publish/tag/dist-tag/deploy: **HOLD**, not performed.
 
 ## Findings fixed by this slice
 
-1. Bun 1.5 exposes experimental `http2: true`, but Lugas serve options did
+1. Bun 1.4.1 introduced experimental `http2: true` (Lugas transport evidence
+   here is on Bun 1.5.0; `http2: true` on older Bun now fails closed with
+   `LUGAS_SERVE_005`), but Lugas serve options did
    not type or validate it. It only worked accidentally through the index
    signature passthrough. `http2` is now a typed boolean serve option;
    non-boolean values fail with `LUGAS_SERVE_001` before bind/lifecycle.
@@ -31,8 +33,8 @@ Publish/tag/dist-tag/deploy: **HOLD**, not performed.
 
 ## Transport evidence added
 
-`tests/integration/http2-production.test.ts` runs in a required Bun 1.5 CI
-job (`http2-bun15`) and also runs its validation/production-default cases on
+`tests/integration/http2-production.test.ts` runs in a required Bun 1.5.0 CI
+job (`http2-bun15`; the transport case itself accepts Bun >= 1.4.1) and also runs its validation/production-default cases on
 the Bun 1.4 verify baseline (only the h2c transport case skips there).
 
 The Bun 1.5 case uses cleartext h2c prior knowledge via `node:http2` (no

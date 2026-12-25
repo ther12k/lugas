@@ -102,6 +102,12 @@
     "hint": "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3"
   },
   {
+    "code": "LUGAS_SERVE_005",
+    "thrownBy": "serve()",
+    "meaning": "HTTP/2 enabled on a Bun version without HTTP/2 support",
+    "hint": "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2"
+  },
+  {
     "code": "LUGAS_CORS_001",
     "thrownBy": "defineApp()",
     "meaning": "invalid cors configuration",

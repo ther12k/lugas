@@ -67,7 +67,7 @@ export type SafeServeOptions = {
    */
   http1?: Bun.Serve.HostnamePortServeOptions<unknown>["http1"];
   /**
-   * Enable Bun's experimental HTTP/2 listener (Bun 1.5+). With TLS, ALPN
+   * Enable Bun's experimental HTTP/2 listener (Bun 1.4.1+; Lugas transport evidence is on Bun 1.5.0). With TLS, ALPN
    * selects h2 or HTTP/1.1 per connection; without TLS, Bun accepts h2c
    * prior-knowledge connections. WebSocket upgrade remains HTTP/1.1-only,
    * so keep `http1` enabled for websocket routes.

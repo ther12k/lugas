@@ -88,7 +88,7 @@ errors are redacted either way, and the production default also prevents a
 custom fallback/native route failure from becoming Bun's development error
 page.
 
-Bun 1.5 adds experimental HTTP/2. Opt in explicitly:
+Bun 1.4.1 added experimental HTTP/2; Lugas rejects `http2: true` on older Bun (`LUGAS_SERVE_005`) and its transport evidence is on Bun 1.5.0. Opt in explicitly:
 
 ```ts
 app.serve({ port: 443, tls: { key, cert }, http2: true });

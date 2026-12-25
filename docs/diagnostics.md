@@ -38,6 +38,7 @@ Client-side codes `LUGAS_CLIENT_001`–`010` are defined in
 | LUGAS_SERVE_002 | serve() | HTTP/3 enabled without a TLS key and certificate pair | set `key` and `cert` together in one `tls` entry or at the top level, or omit `http3` |
 | LUGAS_SERVE_003 | serve() | HTTP/1.1 disabled without HTTP/2 or HTTP/3 enabled | leave HTTP/1.1 enabled, enable HTTP/2, or explicitly enable HTTP/3 with TLS |
 | LUGAS_SERVE_004 | serve() | websocket routes require HTTP/1.1 upgrade support | leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3 |
+| LUGAS_SERVE_005 | serve() | HTTP/2 enabled on a Bun version without HTTP/2 support | upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2 |
 | LUGAS_CORS_001 | defineApp() | invalid cors configuration | allowed keys: origin, methods, allowedHeaders, exposedHeaders, credentials, maxAge |
 | LUGAS_CORS_002 | defineApp() | invalid cors origin configuration | origin is a non-empty origin string, an allowlist without "*" mixing, "*" alone, or a function |
 | LUGAS_CORS_003 | defineApp() | cors credentials incompatible with wildcard origin | browsers reject credentialed wildcard responses; list concrete origins (or use a callback returning true) |

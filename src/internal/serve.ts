@@ -206,6 +206,16 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { key: "http1" },
     });
   }
+  if (http2 === true) {
+    const [major = 0, minor = 0, patch = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
+    const supported = major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 1)));
+    if (!supported) {
+      throw diagnostic("LUGAS_SERVE_005", "serve(): 'http2: true' requires Bun 1.4.1 or newer", {
+        hint: "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2",
+        context: { key: "http2", bunVersion: Bun.version },
+      });
+    }
+  }
   if (http1 === false && wsHub !== null) {
     throw diagnostic("LUGAS_SERVE_004", "serve(): websocket routes require HTTP/1.1 upgrade support", {
       hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3",
