@@ -27,5 +27,11 @@
  * so the candidate is re-cut instead of publishing a claim no matrix backs.
  * src/ is byte-identical to the beta.7 source (3d902b3) — this candidate
  * differs only in docs, evidence, and the release tooling itself.
+ *
+ * beta.9 (2026-12-25): successor to the PUBLISHED beta.8, re-cut from main
+ * 0667e79 (#498-#502: Bun 1.5 HTTP/3+HTTP/2, AOT reference, bun check parity)
+ * for baseline-v4 Oracle qualification. Selecting the candidate is not
+ * qualification: strict packet (0 blocking / 0 alerts, exact identities)
+ * plus Dot+Gemini gate95 and a separate owner publish decision still apply.
  */
-export const CANDIDATE_VERSION = "0.1.0-beta.8";
+export const CANDIDATE_VERSION = "0.1.0-beta.9";
