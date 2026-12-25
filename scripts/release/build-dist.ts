@@ -134,6 +134,8 @@ export async function buildDist(options: BuildDistOptions): Promise<BuildDistRes
     "index.d.ts",
     "client/index.js",
     "client/index.d.ts",
+    "client/bun.js",
+    "client/bun.d.ts",
     "drizzle/index.js",
     "drizzle/index.d.ts",
     "testing/index.js",

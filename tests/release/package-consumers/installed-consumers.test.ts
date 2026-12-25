@@ -434,6 +434,7 @@ console.log("IDENTITY-OK fw=" + app.manifest.frameworkVersion);`,
           ".",
           "./client",
           "./client/browser",
+          "./client/bun",
           "./drizzle",
           "./testing",
         ]);
