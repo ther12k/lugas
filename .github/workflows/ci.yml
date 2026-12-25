@@ -36,3 +36,22 @@ jobs:
       - run: bun run example:reference:aot
       - run: bun run example:reference:aot:smoke
       - run: ls -la dist-aot/
+
+  # Bun 1.5 `bun check` typecheck parity + paired timing evidence.
+  # Optional/non-blocking while bun check is experimental: parity
+  # failures surface here without gating merges, and timing is
+  # log-only (shared-runner wall clock must never fail CI). The
+  # required `verify` job stays on the Bun 1.4.x baseline.
+  typecheck-bun15-optional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run typecheck:parity
+      - run: bun run bench:typecheck:bun15 -- --rounds 1 --log-only

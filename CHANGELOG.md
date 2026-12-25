@@ -6,6 +6,16 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Added
 
+- Bun 1.5 `bun check` typecheck evidence: `bun run typecheck:parity`
+  proves clean-tree and five injected-error-class diagnostic parity
+  against the pinned `tsc` on identical full-tree/src-only scopes, and
+  `bun run bench:typecheck:bun15` records interleaved paired timings
+  (src-only median passes a proposed 2500 ms budget, full-tree does
+  not on the measured shared host; see
+  `docs/reports/issues/TYPECHECK-BUN15.md`). A parallel optional CI
+  `typecheck-bun15-optional` job (Bun 1.5.0, non-blocking, timing
+  log-only) runs both; the required verify gate stays on Bun 1.4.x
+  with `tsc`.
 - Reference app single-binary build on Bun 1.5:
   `bun run example:reference:aot` compiles
   `examples/reference-app/server.ts` with
