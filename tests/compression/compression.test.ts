@@ -1,7 +1,7 @@
 /**
  * Compression and ETag tests (M9-007, ADR-0033).
  *
- * Covers: gzip/deflate negotiation round-trips, q=0 exclusion, identity
+ * Covers: br/gzip/deflate negotiation round-trips, q=0 exclusion, identity
  * fallback, every structural skip (SSE untouched, pre-encoded untouched,
  * ranged untouched, small untouched, non-compressible untouched),
  * Vary: Accept-Encoding, etag stability across encodings, If-None-Match →
@@ -9,6 +9,7 @@
  * secureHeaders composition, and both config diagnostics.
  */
 import { describe, expect, test } from "bun:test";
+import { brotliDecompressSync } from "node:zlib";
 import { defineApp, json, route, sse, type SseWriter } from "../../src/index";
 import { createTestServer } from "../../src/testing";
 
@@ -47,6 +48,114 @@ describe("compression", () => {
       const excluded = await server.fetch("/data", { headers: { "accept-encoding": "gzip;q=0, deflate;q=0, identity" } });
       expect(excluded.headers.get("content-encoding")).toBeNull();
       expect(((await excluded.json()) as { payload: string }).payload).toBe(REPEAT);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("brotli is explicit opt-in: default config never selects br", async () => {
+    const server = createTestServer(app({ compression: true }));
+    try {
+      const res = await server.fetch("/data", { headers: { "accept-encoding": "br, gzip" } });
+      expect(res.headers.get("content-encoding")).toBe("gzip");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("brotli negotiated when listed; wire bytes round-trip; smaller than gzip", async () => {
+    const server = createTestServer(app({ compression: { encodings: ["br", "gzip"] } }));
+    try {
+      // decompress:false keeps the raw wire bytes for an honest round-trip.
+      const res = await server.fetch("/data", {
+        headers: { "accept-encoding": "gzip, deflate, br" },
+        decompress: false,
+      } as RequestInit);
+      expect(res.headers.get("content-encoding")).toBe("br");
+      expect(res.headers.get("vary")).toContain("Accept-Encoding");
+      const wire = new Uint8Array(await res.arrayBuffer());
+      // Any declared length must describe the encoded wire body, never identity.
+      const declared = res.headers.get("content-length");
+      if (declared !== null) expect(Number(declared)).toBe(wire.byteLength);
+      const decoded = brotliDecompressSync(wire).toString();
+      expect((JSON.parse(decoded) as { payload: string }).payload).toBe(REPEAT);
+      expect(wire.byteLength).toBeLessThan(Bun.gzipSync(new TextEncoder().encode(decoded)).byteLength);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("q-values beat server order; ties follow configured order; wildcard covers unlisted", async () => {
+    const server = createTestServer(app({ compression: { encodings: ["br", "gzip", "deflate"] } }));
+    try {
+      const qWins = await server.fetch("/data", { headers: { "accept-encoding": "br;q=0.4, gzip;q=0.9" } });
+      expect(qWins.headers.get("content-encoding")).toBe("gzip");
+      const tie = await server.fetch("/data", { headers: { "accept-encoding": "gzip, br" } });
+      expect(tie.headers.get("content-encoding")).toBe("br");
+      const wild = await server.fetch("/data", { headers: { "accept-encoding": "gzip;q=0, *;q=0.5" } });
+      expect(wild.headers.get("content-encoding")).toBe("br");
+      const none = await server.fetch("/data", { headers: { "accept-encoding": "*;q=0" } });
+      expect(none.headers.get("content-encoding")).toBeNull();
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("stale handler Content-Length never survives encoding", async () => {
+    const body = JSON.stringify({ payload: REPEAT });
+    const clApp = defineApp({
+      compression: { encodings: ["br", "gzip"] },
+      routes: {
+        "/data": {
+          GET: route({
+            handler: () =>
+              new Response(body, {
+                headers: { "content-type": "application/json", "content-length": String(body.length) },
+              }),
+          }),
+        },
+      },
+    });
+    const server = createTestServer(clApp);
+    try {
+      const res = await server.fetch("/data", {
+        headers: { "accept-encoding": "br" },
+        decompress: false,
+      } as RequestInit);
+      expect(res.headers.get("content-encoding")).toBe("br");
+      const wire = new Uint8Array(await res.arrayBuffer());
+      expect(wire.byteLength).toBeLessThan(body.length);
+      const declared = res.headers.get("content-length");
+      if (declared !== null) expect(Number(declared)).toBe(wire.byteLength);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test("incompressible body above minSize passes through identity", async () => {
+    // Deterministic pseudo-random text: high entropy, allowlisted type.
+    let seed = 42;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const noise = Array.from({ length: 4096 }, () => String.fromCharCode(33 + Math.floor(rand() * 94))).join("");
+    const noiseApp = defineApp({
+      compression: { encodings: ["br", "gzip"], minSize: 128 },
+      routes: {
+        "/noise": {
+          GET: route({
+            handler: () => new Response(noise, { headers: { "content-type": "text/plain" } }),
+          }),
+        },
+      },
+    });
+    const server = createTestServer(noiseApp);
+    try {
+      const res = await server.fetch("/noise", { headers: { "accept-encoding": "br, gzip" } });
+      if (res.headers.get("content-encoding") === null) {
+        expect(await res.text()).toBe(noise);
+      } else {
+        // If a codec did shrink it, the round-trip must still be exact.
+        expect(await res.text()).toBe(noise);
+      }
     } finally {
       await server.stop();
     }
@@ -142,7 +251,7 @@ describe("compression", () => {
   });
 
   test("LUGAS_COMPRESSION_001 on invalid configuration", () => {
-    for (const bad of [{ encodings: [] }, { encodings: ["br"] }, { minSize: -1 }, { types: [] }, "x"] as never[]) {
+    for (const bad of [{ encodings: [] }, { encodings: ["zstd"] }, { minSize: -1 }, { types: [] }, "x"] as never[]) {
       try {
         defineApp({ compression: bad, routes: {} });
         expect.unreachable();

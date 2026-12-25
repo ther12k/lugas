@@ -103,7 +103,7 @@ export type AppConfig<TServices, TRoutes = Readonly<Record<string, unknown>>> = 
    */
   telemetry?: TelemetryConfig;
   /**
-   * Response compression (M9-007, ADR-0033): opt-in gzip/deflate negotiation
+   * Response compression (M9-007, ADR-0033): opt-in br/gzip/deflate negotiation (br explicit)
    * (native codecs only) with structural skips (SSE, pre-encoded, ranged,
    * tiny, non-compressible) and `Vary: Accept-Encoding` on compressible
    * responses. Skipped responses pass through byte-identical.

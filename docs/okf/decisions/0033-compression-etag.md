@@ -73,3 +73,15 @@ Implementation issue [#379](https://github.com/ther12k/lugas/issues/379) (M9-007
 ## Revisit trigger
 
 If Bun ships native brotli (or zstd) on all supported platforms, extend `encodings` by amendment with a capability probe — config written today keeps working. If streaming-response compression demonstrates real demand (large non-JSON bodies through the pipeline), a chunked variant needs its own ADR honoring the SSE exclusion.
+
+
+## Amendment 2026-12-25 — brotli via native zlib
+
+Revisit trigger met without a dependency: the Bun runtime ships brotli in
+its built-in `node:zlib`. `encodings` now accepts `"br"` (explicit opt-in;
+default remains `["gzip", "deflate"]` so existing apps keep their CPU
+profile), encoded at quality 5 for dynamic responses (bench:
+`scripts/bench-compression.ts`). Negotiation also honors `*` and breaks q
+ties by configured order; encoded responses drop stale handler
+`Content-Length`; bodies that would not shrink pass through identity.
+Zstd remains a non-goal until a native codec is wired with evidence.
