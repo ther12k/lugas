@@ -18,6 +18,10 @@ import {
 
 export { UNSUPPORTED_MEDIA_TYPE_URI, MALFORMED_JSON_URI } from "./validation-problem";
 
+// Shared decoder: decode() without the stream option is stateless, so one
+// instance serves every parse instead of allocating per request (#494).
+const utf8Decoder = new TextDecoder();
+
 export function isJsonMediaType(contentType: string | null | undefined): boolean {
   if (typeof contentType !== "string" || contentType.trim() === "") return false;
   const mediaType = contentType.split(";")[0]!.trim().toLowerCase();
@@ -71,7 +75,7 @@ export async function parseJsonBody(
         error: "body_budget_exceeded",
       };
     }
-    text = bytes === null ? "" : new TextDecoder().decode(bytes);
+    text = bytes === null ? "" : utf8Decoder.decode(bytes);
   } catch (error) {
     if (request.signal?.aborted) {
       throw error;
