@@ -1,33 +1,33 @@
 {
   "format": "lugas-release-evidence-v2",
-  "packageSourceCommit": "1e96d146fafd7ed830b0596ce8c393052d2b729f",
-  "attestationCommit": "1e96d146fafd7ed830b0596ce8c393052d2b729f",
-  "measuredAt": "2026-12-04T01:00:07.062Z",
+  "packageSourceCommit": "684344648b79e4656b507936343e288bb6486779",
+  "attestationCommit": "684344648b79e4656b507936343e288bb6486779",
+  "measuredAt": "2026-12-25T14:48:32.943Z",
   "bunVersion": "1.4.0",
-  "plainStaticRps": 96536,
-  "plainJsonRps": 94276,
-  "validatedPostRps": 51299,
-  "typecheckMs": 1613,
-  "clientBundleBytes": 16589,
-  "tarballSha256": "8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4",
-  "rawBunPlainStaticRps": 109730,
-  "rawBunValidatedPostRps": 63855,
+  "plainStaticRps": 27715,
+  "plainJsonRps": 19318,
+  "validatedPostRps": 10102,
+  "typecheckMs": 4096,
+  "clientBundleBytes": 21313,
+  "tarballSha256": "57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c",
+  "rawBunPlainStaticRps": 24073,
+  "rawBunValidatedPostRps": 14620,
   "environment": {
     "platform": "linux",
-    "arch": "x64",
-    "cpuModel": "AMD EPYC",
+    "arch": "arm64",
+    "cpuModel": "Neoverse-N1",
     "bunVersion": "1.4.0"
   },
   "loadAverage": {
     "before": [
-      0,
-      0,
-      0
+      0.54,
+      0.66,
+      0.37
     ],
     "after": [
-      1.26,
-      0.32,
-      0.11
+      1.52,
+      0.92,
+      0.47
     ]
   },
   "blockingFailures": 0,

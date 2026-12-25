@@ -2,9 +2,9 @@
 
 | Field | Value |
 |---|---|
-| Package source | `1e96d146fafd7ed830b0596ce8c393052d2b729f` |
-| Attestation commit | `1e96d146fafd7ed830b0596ce8c393052d2b729f` |
-| Tarball SHA-256 | `8d678a5540467fabc672b82f33b4c60ee8ec9fa471eb359783a0606b442b0bf4` |
+| Package source | `684344648b79e4656b507936343e288bb6486779` |
+| Attestation commit | `684344648b79e4656b507936343e288bb6486779` |
+| Tarball SHA-256 | `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c` |
 
 **Status: DO NOT PUBLISH** without completing `CHECKLIST.md` — publication
 requires explicit owner approval (M6-010 / M6-GATE). These artifacts were

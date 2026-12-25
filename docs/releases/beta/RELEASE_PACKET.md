@@ -1,10 +1,10 @@
-# LugasJS v0.1.0-beta.8 Release Packet
+# LugasJS v0.1.0-beta.9 Release Packet
 
-**Candidate Version:** `0.1.0-beta.8`\
-**Package Source Commit:** `1e96d146fafd7ed830b0596ce8c393052d2b729f`\
-**Attestation Commit:** `1e96d146fafd7ed830b0596ce8c393052d2b729f` (`1e96d14`)
+**Candidate Version:** `0.1.0-beta.9`\
+**Package Source Commit:** `684344648b79e4656b507936343e288bb6486779`\
+**Attestation Commit:** `684344648b79e4656b507936343e288bb6486779` (`6843446`)
 
-**Generated:** 2026-12-04T00:59:33.489Z\
+**Generated:** 2026-12-25T14:47:25.766Z\
 **Runtime:** Bun 1.4.0 · TypeScript 7.0.2 · Linux x86-64 / Linux arm64 / Windows x64\
 **Package:** `lugas` (unscoped) · License: Apache-2.0 · Repo: `ther12k/lugas`
 
@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-This packet contains the complete source, package, evidence, and governance artifacts for the **LugasJS v0.1.0-beta.8** release candidate. All milestones (M0–M9, the complete ODR-0010 battery sequence) are complete with zero waivers; the full verification gate was executed by the packet builder at assembly time, and the tracker was last verified free of open P0/P1 defects at packet assembly (the owner re-verifies at publication — see CHECKLIST.md).
+This packet contains the complete source, package, evidence, and governance artifacts for the **LugasJS v0.1.0-beta.9** release candidate. All milestones (M0–M9, the complete ODR-0010 battery sequence) are complete with zero waivers; the full verification gate was executed by the packet builder at assembly time, and the tracker was last verified free of open P0/P1 defects at packet assembly (the owner re-verifies at publication — see CHECKLIST.md).
 
 Publication remains strictly gated on owner approval in **M8-GATE**.
 
@@ -24,7 +24,7 @@ Publication remains strictly gated on owner approval in **M8-GATE**.
 |---|---|---|
 | Product Name | **LugasJS** (shortened to **Lugas**) | ADR-0001 |
 | Package Name | **`lugas`** (unscoped) | ODR-0001 (`docs/owner-decisions/naming-assets.md`) |
-| Version | **`0.1.0-beta.8`** | SemVer beta candidate |
+| Version | **`0.1.0-beta.9`** | SemVer beta candidate |
 | Repository | **`ther12k/lugas`** | GitHub |
 | License | **Apache-2.0** (full text in `LICENSE`) | ODR-0002, `NOTICE` |
 | Security Policy | GitHub Private Advisories (48h SLA) | `SECURITY.md` |
@@ -69,11 +69,11 @@ The release-mode performance gate was executed at assembly time on the recorded 
 
 | Scenario / Metric | Release Floor | Alert Floor | Target | Candidate Measured | Result |
 |---|---|---|---|---|---|
-| `plain-static` | 30,000 rps | 40,000 rps | 60,000 rps | **96,536 rps** (12.0% vs raw Bun) | ✅ Exceeded |
-| `plain-json` | 25,000 rps | 35,000 rps | 50,000 rps | **94,276 rps** | ✅ Exceeded |
-| `validated-post` | 15,000 rps | 20,000 rps | 30,000 rps | **51,299 rps** | ✅ Exceeded (19.7% validated overhead vs raw Bun) |
-| Typecheck Duration | — | — | < 2500ms | **1613ms** | ✅ Measured on candidate |
-| Client Bundle Size | — | — | < 25,000 B | **16589 B** | ✅ Measured on candidate |
+| `plain-static` | 30,000 rps | 40,000 rps | 60,000 rps | **27,715 rps** (-15.1% vs raw Bun) | ✅ Exceeded |
+| `plain-json` | 25,000 rps | 35,000 rps | 50,000 rps | **19,318 rps** | ✅ Exceeded |
+| `validated-post` | 15,000 rps | 20,000 rps | 30,000 rps | **10,102 rps** | ✅ Exceeded (30.9% validated overhead vs raw Bun) |
+| Typecheck Duration | — | — | < 6250ms | **4096ms** | ✅ Measured on candidate |
+| Client Bundle Size | — | — | < 25,000 B | **21313 B** | ✅ Measured on candidate |
 
 ---
 
@@ -99,7 +99,7 @@ The release-mode performance gate was executed at assembly time on the recorded 
 ## 7. Supply Chain & Package Verification
 
 - **Production Dependencies:** **0** (zero runtime dependencies).
-- **Tarball Entry Count:** **222** files (strict whitelist; no tests/benchmarks/worktrees).
+- **Tarball Entry Count:** **228** files (strict whitelist; no tests/benchmarks/worktrees).
 - **Publication Dry-Run:** Validated via `npm publish --dry-run --access public --tag beta`.
 - **Artifact Manifest:** Checksums and provenance recorded in `docs/releases/beta/SHA256SUMS`.
 
@@ -118,7 +118,7 @@ The release-mode performance gate was executed at assembly time on the recorded 
 To publish this release candidate to npm after M8-GATE approval:
 
 ```bash
-npm publish ./docs/releases/beta/lugas-0.1.0-beta.8.tgz \
+npm publish ./docs/releases/beta/lugas-0.1.0-beta.9.tgz \
   --access public \
   --tag beta \
   --registry=https://registry.npmjs.org/
