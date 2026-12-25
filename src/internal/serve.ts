@@ -161,7 +161,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // dropped connection carrying the thrown value.
   const safeUserFetch = userFetch === undefined
     ? undefined
-    : withErrorPolicy(userFetch, prepared.onError, "serve fetch fallback");
+    : withErrorPolicy((request, server) => userFetch(request, server as Bun.Server<unknown>), prepared.onError, "serve fetch fallback");
   const baseFetchUnwrapped: (request: Request, server: Bun.Server<unknown>) => Response | Promise<Response> =
     safeUserFetch ?? plainFallback;
   const baseFetch =
