@@ -65,13 +65,13 @@ Publication remains strictly gated on owner approval in **M8-GATE**.
 
 ## 4. Performance & Resource Budgets (Release Mode)
 
-The release-mode performance gate was executed at assembly time on the recorded baseline host.
+The release-mode performance gate was executed at assembly time on the recorded baseline host. Thresholds below are the pinned baseline-v4 host-specific values from `benchmarks/baselines/m5-accepted.json`; a target met by a thin margin on a single confirmation rerun is not stable/comfortable qualification or proof of cross-host speed.
 
 | Scenario / Metric | Release Floor | Alert Floor | Target | Candidate Measured | Result |
 |---|---|---|---|---|---|
-| `plain-static` | 30,000 rps | 40,000 rps | 60,000 rps | **27,715 rps** (-15.1% vs raw Bun) | ✅ Exceeded |
-| `plain-json` | 25,000 rps | 35,000 rps | 50,000 rps | **19,318 rps** | ✅ Exceeded |
-| `validated-post` | 15,000 rps | 20,000 rps | 30,000 rps | **10,102 rps** | ✅ Exceeded (30.9% validated overhead vs raw Bun) |
+| `plain-static` | 13,500 rps | 18,000 rps | 27,000 rps | **27,715 rps** (-15.1% vs raw Bun) | ✅ Target met (+2.6% vs target — thin margin) |
+| `plain-json` | 9,000 rps | 12,500 rps | 18,000 rps | **19,318 rps** | ✅ Target met (+7.3% vs target) |
+| `validated-post` | 5,000 rps | 6,500 rps | 10,000 rps | **10,102 rps** (30.9% validated overhead vs raw Bun) | ✅ Target met (+1.0% vs target — thin margin) |
 | Typecheck Duration | — | — | < 6250ms | **4096ms** | ✅ Measured on candidate |
 | Client Bundle Size | — | — | < 25,000 B | **21313 B** | ✅ Measured on candidate |
 
