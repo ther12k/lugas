@@ -479,7 +479,10 @@ function main() {
   }
 
   // Typecheck budget — measured, not just printed (#282). Executed whenever
-  // any scenario evidence was evaluated or in release mode.
+  // any scenario evidence was evaluated or in release mode. Scope is the
+  // root tsconfig only (#494): type-performance fixtures are excluded there
+  // and checked separately in verify, so this budget no longer scales with
+  // fixture size. Budget value unchanged pending baseline-host recalibration.
   if (skippedScenarios < Object.keys(baselines.thresholds).length || RELEASE_MODE) {
     // Windows installs the binary as `tsc.cmd` (npm/bun with PATHEXT); the
     // extensionless path never exists there, so this check would fail closed

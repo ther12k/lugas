@@ -31,6 +31,8 @@
   "exclude": [
     "node_modules",
     ".worktrees",
-    "examples/spa-starter"
+    "examples/spa-starter",
+    "tests/type-performance",
+    "benchmarks/typecheck"
   ]
 }

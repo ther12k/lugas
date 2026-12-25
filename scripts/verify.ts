@@ -17,6 +17,10 @@ type CheckResult = { name: string; status: "PASS" | "FAIL" | "SKIP"; output: str
 const checks: readonly (readonly [string, readonly string[]])[] = [
   ["build", ["bun", "run", "build"]],
   ["typecheck", ["bun", "x", "tsc", "--noEmit"]],
+  // #494: type-performance fixtures (app-25..1000) live in their own
+  // tsconfig so the root scope above stays the budget-measured scope;
+  // they are still fully checked here, never dropped from the gate.
+  ["typecheck:type-performance", ["bun", "x", "tsc", "--noEmit", "-p", "tsconfig.type-performance.json"]],
   ["test", mainTestCommand()],
   ["consumers", ["bun", "run", "verify:consumers"]],
 ];
@@ -26,7 +30,8 @@ function help(): void {
 
 Runs named checks:
   build      bun run build
-  typecheck  bun x tsc --noEmit
+  typecheck  bun x tsc --noEmit (root scope, #494)
+  typecheck:type-performance  bun x tsc --noEmit -p tsconfig.type-performance.json
   test       bun test (excluding consumer subprocess suites, CA-26)
   consumers  bun run verify:consumers (consumer suites, --timeout ${CONSUMER_TIMEOUT_MS})
   docs       bun run scripts/verify-okf.ts (skipped until M0-005)
