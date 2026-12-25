@@ -2,8 +2,9 @@
  * Compression and ETag response policies (M9-007, ADR-0033).
  *
  * Two opt-in app-level response transforms over the pipeline, sharing the
- * secureHeaders pass pattern: `compression` negotiates gzip/deflate through
- * Accept-Encoding (native Bun codecs only — no brotli, no dependencies)
+ * secureHeaders pass pattern: `compression` negotiates br/gzip/deflate
+ * through Accept-Encoding (native codecs only — Bun gzip/deflate plus the
+ * runtime's built-in zlib brotli, no dependencies; ADR-0033 revisit trigger)
  * with structural skips (SSE must never be buffered; pre-encoded, ranged,
  * tiny, and non-compressible responses pass through untouched) and
  * `Vary: Accept-Encoding` on every compressible response; `etag` computes
@@ -13,14 +14,19 @@
  * compression: the validator is encoding-independent and a 304 never pays
  * the encode cost.
  */
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { diagnostic } from "./diagnostics";
 
-export type CompressionEncoding = "gzip" | "deflate";
+export type CompressionEncoding = "br" | "gzip" | "deflate";
 
 export type CompressionConfig =
   | true
   | {
-      /** Subset/ordering of supported encodings; default ["gzip", "deflate"]. */
+      /**
+       * Subset/ordering of supported encodings; default ["gzip", "deflate"].
+       * Brotli ("br") is explicit opt-in — list it to enable, e.g.
+       * ["br", "gzip"]; ordering breaks q-value ties (server preference).
+       */
       readonly encodings?: ReadonlyArray<CompressionEncoding>;
       /** Bodies at or below this byte length pass through; default 1024. */
       readonly minSize?: number;
@@ -76,19 +82,19 @@ export function compileCompression(config: CompressionConfig): CompiledCompressi
   if (config.encodings !== undefined) {
     if (!Array.isArray(config.encodings) || config.encodings.length === 0) {
       throw diagnostic("LUGAS_COMPRESSION_001", "defineApp(): compression.encodings must be a non-empty array", {
-        hint: 'supported encodings: "gzip", "deflate"',
+        hint: 'supported encodings: "br", "gzip", "deflate"',
         context: { key: "encodings" },
       });
     }
     for (const e of config.encodings) {
-      if (e !== "gzip" && e !== "deflate") {
+      if (e !== "br" && e !== "gzip" && e !== "deflate") {
         throw diagnostic("LUGAS_COMPRESSION_001", `defineApp(): unsupported compression encoding '${String(e)}'`, {
-          hint: 'native codecs only: "gzip", "deflate" (no brotli — it would need a dependency)',
+          hint: 'native codecs only: "br", "gzip", "deflate"',
           context: { key: "encodings" },
         });
       }
     }
-    encodings = [...config.encodings];
+    encodings = [...new Set(config.encodings)];
   }
   let minSize = DEFAULT_MIN_SIZE;
   if (config.minSize !== undefined) {
@@ -113,27 +119,49 @@ export function compileCompression(config: CompressionConfig): CompiledCompressi
   return { encodings, minSize, types: new Set(types) };
 }
 
-/** One negotiated Accept-Encoding candidate. */
-type EncodingPreference = { readonly encoding: CompressionEncoding; readonly q: number };
-
-function parseAcceptEncoding(header: string | null): ReadonlyArray<EncodingPreference> {
-  if (header === null) return [];
-  const out: EncodingPreference[] = [];
+/**
+ * Picks the encoding for one Accept-Encoding header (RFC 9110 §12.5.3):
+ * highest q wins, q=0 excludes, `*` covers encodings not explicitly listed,
+ * and q ties break by the configured server-preference order — so
+ * encodings: ["br", "gzip"] means brotli whenever the client allows both.
+ */
+function negotiateEncoding(
+  compiled: CompiledCompression,
+  header: string | null,
+): { encoding: CompressionEncoding; identityAcceptable: boolean } | undefined {
+  if (header === null) return undefined;
+  const explicit = new Map<string, number>();
+  let wildcardQ: number | undefined;
   for (const part of header.split(",")) {
     const [token, ...params] = part.split(";");
     const name = token!.trim().toLowerCase();
-    if (name !== "gzip" && name !== "deflate" && name !== "*" && name !== "identity") continue;
+    if (name !== "br" && name !== "gzip" && name !== "deflate" && name !== "*" && name !== "identity") continue;
     let q = 1;
     for (const param of params) {
       const [key, value] = param.trim().split("=");
-      if (key === "q") {
+      if (key?.trim().toLowerCase() === "q") {
         const parsed = Number(value);
-        if (Number.isFinite(parsed)) q = parsed;
+        if (Number.isFinite(parsed)) q = Math.min(1, Math.max(0, parsed));
       }
     }
-    if (name === "gzip" || name === "deflate") out.push({ encoding: name, q });
+    if (name === "*") wildcardQ = q;
+    else if (!explicit.has(name)) explicit.set(name, q);
   }
-  return out.filter((p) => p.q > 0).sort((a, b) => b.q - a.q);
+  let best: CompressionEncoding | undefined;
+  let bestQ = 0;
+  for (const encoding of compiled.encodings) {
+    const q = explicit.get(encoding) ?? wildcardQ ?? 0;
+    if (q > bestQ) {
+      best = encoding;
+      bestQ = q;
+    }
+  }
+  if (best === undefined) return undefined;
+  // RFC 9110 §12.5.3: identity is acceptable unless explicitly refused
+  // (identity;q=0) or covered by *;q=0 with no explicit identity entry.
+  const identityQ = explicit.get("identity");
+  const identityAcceptable = identityQ !== undefined ? identityQ > 0 : wildcardQ !== 0;
+  return { encoding: best, identityAcceptable };
 }
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
@@ -156,7 +184,22 @@ function addEncodingVary(headers: Headers): void {
   headers.append("vary", "Accept-Encoding");
 }
 
+/**
+ * Brotli quality for dynamic responses: the zlib default (11) is tuned for
+ * static assets and costs ~100x the elapsed time of quality 5 for a few percent of
+ * size (scripts/bench-compression.ts). 5 keeps most of the size win over
+ * gzip at ~1.7-3.9x its elapsed encode time on the bench host.
+ */
+const BROTLI_QUALITY = 5;
+
 function encode(encoding: CompressionEncoding, bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  if (encoding === "br") {
+    const out = brotliCompressSync(bytes, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: BROTLI_QUALITY },
+    });
+    // Copy out of the pooled Buffer into a plain-ArrayBuffer view (CA-11).
+    return new Uint8Array(out);
+  }
   // Bun's gzip/deflate return a fresh buffer over a plain ArrayBuffer; the
   // default ArrayBufferLike type is wider than the runtime fact, and DOM-lib
   // consumers need the exact view for BodyInit (CA-11 consumer truth).
@@ -192,13 +235,23 @@ export async function applyCompression(
     return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
   }
 
-  const preferences = parseAcceptEncoding(request.headers.get("accept-encoding"));
-  const chosen = preferences.find((p) => compiled.encodings.includes(p.encoding));
-  if (chosen === undefined) {
+  const negotiated = negotiateEncoding(compiled, request.headers.get("accept-encoding"));
+  if (negotiated === undefined) {
     return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
   }
-  headers.set("content-encoding", chosen.encoding);
-  const encoded = encode(chosen.encoding, bytes);
+  const encoded = encode(negotiated.encoding, bytes);
+  // Encoding only wins when it actually shrinks the body; incompressible
+  // payloads (already-minified/random) pass through identity instead of
+  // paying bytes + CPU for a larger response — unless the client refused
+  // identity, in which case the negotiated coding is owed even if larger.
+  if (encoded.byteLength >= bytes.byteLength && negotiated.identityAcceptable) {
+    return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
+  }
+  headers.set("content-encoding", negotiated.encoding);
+  // The handler's Content-Length described the identity body; the wire body
+  // is now a different length. Drop it and let the transport frame the
+  // encoded bytes (a stale value truncates/hangs keep-alive clients).
+  headers.delete("content-length");
   return new Response(encoded, { status: response.status, statusText: response.statusText, headers });
 }
 

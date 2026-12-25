@@ -11,7 +11,7 @@ tags:
 
 # Compression and ETag
 
-Two opt-in response policies make an API bandwidth- and round-trip-efficient: `compression` negotiates gzip/deflate over pipeline responses using Bun's native codecs, and `etag` computes content validators and answers conditional requests with `304`. Both follow the `secureHeaders` pattern — app-level, declaration-time validated, byte-identical passthrough when a skip rule applies. See [ADR-0033](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0033-compression-etag.md).
+Two opt-in response policies make an API bandwidth- and round-trip-efficient: `compression` negotiates br/gzip/deflate over pipeline responses using native codecs (Bun gzip/deflate, built-in zlib brotli — zero dependencies), and `etag` computes content validators and answers conditional requests with `304`. Both follow the `secureHeaders` pattern — app-level, declaration-time validated, byte-identical passthrough when a skip rule applies. See [ADR-0033](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0033-compression-etag.md).
 
 ## Compression
 
@@ -19,9 +19,9 @@ Two opt-in response policies make an API bandwidth- and round-trip-efficient: `c
 import { defineApp } from "lugas";
 
 export default defineApp({
-  compression: true,                       // or fine-tune:
+  compression: true,                       // gzip/deflate; or fine-tune:
   // compression: {
-  //   encodings: ["gzip", "deflate"],     // native codecs only (no brotli — dependency)
+  //   encodings: ["br", "gzip"],          // brotli is explicit opt-in; order breaks q ties
   //   minSize: 1024,                      // bodies at/below pass through
   //   types: ["application/json", "text/html", "image/svg+xml"],  // +text/*, +application/*+json always
   // },
@@ -29,7 +29,7 @@ export default defineApp({
 });
 ```
 
-Negotiation honors `Accept-Encoding` q-values (highest preference wins; `q=0` excludes); no usable encoding means the response passes through uncompressed.
+Negotiation honors `Accept-Encoding` q-values (highest q wins; `q=0` excludes; `*` covers encodings not explicitly listed; q ties follow your configured `encodings` order); no usable encoding means the response passes through uncompressed. Brotli runs at quality 5 — tuned for dynamic responses, not the static-asset default 11 (`scripts/bench-compression.ts`: on this repo's bench host br-q5 was 18–49% smaller than gzip at ~1.7–3.9× gzip elapsed encode time, while q11 cost 40–200× q5 for a few more percent; re-run on your host). The default stays `["gzip", "deflate"]` so enabling compression never silently changes CPU profile — list `"br"` to opt in. A body that would not shrink (high-entropy payload above `minSize`) passes through identity rather than growing on the wire — unless the client refused identity (`identity;q=0`, or `*;q=0` with an explicit coding), in which case the negotiated coding is sent even if larger, and a handler-set `Content-Length` is dropped when encoding changes the wire length.
 
 **Structural skips** — each observable, each fail-open:
 
@@ -66,7 +66,7 @@ The response passes run innermost → outermost: handler → error policy → ga
 
 ## Deliberately not here (ADR-0033 non-goals)
 
-- **Brotli/zstd** — no native codec on the pinned Bun baseline; adding a dependency for it is against the zero-dependency rule. Revisit trigger: native support lands.
+- **Zstd** — no native codec wired yet; brotli landed via the runtime's built-in zlib (ADR-0033 revisit trigger, zero dependencies).
 - **Streaming compression** — SSE is structurally excluded; buffered JSON bodies gain nothing from chunked transforms.
 - **`Last-Modified`/`Cache-Control` policy** — cache directives are the application's; set headers in handlers and they pass through.
 - **Request-body decompression** — the [body budget](./body-limits.md) owns inbound bytes.
