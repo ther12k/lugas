@@ -36,8 +36,16 @@ user-visible gain. FetchSession is additive and user-visible.
   `{ idleTimeout, maxIdleSockets }`), `proxy` (URL string or `{ url }`),
   `tls` (ca/cert/key/passphrase/serverName/rejectUnauthorized/
   checkServerIdentity), `unix` socket path.
-- Fail-closed: invalid options throw a `bunFetchSession():` diagnostic
-  before any request; when `Bun.FetchSession` is unavailable (Bun < 1.4.3
+- Fail-closed, with a split validation contract (wording corrected
+  2026-12-26, Dot P3 on #506): Lugas validates only the options shape
+  it owns — `options` object, `keepAlive` boolean or positive finite
+  `idleTimeout`/`maxIdleSockets`, `proxy` URL string or `{ url }` with
+  a parseable URL, non-empty `unix` — and those throw a
+  `bunFetchSession():` diagnostic before any request. `tls` fields,
+  unknown top-level keys, and extra keys inside `proxy`/`keepAlive`
+  are passed through to the native constructor; their validation is
+  Bun's and malformed values surface as native errors. When
+  `Bun.FetchSession` is unavailable (Bun < 1.4.3
   or non-Bun runtime) it throws instead of silently falling back to global
   fetch, so pool/proxy/TLS isolation is never quietly lost.
 - `close()` follows Bun semantics: drops idle pooled connections,

@@ -73,6 +73,7 @@
     "release:package:rehearse": "bun run scripts/release/package-beta.ts",
     "verify:compatibility-report": "bun run scripts/verify-compatibility-report.ts",
     "typecheck:parity": "bun run scripts/typecheck-parity.ts",
+    "packaging:evidence:bun15": "bun run scripts/packaging-bun15-evidence.ts",
     "bench:typecheck:bun15": "bun run scripts/bench-typecheck-bun15.ts"
   },
   "devDependencies": {
