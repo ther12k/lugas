@@ -121,7 +121,7 @@ export async function readBodyBytes(
     return bytes.byteLength > budget ? false : bytes;
   }
   const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let received = 0;
   for (;;) {
     const { done, value } = await reader.read();
@@ -140,6 +140,10 @@ export async function readBodyBytes(
     // and a Bun Buffer's slice() would only create another view.
     chunks.push(new Uint8Array(value));
   }
+  // Single chunk (the common small-JSON case): the snapshot above is
+  // already an owned copy, so return it instead of allocating and
+  // copying a second time into a concat buffer.
+  if (chunks.length === 1) return chunks[0]!;
   const bytes = new Uint8Array(received);
   let offset = 0;
   for (const chunk of chunks) {
