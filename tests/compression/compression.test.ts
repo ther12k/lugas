@@ -162,32 +162,41 @@ describe("compression", () => {
   });
 
   test("identity refused: negotiated coding owed even when it grows the body", async () => {
-    let seed = 7;
-    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-    const noise = Array.from({ length: 2048 }, () => String.fromCharCode(33 + Math.floor(rand() * 94))).join("");
-    const noiseApp = defineApp({
+    // One byte at minSize 0: the gzip frame alone exceeds the body, so the
+    // growth branch is exercised by construction (asserted, not assumed —
+    // a high-entropy fixture can still shrink and would prove nothing).
+    const tiny = "x";
+    expect(Bun.gzipSync(new TextEncoder().encode(tiny)).byteLength).toBeGreaterThan(tiny.length);
+    const tinyApp = defineApp({
       compression: { encodings: ["gzip"], minSize: 0 },
       routes: {
-        "/noise": {
+        "/tiny": {
           GET: route({
-            handler: () => new Response(noise, { headers: { "content-type": "text/plain" } }),
+            handler: () => new Response(tiny, { headers: { "content-type": "text/plain" } }),
           }),
         },
       },
     });
-    const server = createTestServer(noiseApp);
+    const server = createTestServer(tinyApp);
     try {
-      const explicit = await server.fetch("/noise", {
+      // Identity acceptable: no-shrink fallback passes through unencoded.
+      const ordinary = await server.fetch("/tiny", {
+        headers: { "accept-encoding": "gzip" },
+      });
+      expect(ordinary.headers.get("content-encoding")).toBeNull();
+      expect(await ordinary.text()).toBe(tiny);
+      // Identity refused: the negotiated coding is owed even though larger.
+      const explicit = await server.fetch("/tiny", {
         headers: { "accept-encoding": "gzip, identity;q=0" },
       });
       expect(explicit.headers.get("content-encoding")).toBe("gzip");
-      expect(await explicit.text()).toBe(noise);
+      expect(await explicit.text()).toBe(tiny);
       // *;q=0 with an explicit permitted coding also refuses identity.
-      const wildcard = await server.fetch("/noise", {
+      const wildcard = await server.fetch("/tiny", {
         headers: { "accept-encoding": "*;q=0, gzip" },
       });
       expect(wildcard.headers.get("content-encoding")).toBe("gzip");
-      expect(await wildcard.text()).toBe(noise);
+      expect(await wildcard.text()).toBe(tiny);
     } finally {
       await server.stop();
     }
