@@ -87,7 +87,7 @@ export function armArgv(arm: "tsc" | "bun-check", project: string): readonly str
 
 /** TS diagnostic codes (TS2322, ...) mentioned in checker output. */
 export function diagnosticCodes(output: string): ReadonlySet<string> {
-  return new Set(output.match(/TS\d+/g) ?? []);
+  return new Set((output.match(/error (TS\d+)/g) ?? []).map((m) => m.slice(6)));
 }
 
 export function median(samples: readonly number[]): number {

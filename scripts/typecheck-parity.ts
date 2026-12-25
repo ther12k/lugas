@@ -100,7 +100,7 @@ try {
     const result = runArm(armArgv(arm, project));
     const codes = diagnosticCodes(result.output);
     codeSets[arm] = codes;
-    codeCounts[arm] = (result.output.match(/TS\d+/g) ?? []).length;
+    codeCounts[arm] = (result.output.match(/error TS\d+/g) ?? []).length;
     const mentionsFixture = result.output.includes("fixture.ts");
     console.log(
       `injected ${arm}: exit ${result.exitCode}, codes ${[...codes].sort().join(" ") || "(none)"}`,
@@ -123,7 +123,7 @@ try {
   const bunCodes = [...(codeSets["bun-check"] ?? [])].sort().join(" ");
   if (tscCodes !== bunCodes || codeCounts["tsc"] !== codeCounts["bun-check"]) {
     failures += 1;
-    console.log(`  FAIL: diagnostic code sets diverge tsc=[${tscCodes}] bun-check=[${bunCodes}]`);
+    console.log(`  FAIL: diagnostic codes diverge tsc=[${tscCodes}]x${codeCounts["tsc"]} bun-check=[${bunCodes}]x${codeCounts["bun-check"]}`);
   } else {
     console.log(`  OK: identical diagnostic codes [${tscCodes}] x${codeCounts["tsc"]} each arm`);
   }
