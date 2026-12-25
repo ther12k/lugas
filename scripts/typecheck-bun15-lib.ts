@@ -85,11 +85,6 @@ export function armArgv(arm: "tsc" | "bun-check", project: string): readonly str
     : [BUN_BIN, "check", "--no-script", "--no-pretty", "-p", project];
 }
 
-/** TS diagnostic codes (TS2322, ...) mentioned in checker output. */
-export function diagnosticCodes(output: string): ReadonlySet<string> {
-  return new Set((output.match(/error (TS\d+)/g) ?? []).map((m) => m.slice(6)));
-}
-
 export function median(samples: readonly number[]): number {
   const sorted = [...samples].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);

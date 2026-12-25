@@ -19,7 +19,6 @@ import {
   SCOPES,
   armArgv,
   bunVersion,
-  diagnosticCodes,
   requireBun15,
   requireDist,
   runArm,
@@ -56,14 +55,63 @@ export const parityTree = routeTree(parityClient, { "/plain": ["put"] });
 export const parityImported = parityMissingExport;
 `;
 
-/** Diagnostic code each injected class must produce in BOTH arms. */
-const EXPECTED: readonly { readonly label: string; readonly codes: readonly string[] }[] = [
-  { label: "return-type mismatch", codes: ["TS2322"] },
-  { label: "excess property", codes: ["TS2353", "TS2561"] },
-  { label: "strict null check", codes: ["TS18048", "TS2532"] },
-  { label: "routeTree descriptor mismatch", codes: ["TS2345", "TS2322", "TS2769"] },
-  { label: "invalid import", codes: ["TS2305", "TS2724"] },
+/**
+ * Each injected class is bound to its fixture line (found by marker, so
+ * fixture edits move expectations with it) plus allowed diagnostic
+ * codes. Global code-set matching is NOT enough: TS2322 covers both
+ * the return and routeTree classes, so omitting one must still fail.
+ */
+const EXPECTED: readonly {
+  readonly label: string;
+  readonly marker: string;
+  readonly codes: readonly string[];
+  readonly fix: readonly [string, string];
+}[] = [
+  { label: "return-type mismatch", marker: 'return "not-a-number"', codes: ["TS2322"], fix: ['return "not-a-number"', "return 42"] },
+  { label: "excess property", marker: "extra: true", codes: ["TS2353", "TS2561"], fix: [', extra: true', ""] },
+  { label: "strict null check", marker: "parityMaybe.length", codes: ["TS18048", "TS2532"], fix: ["parityMaybe.length", "(parityMaybe?.length ?? 0)"] },
+  { label: "routeTree descriptor mismatch", marker: '["put"]', codes: ["TS2345", "TS2322", "TS2769"], fix: ['["put"]', '["get"]'] },
+  { label: "invalid import", marker: "parityMissingExport } from", codes: ["TS2305", "TS2724"], fix: ['import { parityMissingExport } from "../src/client/index";', "const parityMissingExport = 1;"] },
 ];
+
+const fixtureLines = FIXTURE.split("\n");
+function expectedLine(marker: string): number {
+  const index = fixtureLines.findIndex((line) => line.includes(marker));
+  if (index < 0) throw new Error(`fixture marker not found: ${marker}`);
+  return index + 1;
+}
+
+interface Diagnostic { readonly file: string; readonly line: number; readonly code: string }
+
+function parseDiagnostics(output: string): Diagnostic[] {
+  const found: Diagnostic[] = [];
+  for (const match of output.matchAll(/^(.+?)\((\d+),\d+\): error (TS\d+):/gm)) {
+    found.push({ file: match[1] as string, line: Number(match[2]), code: match[3] as string });
+  }
+  return found;
+}
+
+/**
+ * Exact evidence contract: precisely the five expected diagnostics,
+ * each at its fixture line with an allowed code, nothing extra in the
+ * fixture or elsewhere. Returns problem labels (empty = pass).
+ */
+function evaluateDiagnostics(output: string): string[] {
+  const diagnostics = parseDiagnostics(output);
+  const problems: string[] = [];
+  for (const expected of EXPECTED) {
+    const line = expectedLine(expected.marker);
+    const hit = diagnostics.some(
+      (d) => d.file.endsWith("fixture.ts") && d.line === line && expected.codes.includes(d.code),
+    );
+    if (!hit) problems.push(`missing ${expected.label} at fixture.ts:${line} (${expected.codes.join("|")})`);
+  }
+  if (diagnostics.length !== EXPECTED.length) {
+    problems.push(`expected exactly ${EXPECTED.length} diagnostics, got ${diagnostics.length}: ` +
+      diagnostics.map((d) => `${d.file}:${d.line} ${d.code}`).join(", "));
+  }
+  return problems;
+}
 
 requireBun15();
 requireDist();
@@ -94,39 +142,38 @@ try {
     }),
   );
   const project = join(overlay, "tsconfig.json");
-  const codeSets: Record<string, ReadonlySet<string>> = {};
-  const codeCounts: Record<string, number> = {};
+  const runInjected = (arm: "tsc" | "bun-check") => runArm(armArgv(arm, project));
   for (const arm of ["tsc", "bun-check"] as const) {
-    const result = runArm(armArgv(arm, project));
-    const codes = diagnosticCodes(result.output);
-    codeSets[arm] = codes;
-    codeCounts[arm] = (result.output.match(/error TS\d+/g) ?? []).length;
-    const mentionsFixture = result.output.includes("fixture.ts");
+    const result = runInjected(arm);
+    const problems = evaluateDiagnostics(result.output);
     console.log(
-      `injected ${arm}: exit ${result.exitCode}, codes ${[...codes].sort().join(" ") || "(none)"}`,
+      `injected ${arm}: exit ${result.exitCode}, diagnostics ` +
+        parseDiagnostics(result.output).map((d) => `fixture.ts:${d.line} ${d.code}`).join(", "),
     );
-    if (result.exitCode === 0 || !mentionsFixture) {
+    if (result.exitCode === 0) problems.push("expected non-zero exit");
+    for (const problem of problems) {
       failures += 1;
-      console.log(`  FAIL: expected non-zero exit naming fixture.ts\n${result.output.slice(-2000)}`);
+      console.log(`  FAIL ${arm}: ${problem}`);
     }
-    for (const expected of EXPECTED) {
-      const hit = expected.codes.some((code) => codes.has(code));
-      if (!hit) {
+    if (problems.length === 0) console.log(`  OK ${arm}: all 5 classes at exact fixture lines, no extras`);
+  }
+  // Mutation self-test: fixing any single class must make the checker
+  // reject BOTH arms (proves no class is masked by another's code).
+  for (const expected of EXPECTED) {
+    writeFileSync(join(overlay, "fixture.ts"), FIXTURE.replace(expected.fix[0], expected.fix[1]));
+    for (const arm of ["tsc", "bun-check"] as const) {
+      const result = runInjected(arm);
+      const problems = evaluateDiagnostics(result.output);
+      const caught = problems.some((problem) => problem.includes(expected.label));
+      if (!caught) {
         failures += 1;
-        console.log(`  FAIL ${arm}: ${expected.label} not reported (wanted ${expected.codes.join("|")})`);
+        console.log(`  FAIL mutation ${arm}: omitting ${expected.label} was not caught`);
       } else {
-        console.log(`  OK ${arm}: ${expected.label}`);
+        console.log(`  OK mutation ${arm}: omitting ${expected.label} is caught`);
       }
     }
   }
-  const tscCodes = [...(codeSets["tsc"] ?? [])].sort().join(" ");
-  const bunCodes = [...(codeSets["bun-check"] ?? [])].sort().join(" ");
-  if (tscCodes !== bunCodes || codeCounts["tsc"] !== codeCounts["bun-check"]) {
-    failures += 1;
-    console.log(`  FAIL: diagnostic codes diverge tsc=[${tscCodes}]x${codeCounts["tsc"]} bun-check=[${bunCodes}]x${codeCounts["bun-check"]}`);
-  } else {
-    console.log(`  OK: identical diagnostic codes [${tscCodes}] x${codeCounts["tsc"]} each arm`);
-  }
+  writeFileSync(join(overlay, "fixture.ts"), FIXTURE);
 } finally {
   rmSync(overlay, { recursive: true, force: true });
 }

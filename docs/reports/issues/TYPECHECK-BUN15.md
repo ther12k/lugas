@@ -12,8 +12,11 @@ Method (scripts/typecheck-parity.ts, scripts/bench-typecheck-bun15.ts):
 - Parity: clean tree must exit 0 in both arms/scopes; a temp overlay
   fixture injects five error classes (return-type mismatch, excess
   property, strict null check, `routeTree` descriptor mismatch, invalid
-  import) and both arms must exit non-zero naming the fixture with the
-  expected diagnostic codes, identical code set and count.
+  import) and both arms must report exactly those five diagnostics,
+  each bound to its fixture line with an allowed code, nothing extra.
+  A mutation self-test fixes each class in turn and requires the
+  checker to reject both arms every time, so no class can be masked
+  by another class sharing its code (TS2322 covers two classes).
 - Timing: 7 interleaved rounds, arm order alternates per round, cold
   (no `--incremental`, `.tsbuildinfo` removed before each run), raw
   samples with median/min/p95. Host: shared VM, linux 7.0.0-58-generic
@@ -25,9 +28,10 @@ Method (scripts/typecheck-parity.ts, scripts/bench-typecheck-bun15.ts):
 ## Parity result: PASS
 
 Clean full-tree and src-only exit 0 in both arms (410 files full-tree).
-Injected fixture: both arms exit 1 with identical diagnostics
-TS18048, TS2305, TS2322 (x2: return mismatch + routeTree descriptor),
-TS2353 — 5 diagnostics each arm, no divergence. No false positive from
+Injected fixture: both arms exit 1 with identical line-bound
+diagnostics TS18048, TS2305, TS2322 (x2: return mismatch + routeTree
+descriptor, distinct fixture lines), TS2353 — exactly 5 each arm, and
+all 10 mutation runs (5 classes x 2 arms) are caught. No false positive from
 `@ts-expect-error` sites in the suite, no include/exclude mismatch.
 
 ## Timing result (7 rounds, ms)

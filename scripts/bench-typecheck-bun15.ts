@@ -66,6 +66,7 @@ console.log(
 let armErrors = 0;
 for (const scope of SCOPES) {
   const samples: Record<"tsc" | "bun-check", number[]> = { tsc: [], "bun-check": [] };
+  let scopeErrors = 0;
   for (let round = 0; round < rounds; round += 1) {
     const order = round % 2 === 0 ? (["tsc", "bun-check"] as const) : (["bun-check", "tsc"] as const);
     for (const arm of order) {
@@ -73,6 +74,7 @@ for (const scope of SCOPES) {
       const result = runArm(armArgv(arm, scope.project));
       if (result.exitCode !== 0) {
         armErrors += 1;
+        scopeErrors += 1;
         console.error(`ERROR ${scope.name} ${arm} round ${round}: exit ${result.exitCode}\n${result.output.slice(-1500)}`);
       }
       samples[arm].push(result.ms);
@@ -84,6 +86,12 @@ for (const scope of SCOPES) {
       `${scope.name} ${arm}: median ${Math.round(median(cell))}ms min ${Math.round(Math.min(...cell))}ms ` +
         `p95 ${Math.round(p95(cell))}ms raw [${cell.map((ms) => Math.round(ms)).join(", ")}]`,
     );
+  }
+  if (scopeErrors > 0) {
+    // A failed arm can return fast; its samples must never produce a
+    // budget PASS or speedup. --log-only still exits 0, labelled INVALID.
+    console.log(`${scope.name} verdict: INVALID (${scopeErrors} failed arm run(s); medians above are not evidence)`);
+    continue;
   }
   const bunMedian = median(samples["bun-check"]);
   const tscMedian = median(samples.tsc);
