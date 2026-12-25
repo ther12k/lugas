@@ -6,6 +6,17 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Added
 
+- Reference app single-binary build on Bun 1.5:
+  `bun run example:reference:aot` compiles
+  `examples/reference-app/server.ts` with
+  `bun build --compile --aot --trim` (no `.env`/`bunfig.toml` autoload)
+  to `dist-aot/lugas-reference`, with `example:reference:aot:smoke`
+  route/body-budget/SIGTERM checks, an `example:reference:aot:bench`
+  size/startup/RSS measurement script, and a parallel CI `aot-smoke`
+  job pinned to Bun 1.5.0. Loopback bind and the 1 MiB body budget are
+  unchanged in the binary. This is Bun runtime packaging, not a Lugas
+  AOT application compiler (ADR-0013); the supported baseline remains
+  Bun 1.4.x.
 - Opt-in `csrfGuard()` and `websocketOriginGuard()` for cookie-authenticated
   browser endpoints. Both enforce an explicit trusted-origin allowlist and reject
   disallowed requests with `403` Problem Details, independently of authentication
