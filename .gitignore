@@ -6,6 +6,7 @@ node_modules/
 
 # Build output and coverage
 dist/
+dist-aot/
 build/
 coverage/
 *.tsbuildinfo

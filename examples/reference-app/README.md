@@ -43,6 +43,54 @@ Run the reference app test suite:
 bun test examples/reference-app/reference-app.test.ts
 ```
 
+## Single binary (Bun 1.5 `--compile --aot --trim`)
+
+The reference app also builds as one standalone executable with Bun 1.5's
+compile pipeline. This is Bun runtime packaging, not a Lugas AOT
+application compiler (ADR-0013 still stands: Lugas generates no handler
+source and needs no build step). `--aot` and `--trim` are experimental
+Bun 1.5 flags; the repo's supported baseline stays Bun 1.4.x, so this
+path is opt-in and pinned to Bun 1.5.0 in CI.
+
+```bash
+bun run example:reference:aot         # -> dist-aot/lugas-reference
+bun run example:reference:aot:smoke   # spawn binary, check routes, SIGTERM
+./dist-aot/lugas-reference            # serves on 127.0.0.1:3000 by default
+PORT=4000 ./dist-aot/lugas-reference  # HOST=0.0.0.0 only if explicitly wanted
+```
+
+Security defaults are unchanged in the binary: loopback bind unless
+`HOST` is set, the framework 1 MiB JSON body budget still rejects
+oversized bodies with `413`, and the build passes
+`--no-compile-autoload-dotenv --no-compile-autoload-bunfig` so the
+executable does not pick up `.env`/`bunfig.toml` from the working
+directory. Auth and notes remain in-memory demo state.
+
+The smoke script verifies the loopback default, `/`, typed `/health`,
+`/preview`, `/openapi.json`, typed register/notes CRUD over a real
+socket, the `413` body budget, and clean `SIGTERM` exit. CI runs it as
+a separate `aot-smoke` job (Bun 1.5.0, ubuntu) in parallel with the
+main verify gate.
+
+Measured locally (shared VM, linux x64, AMD EPYC 9D25, 4 logical CPUs,
+Bun 1.5.0, 7 interleaved rounds; startup = spawn → first `GET /health`
+200, RSS right after that response; reproduce with
+`bun run example:reference:aot:bench`):
+
+| variant | binary size | startup median (min) | RSS median |
+| --- | ---: | ---: | ---: |
+| jit (`bun run server.ts`) | — | 139 ms (125 ms) | 56.5 MiB |
+| compile (plain) | 161.5 MB | 117 ms (99 ms) | 34.3 MiB |
+| compile `--aot` | 80.2 MB | 82 ms (72 ms) | 36.4 MiB |
+| compile `--aot --trim` | 62.5 MB | 81 ms (73 ms) | 30.9 MiB |
+
+Trim keeps APIs reachable through `eval`/`new Function` (Zod) and
+dynamic code paths, per the build log; the smoke suite above is the
+evidence that the trimmed binary still serves every reference route.
+If a future Bun trim regression appears, drop `--trim` (and then
+`--aot`) from `example:reference:aot` — plain `--compile` is the
+fallback and needs no code changes.
+
 ## Typed `routeTree` client
 
 `createReferenceTree(baseUrl)` builds a typed tree over a subset of the Notes API using an explicit route descriptor. It uses the default global `fetch` when no transport is supplied. For example, with `tree = createReferenceTree(baseUrl)`, call `tree.health.get()` or `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over a loopback HTTP socket without injecting `fetch`.

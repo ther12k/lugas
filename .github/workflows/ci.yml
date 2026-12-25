@@ -19,3 +19,19 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run verify
+
+  # AOT single-binary smoke for the reference app. Separate job pinned to
+  # Bun 1.5.0 (the --aot/--trim compile flags do not exist in the 1.4.x
+  # baseline that `verify` enforces), running in parallel so it does not
+  # slow the main verify gate.
+  aot-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run example:reference:aot
+      - run: bun run example:reference:aot:smoke
+      - run: ls -la dist-aot/

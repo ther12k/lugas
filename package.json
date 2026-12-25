@@ -51,6 +51,9 @@
   ],
   "scripts": {
     "example:reference": "bun run examples/reference-app/server.ts",
+    "example:reference:aot": "bun build --compile --aot --trim --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist-aot/lugas-reference examples/reference-app/server.ts",
+    "example:reference:aot:smoke": "bun run examples/reference-app/aot-smoke.ts",
+    "example:reference:aot:bench": "bun run scripts/bench-aot-reference.ts",
     "versions": "bun --version && tsc --version",
     "build:dist": "bun run scripts/release/build-dist.ts",
     "build:browser-client": "bun run scripts/release/build-browser-client.ts",
