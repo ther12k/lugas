@@ -1,7 +1,7 @@
 /**
  * Paired compression bench (ADR-0033 amendment): identity vs gzip vs
- * brotli q5 on realistic dynamic payloads. Interleaved rounds, median
- * reported, host-labelled — evidence for the brotli quality choice, not a
+ * brotli q5 on realistic dynamic payloads. Codecs interleaved with
+ * rotating order per round, elapsed-time median reported, host-labelled — evidence for the brotli quality choice, not a
  * marketing claim. Run: bun run scripts/bench-compression.ts
  */
 import { brotliCompressSync, constants } from "node:zlib";
@@ -46,16 +46,23 @@ for (const [name, payload] of [
   ["html-table", htmlPayload()],
 ] as const) {
   console.log(`\n${name}: identity ${payload.byteLength} B`);
-  for (const [codec, fn] of Object.entries(CODECS)) {
-    const times: number[] = [];
-    let size = 0;
-    for (let round = 0; round < 15; round++) {
+  const entries = Object.entries(CODECS);
+  const times = new Map(entries.map(([codec]) => [codec, [] as number[]]));
+  const sizes = new Map<string, number>();
+  for (let round = 0; round < 15; round++) {
+    // Rotate codec order each round so no codec systematically runs first
+    // (warm cache) or last (thermal/GC drift) — paired interleaving.
+    const rotated = entries.map((_, i) => entries[(i + round) % entries.length]!);
+    for (const [codec, fn] of rotated) {
       const t = performance.now();
-      size = fn(payload).byteLength;
-      times.push(performance.now() - t);
+      sizes.set(codec, fn(payload).byteLength);
+      times.get(codec)!.push(performance.now() - t);
     }
+  }
+  for (const [codec] of entries) {
+    const size = sizes.get(codec)!;
     console.log(
-      `  ${codec.padEnd(7)} ${String(size).padStart(7)} B  ${(100 * (1 - size / payload.byteLength)).toFixed(1)}% smaller  median ${median(times).toFixed(3)} ms`,
+      `  ${codec.padEnd(7)} ${String(size).padStart(7)} B  ${(100 * (1 - size / payload.byteLength)).toFixed(1)}% smaller  elapsed median ${median(times.get(codec)!).toFixed(3)} ms`,
     );
   }
 }

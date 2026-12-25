@@ -161,6 +161,38 @@ describe("compression", () => {
     }
   });
 
+  test("identity refused: negotiated coding owed even when it grows the body", async () => {
+    let seed = 7;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const noise = Array.from({ length: 2048 }, () => String.fromCharCode(33 + Math.floor(rand() * 94))).join("");
+    const noiseApp = defineApp({
+      compression: { encodings: ["gzip"], minSize: 0 },
+      routes: {
+        "/noise": {
+          GET: route({
+            handler: () => new Response(noise, { headers: { "content-type": "text/plain" } }),
+          }),
+        },
+      },
+    });
+    const server = createTestServer(noiseApp);
+    try {
+      const explicit = await server.fetch("/noise", {
+        headers: { "accept-encoding": "gzip, identity;q=0" },
+      });
+      expect(explicit.headers.get("content-encoding")).toBe("gzip");
+      expect(await explicit.text()).toBe(noise);
+      // *;q=0 with an explicit permitted coding also refuses identity.
+      const wildcard = await server.fetch("/noise", {
+        headers: { "accept-encoding": "*;q=0, gzip" },
+      });
+      expect(wildcard.headers.get("content-encoding")).toBe("gzip");
+      expect(await wildcard.text()).toBe(noise);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test("identity fallback with identity encoding; Vary still present", async () => {
     const server = createTestServer(app({ compression: true }));
     try {

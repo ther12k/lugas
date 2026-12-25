@@ -128,14 +128,14 @@ export function compileCompression(config: CompressionConfig): CompiledCompressi
 function negotiateEncoding(
   compiled: CompiledCompression,
   header: string | null,
-): CompressionEncoding | undefined {
+): { encoding: CompressionEncoding; identityAcceptable: boolean } | undefined {
   if (header === null) return undefined;
   const explicit = new Map<string, number>();
   let wildcardQ: number | undefined;
   for (const part of header.split(",")) {
     const [token, ...params] = part.split(";");
     const name = token!.trim().toLowerCase();
-    if (name !== "br" && name !== "gzip" && name !== "deflate" && name !== "*") continue;
+    if (name !== "br" && name !== "gzip" && name !== "deflate" && name !== "*" && name !== "identity") continue;
     let q = 1;
     for (const param of params) {
       const [key, value] = param.trim().split("=");
@@ -156,7 +156,12 @@ function negotiateEncoding(
       bestQ = q;
     }
   }
-  return best;
+  if (best === undefined) return undefined;
+  // RFC 9110 §12.5.3: identity is acceptable unless explicitly refused
+  // (identity;q=0) or covered by *;q=0 with no explicit identity entry.
+  const identityQ = explicit.get("identity");
+  const identityAcceptable = identityQ !== undefined ? identityQ > 0 : wildcardQ !== 0;
+  return { encoding: best, identityAcceptable };
 }
 
 const BODYLESS_STATUSES = new Set([204, 205, 304]);
@@ -181,9 +186,9 @@ function addEncodingVary(headers: Headers): void {
 
 /**
  * Brotli quality for dynamic responses: the zlib default (11) is tuned for
- * static assets and costs ~10-40x the CPU of quality 5 for a few percent of
- * size (scripts/bench-compression.ts). 5 keeps the size win over gzip at
- * comparable encode cost.
+ * static assets and costs ~100x the elapsed time of quality 5 for a few percent of
+ * size (scripts/bench-compression.ts). 5 keeps most of the size win over
+ * gzip at ~1.7-3.9x its elapsed encode time on the bench host.
  */
 const BROTLI_QUALITY = 5;
 
@@ -230,18 +235,19 @@ export async function applyCompression(
     return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
   }
 
-  const chosen = negotiateEncoding(compiled, request.headers.get("accept-encoding"));
-  if (chosen === undefined) {
+  const negotiated = negotiateEncoding(compiled, request.headers.get("accept-encoding"));
+  if (negotiated === undefined) {
     return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
   }
-  const encoded = encode(chosen, bytes);
+  const encoded = encode(negotiated.encoding, bytes);
   // Encoding only wins when it actually shrinks the body; incompressible
   // payloads (already-minified/random) pass through identity instead of
-  // paying bytes + CPU for a larger response.
-  if (encoded.byteLength >= bytes.byteLength) {
+  // paying bytes + CPU for a larger response — unless the client refused
+  // identity, in which case the negotiated coding is owed even if larger.
+  if (encoded.byteLength >= bytes.byteLength && negotiated.identityAcceptable) {
     return new Response(bytes, { status: response.status, statusText: response.statusText, headers });
   }
-  headers.set("content-encoding", chosen);
+  headers.set("content-encoding", negotiated.encoding);
   // The handler's Content-Length described the identity body; the wire body
   // is now a different length. Drop it and let the transport frame the
   // encoded bytes (a stale value truncates/hangs keep-alive clients).

@@ -23,11 +23,12 @@ remains `["gzip", "deflate"]`; brotli is explicit opt-in
   when encoding would not shrink the body, stale handler `Content-Length`
   dropped on encoded responses.
 - `src/core/app.ts` (adjacent comment only).
-- `tests/compression/compression.test.ts` — 5 new tests: br never selected by
+- `tests/compression/compression.test.ts` — 6 new tests: br never selected by
   default config; br wire round-trip via `decompress:false` +
   `brotliDecompressSync`, smaller than gzip, declared length matches wire;
   q-beats-order / tie-by-order / wildcard / `*;q=0`; stale Content-Length;
-  incompressible passthrough. Invalid-config case now `["zstd"]`.
+  incompressible passthrough; identity-refused (`identity;q=0` and
+  `*;q=0, gzip`) still owes the negotiated coding. Invalid-config `["zstd"]`.
 - `scripts/bench-compression.ts` — paired interleaved bench, median, host-labelled.
 - `docs/compression.md`, `docs/api-reference.md`,
   `docs/okf/decisions/0033-compression-etag.md` (amendment),
@@ -41,19 +42,20 @@ remains `["gzip", "deflate"]`; brotli is explicit opt-in
 - Negotiation correctness: q, wildcard, tie-break tests above.
 - No double-encode, no SSE buffering: existing structural tests green.
 
-## Bench (paired, median of 15 interleaved rounds)
+## Bench (paired interleaved, rotating codec order, elapsed-time median of 15 rounds)
 
 Host: AMD EPYC 9D25 x4, bun 1.4.4 (local; CI runs the pinned baseline).
 `bun run scripts/bench-compression.ts`:
 
 | payload | identity | gzip | br-q5 | br-q11 |
 |---|---|---|---|---|
-| json-100rows | 12570 B | 1874 B / 0.077 ms | 1543 B / 0.212 ms | 1322 B / 24.0 ms |
-| json-1000rows | 128572 B | 18401 B / 1.500 ms | 13963 B / 2.212 ms | 9988 B / 318 ms |
-| html-table | 17552 B | 2058 B / 0.209 ms | 1057 B / 0.344 ms | 1057 B / 26.3 ms |
+| json-100rows | 12570 B | 1874 B / 0.166 ms | 1543 B / 0.645 ms | 1322 B / 25.3 ms |
+| json-1000rows | 128572 B | 18401 B / 1.456 ms | 13963 B / 3.023 ms | 9988 B / 599 ms |
+| html-table | 17552 B | 2058 B / 0.230 ms | 1057 B / 0.395 ms | 1057 B / 61.0 ms |
 
-br-q5: 18–49% smaller than gzip at ~1.5–2.8× encode CPU. q11 rejected for
-dynamic responses (~100× CPU). No cross-host or Bun-1.5 speedup claim made.
+br-q5: 18–49% smaller than gzip at ~1.7–3.9× elapsed encode time on this
+shared host (wall-clock medians, not CPU accounting; small-payload ratios
+are noise-sensitive). q11 rejected for dynamic responses (40–200× q5 elapsed). No cross-host or Bun-1.5 speedup claim made.
 
 ## Security considerations
 
@@ -72,6 +74,6 @@ minSize + compressible-type allowlist unchanged.
 
 ## Verification
 
-- `bun test tests/compression/compression.test.ts` — 32 pass.
+- `bun test tests/compression/compression.test.ts` — 33 pass.
 - Full `bun run verify` + exact-head CI recorded on the PR.
 - Publish/tag/dist-tag: HOLD (owner gate, unchanged).
