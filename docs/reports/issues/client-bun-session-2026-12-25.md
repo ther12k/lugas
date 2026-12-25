@@ -49,7 +49,7 @@ user-visible gain. FetchSession is additive and user-visible.
 
 ## Evidence
 
-- `tests/unit/client-bun-session.test.ts`: 5 tests — session fetch drives
+- `tests/unit/client-bun-session.test.ts`: 6 tests (5 run + 1 skip on Bun >= 1.4.3; inverse on the CI Bun 1.4.0 cells, where the fail-closed diagnostic is asserted instead) — session fetch drives
   `createClient` against a loopback `Bun.serve`, close idempotent + session
   usable after close, `keepAlive: false`, frozen handle, invalid options
   fail closed (keepAlive bounds, proxy shape/URL, empty unix), valid proxy

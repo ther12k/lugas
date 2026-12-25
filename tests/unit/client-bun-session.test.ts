@@ -11,8 +11,17 @@ const app = defineApp({
 });
 type API = AppContract<typeof app>;
 
+// Bun.FetchSession landed in Bun 1.4.3; the CI matrix also runs Bun 1.4.0,
+// where the session tests skip and the fail-closed diagnostic is asserted.
+const hasFetchSession =
+  typeof (globalThis as { Bun?: { FetchSession?: unknown } }).Bun?.FetchSession === "function";
+
 describe("bunFetchSession() (lugas/client/bun)", () => {
-  test("session fetch drives createClient against a loopback server; close is idempotent and session stays usable", async () => {
+  test.skipIf(hasFetchSession)("unavailable native API fails closed instead of falling back", () => {
+    expect(() => bunFetchSession()).toThrow("Bun.FetchSession is unavailable");
+    expect(() => bunFetchSession()).toThrow("refusing to fall back to global fetch");
+  });
+  test.skipIf(!hasFetchSession)("session fetch drives createClient against a loopback server; close is idempotent and session stays usable", async () => {
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -36,7 +45,7 @@ describe("bunFetchSession() (lugas/client/bun)", () => {
     }
   });
 
-  test("keepAlive: false session still fetches", async () => {
+  test.skipIf(!hasFetchSession)("keepAlive: false session still fetches", async () => {
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -52,7 +61,7 @@ describe("bunFetchSession() (lugas/client/bun)", () => {
     }
   });
 
-  test("returned session handle is frozen", () => {
+  test.skipIf(!hasFetchSession)("returned session handle is frozen", () => {
     const session = bunFetchSession();
     expect(Object.isFrozen(session)).toBe(true);
     expect(typeof session.fetch).toBe("function");
@@ -74,7 +83,7 @@ describe("bunFetchSession() (lugas/client/bun)", () => {
     expect(() => bunFetchSession({ unix: "" })).toThrow("unix must be a non-empty socket path");
   });
 
-  test("valid proxy option is accepted by the native constructor", () => {
+  test.skipIf(!hasFetchSession)("valid proxy option is accepted by the native constructor", () => {
     const session = bunFetchSession({ proxy: { url: "http://127.0.0.1:3128" } });
     expect(typeof session.fetch).toBe("function");
     session.close();
