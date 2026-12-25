@@ -112,9 +112,15 @@ describe("release packet perf table thresholds", () => {
 
   test("SHA256SUMS binds the committed packet bytes", () => {
     const sums = readFileSync(resolve(ROOT, "docs", "releases", "beta", "SHA256SUMS"), "utf8");
-    const entry = sums.split("\n").find((line) => line.endsWith("  RELEASE_PACKET.md"));
+    // Windows checkouts may materialize CRLF; SHA256SUMS binds the canonical
+    // LF bytes as committed, so normalize EOL before parsing and hashing.
+    const entry = sums
+      .split(/\r?\n/)
+      .find((line) => line.trimEnd().endsWith("  RELEASE_PACKET.md"));
     expect(entry).toBeDefined();
-    const actual = createHash("sha256").update(packet).digest("hex");
+    const actual = createHash("sha256")
+      .update(packet.replace(/\r\n/g, "\n"))
+      .digest("hex");
     expect(entry!.startsWith(`${actual}  `)).toBe(true);
   });
 });
