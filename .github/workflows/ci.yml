@@ -55,3 +55,18 @@ jobs:
       - run: bun run build
       - run: bun run typecheck:parity
       - run: bun run bench:typecheck:bun15 -- --rounds 1 --log-only
+
+  # Bun 1.5 experimental HTTP/2 transport evidence. Required (not the
+  # continue-on-error typecheck job): the same test file also pins the
+  # production-development default and fail-closed protocol validation on
+  # the 1.4 verify baseline, where only the h2c transport case skips.
+  http2-bun15:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun test tests/integration/http2-production.test.ts

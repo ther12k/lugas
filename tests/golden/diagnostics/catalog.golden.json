@@ -92,8 +92,14 @@
   {
     "code": "LUGAS_SERVE_003",
     "thrownBy": "serve()",
-    "meaning": "HTTP/1.1 disabled without HTTP/3 enabled",
-    "hint": "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS"
+    "meaning": "HTTP/1.1 disabled without HTTP/2 or HTTP/3 enabled",
+    "hint": "leave HTTP/1.1 enabled, enable HTTP/2, or explicitly enable HTTP/3 with TLS"
+  },
+  {
+    "code": "LUGAS_SERVE_004",
+    "thrownBy": "serve()",
+    "meaning": "websocket routes require HTTP/1.1 upgrade support",
+    "hint": "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3"
   },
   {
     "code": "LUGAS_CORS_001",

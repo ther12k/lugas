@@ -9,3 +9,5 @@ type _Key = Expect<Equal<ServeOptions["key"], Bun.TLSOptions["key"]>>;
 type _Cert = Expect<Equal<ServeOptions["cert"], Bun.TLSOptions["cert"]>>;
 type _Http1 = Expect<Equal<ServeOptions["http1"], boolean | undefined>>;
 type _Http3 = Expect<Equal<ServeOptions["http3"], boolean | undefined>>;
+type _Http2 = Expect<Equal<ServeOptions["http2"], boolean | undefined>>;
+type _Development = Expect<Equal<ServeOptions["development"], boolean | undefined>>;

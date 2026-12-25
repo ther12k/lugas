@@ -167,12 +167,16 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // Validate the same snapshot Bun will receive, without reading accessors twice.
   const bunOptions = {
     ...options,
+    // Production-safe across the supported Bun range: Bun 1.4 defaults to
+    // development unless NODE_ENV=production, while Bun 1.5 defaults to
+    // production. Only an explicit development:true opts back in.
+    development: options.development ?? false,
     routes: listenerRoutes(prepared),
     fetch: fetchHandler,
     ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
   };
-  const { http1, http3, tls } = bunOptions;
-  for (const [key, value] of [["http1", http1], ["http3", http3]] as const) {
+  const { development, http1, http2, http3, tls } = bunOptions;
+  for (const [key, value] of [["development", development], ["http1", http1], ["http2", http2], ["http3", http3]] as const) {
     if (value !== undefined && typeof value !== "boolean") {
       throw diagnostic("LUGAS_SERVE_001", `serve(): '${key}' must be a boolean`, {
         hint: "use true or false, or omit the option to use Bun's default",
@@ -189,10 +193,16 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       });
     }
   }
-  if (http1 === false && http3 !== true) {
-    throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http3: true'", {
-      hint: "leave HTTP/1.1 enabled or explicitly enable HTTP/3 with TLS",
+  if (http1 === false && http2 !== true && http3 !== true) {
+    throw diagnostic("LUGAS_SERVE_003", "serve(): 'http1: false' requires 'http2: true' or 'http3: true'", {
+      hint: "leave HTTP/1.1 enabled, enable HTTP/2, or explicitly enable HTTP/3 with TLS",
       context: { key: "http1" },
+    });
+  }
+  if (http1 === false && wsHub !== null) {
+    throw diagnostic("LUGAS_SERVE_004", "serve(): websocket routes require HTTP/1.1 upgrade support", {
+      hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3",
+      context: { key: "http1", routes: wsHub.routes.size },
     });
   }
 
