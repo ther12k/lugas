@@ -26,6 +26,7 @@ jobs:
   # slow the main verify gate.
   aot-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2

@@ -118,6 +118,26 @@ loopback) before `--trim` was chosen as default; `--minify` saved only
 - Bun 1.5 baseline adoption for the repo is a separate owner decision;
   this slice pins 1.5.0 only inside the `aot-smoke` job.
 
+## Review fix round (Dot 89 HOLD, P2 bounded failure)
+
+Dot `1b52ea30` scored the first head 89/100 (raw 94, P2 cap): smoke
+raced stdout vs 15 s but then awaited stderr EOF while the child was
+still alive, and every fetch was unbounded; bench `reader.read()` had
+the same unbounded wait. Fixed in the follow-up commit:
+
+- Smoke drains stderr concurrently into an 8 KiB capped buffer and
+  never awaits EOF before the caller kills the child; stdout reader is
+  cancelled on timeout.
+- All smoke requests (raw + typed `routeTree` via injected fetch) go
+  through `boundedFetch` (`AbortSignal.timeout`, 10 s).
+- Bench races `reader.read()` against its 15 s deadline and bounds the
+  health fetch at 10 s.
+- CI `aot-smoke` gains `timeout-minutes: 10` as backstop.
+- README claim narrowed to the enumerated smoke routes.
+- `examples/reference-app/aot-smoke.test.ts` adds deterministic stubs:
+  silent child → bounded startup failure, stalled HTTP → bounded fetch
+  abort (2 pass, ~1 s, no compiled binary needed, runs in main suite).
+
 ## Dependency / merge notes
 
 - No new dependencies; `bun.lock` untouched.

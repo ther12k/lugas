@@ -18,7 +18,9 @@ import { bearerHeaders, createReferenceTree } from "./client";
 
 const binary = Bun.argv[2] ?? "dist-aot/lugas-reference";
 const STARTUP_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 const EXIT_TIMEOUT_MS = 10_000;
+const STDERR_CAP_BYTES = 8_192;
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -26,11 +28,51 @@ function assert(condition: unknown, message: string): asserts condition {
   }
 }
 
-async function waitForListeningUrl(proc: Bun.Subprocess<"ignore", "pipe", "pipe">): Promise<string> {
+/** fetch with a hard deadline, so a stalled server fails instead of hanging CI. */
+export function boundedFetch(timeoutMs: number = REQUEST_TIMEOUT_MS): typeof fetch {
+  return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
+    fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) })) as typeof fetch;
+}
+
+/**
+ * Drain stderr concurrently into a capped buffer. Never await EOF here:
+ * a child stuck before ready keeps stderr open, and awaiting EOF would
+ * hang past the startup deadline (the caller kills the child).
+ */
+function drainStderrCapped(proc: Bun.Subprocess<"ignore", "pipe", "pipe">): () => string {
+  let collected = "";
+  void (async () => {
+    const reader = proc.stderr.getReader();
+    const decoder = new TextDecoder();
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (collected.length < STDERR_CAP_BYTES) {
+          collected = (collected + decoder.decode(chunk.value, { stream: true })).slice(
+            0,
+            STDERR_CAP_BYTES,
+          );
+        }
+      }
+    } catch {
+      // Stream torn down with the child; collected prefix is enough.
+    } finally {
+      reader.releaseLock();
+    }
+  })();
+  return () => collected;
+}
+
+export async function waitForListeningUrl(
+  proc: Bun.Subprocess<"ignore", "pipe", "pipe">,
+  timeoutMs: number = STARTUP_TIMEOUT_MS,
+): Promise<string> {
+  const stderrSoFar = drainStderrCapped(proc);
   const reader = proc.stdout.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   try {
     while (Date.now() < deadline) {
       const remaining = deadline - Date.now();
@@ -47,12 +89,12 @@ async function waitForListeningUrl(proc: Bun.Subprocess<"ignore", "pipe", "pipe"
       }
     }
   } finally {
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-  const stderr = await new Response(proc.stderr).text().catch(() => "");
   throw new Error(
-    `Binary did not announce a listening URL within ${STARTUP_TIMEOUT_MS}ms. ` +
-      `stdout so far: ${JSON.stringify(buffer)} stderr: ${JSON.stringify(stderr)}`,
+    `Binary did not announce a listening URL within ${timeoutMs}ms. ` +
+      `stdout so far: ${JSON.stringify(buffer)} stderr so far: ${JSON.stringify(stderrSoFar())}`,
   );
 }
 
@@ -77,7 +119,7 @@ async function main(): Promise<void> {
     );
     console.log(`binary listening on ${baseUrl} (loopback default OK)`);
 
-    const root = await fetch(baseUrl);
+    const root = await boundedFetch()(baseUrl);
     assert(root.status === 200, `GET / expected 200, got ${root.status}`);
     assert(
       (root.headers.get("content-type") ?? "").includes("application/json"),
@@ -85,7 +127,7 @@ async function main(): Promise<void> {
     );
     await root.text();
 
-    const preview = await fetch(`${baseUrl}preview`);
+    const preview = await boundedFetch()(`${baseUrl}preview`);
     assert(preview.status === 200, `GET /preview expected 200, got ${preview.status}`);
     assert(
       (preview.headers.get("content-type") ?? "").includes("text/html"),
@@ -95,7 +137,7 @@ async function main(): Promise<void> {
     const previewHtml = await preview.text();
     assert(previewHtml.includes("/docs"), "/preview links to /docs");
 
-    const openapi = await fetch(`${baseUrl}openapi.json`);
+    const openapi = await boundedFetch()(`${baseUrl}openapi.json`);
     assert(openapi.status === 200, `GET /openapi.json expected 200, got ${openapi.status}`);
     const openapiDoc = (await openapi.json()) as { openapi?: string };
     assert(
@@ -104,7 +146,7 @@ async function main(): Promise<void> {
     );
 
     // Typed routeTree against the compiled binary (no injected fetch).
-    const tree = createReferenceTree(baseUrl.replace(/\/$/, ""));
+    const tree = createReferenceTree(baseUrl.replace(/\/$/, ""), boundedFetch());
     const health = await tree.health.get();
     assert(health.ok && health.data.status === "ok", "typed GET /health should return ok");
 
@@ -137,7 +179,7 @@ async function main(): Promise<void> {
 
     // Body budget: a >1 MiB JSON body must still be rejected with 413 by
     // the framework inside the compiled binary (default 1 MiB budget).
-    const oversized = await fetch(`${baseUrl}auth/login`, {
+    const oversized = await boundedFetch()(`${baseUrl}auth/login`, {
       method: "POST",
       // connection: close — the rejected body is not drained, and a
       // keep-alive socket in that state blocks graceful shutdown
@@ -166,7 +208,9 @@ async function main(): Promise<void> {
   console.log(`AOT smoke PASS (${binary})`);
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
+}

@@ -86,7 +86,8 @@ Bun 1.5.0, 7 interleaved rounds; startup = spawn → first `GET /health`
 
 Trim keeps APIs reachable through `eval`/`new Function` (Zod) and
 dynamic code paths, per the build log; the smoke suite above is the
-evidence that the trimmed binary still serves every reference route.
+evidence that the trimmed binary still serves the enumerated smoke
+routes (not an exhaustive auth/CRUD parity proof).
 If a future Bun trim regression appears, drop `--trim` (and then
 `--aot`) from `example:reference:aot` — plain `--compile` is the
 fallback and needs no code changes.

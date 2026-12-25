@@ -67,15 +67,21 @@ async function measureOnce(variant: Variant): Promise<Sample> {
     let baseUrl = "";
     const deadline = Date.now() + 15_000;
     while (baseUrl === "" && Date.now() < deadline) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
+      // Race the read against the deadline: a child that never prints
+      // must fail bounded, not hang the benchmark (finally kills it).
+      const chunk = await Promise.race([
+        reader.read(),
+        Bun.sleep(deadline - Date.now()).then(() => null),
+      ]);
+      if (chunk === null || chunk.done) break;
       buffer += decoder.decode(chunk.value, { stream: true });
       const match = /listening on (http:\/\/\S+)/.exec(buffer);
       if (match?.[1] !== undefined) baseUrl = match[1].replace(/\/?$/, "/");
     }
+    await reader.cancel().catch(() => undefined);
     reader.releaseLock();
-    if (baseUrl === "") throw new Error(`${variant.name}: no listening URL announced`);
-    const health = await fetch(`${baseUrl}health`);
+    if (baseUrl === "") throw new Error(`${variant.name}: no listening URL announced within 15s`);
+    const health = await fetch(`${baseUrl}health`, { signal: AbortSignal.timeout(10_000) });
     if (health.status !== 200) throw new Error(`${variant.name}: /health ${health.status}`);
     await health.text();
     const startupMs = performance.now() - started;
