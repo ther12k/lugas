@@ -434,6 +434,7 @@ console.log("IDENTITY-OK fw=" + app.manifest.frameworkVersion);`,
           ".",
           "./client",
           "./client/browser",
+          // No "./client/bun": the committed beta.8 tarball predates that subpath.
           "./drizzle",
           "./testing",
         ]);

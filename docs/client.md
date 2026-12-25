@@ -190,6 +190,32 @@ The client's own failures are typed classes, distinct from HTTP failures:
 
 These cover *client-side* faults. An HTTP error response (`4xx`/`5xx`) is **not** an exception — it is the `ok: false` branch. Redaction and parsing rules for error bodies are specified in [`client-error-semantics.md`](./client-error-semantics.md).
 
+## Bun server-side sessions (`lugas/client/bun`)
+
+`lugas/client` itself is platform-neutral. When the caller runs on Bun and
+needs an isolated connection pool, a proxy, or per-session TLS settings, opt
+in explicitly with `bunFetchSession()` from `lugas/client/bun` (Bun >= 1.4.3)
+and hand its `fetch` to `createClient`:
+
+```ts
+import { createClient } from "lugas/client";
+import { bunFetchSession } from "lugas/client/bun";
+
+const session = bunFetchSession({
+  keepAlive: { idleTimeout: 30, maxIdleSockets: 16 },
+  // proxy: { url: "http://127.0.0.1:3128" },
+  // tls: { ca: caPem },
+});
+const client = createClient({ baseUrl: "https://api.example.com", fetch: session.fetch });
+// On shutdown: session.close(); — drops idle sockets, session stays usable.
+```
+
+Sessions never share connections with plain `fetch` or each other. If
+`Bun.FetchSession` is unavailable (older Bun, non-Bun runtime),
+`bunFetchSession()` throws instead of silently falling back to the global
+fetch, so pool/proxy/TLS isolation is never quietly lost. The browser
+artifact (`lugas/client/browser`) does not include this subpath.
+
 ## Running in the browser without a bundler
 
 The package ships a prebuilt browser ESM artifact under `lugas/client/browser` (`build/lugas-client.esm.js`). The `.ts` sources remain the only type source of truth. Three arrangements are documented in [getting started](./getting-started.md#using-the-client-without-a-build-step): same-origin asset serving, an import map, or your existing bundler.

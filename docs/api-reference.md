@@ -140,6 +140,14 @@ defineApp({
 
 Types: `LugasClient`, `ClientConfig`, `MethodCallInput`, `ClientCallResult`, `ClientSuccess`, `ClientFailure`, `FrameworkProblemBody`, `FormBodyInput`, `FormBodyValue`, `FormBodyValues`, etc.
 
+## Bun client subpath (`lugas/client/bun`)
+
+| Export | Kind | Status |
+|---|---|---|
+| `bunFetchSession(options?)` | function — explicit `Bun.FetchSession` transport for `createClient({ fetch })`; Bun >= 1.4.3, fail-closed when unavailable | new |
+
+Types: `BunFetchSession`, `BunFetchSessionOptions`, `BunFetchSessionTls`
+
 ## Testing subpath (`lugas/testing`)
 
 | Export | Kind | Status |
