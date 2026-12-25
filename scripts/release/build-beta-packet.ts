@@ -109,6 +109,7 @@ function main() {
     rawBunPlainStaticRps?: number | null;
     rawBunValidatedPostRps?: number | null;
     typecheckMs?: number | null;
+    typecheckScope?: string | null;
     clientBundleBytes?: number | null;
     tarballSha256?: string | null;
     blockingFailures?: number | null;
@@ -156,6 +157,7 @@ function main() {
       ["plainJsonRps", evidence.plainJsonRps],
       ["validatedPostRps", evidence.validatedPostRps],
       ["typecheckMs", evidence.typecheckMs],
+      ["typecheckScope", evidence.typecheckScope],
       ["clientBundleBytes", evidence.clientBundleBytes],
       ["rawBunPlainStaticRps", evidence.rawBunPlainStaticRps],
       ["rawBunValidatedPostRps", evidence.rawBunValidatedPostRps],
@@ -180,6 +182,15 @@ function main() {
     const missing = required.filter(([, v]) => v === null || v === undefined).map(([k]) => k);
     if (missing.length > 0) {
       fail(`release evidence incomplete — missing: ${missing.join(", ")}`);
+    }
+    // #494: the accepted typecheck budget is bound to the full-tree scope.
+    // Evidence measured on any narrower scope (e.g. root without the
+    // type-performance fixtures) must never yield a qualifying packet.
+    if (evidence.typecheckScope !== "full-tree") {
+      fail(
+        `release evidence typecheckScope=${evidence.typecheckScope ?? "missing"} ≠ "full-tree" — ` +
+        `the accepted budget is full-tree-bound; re-run the release gate so it measures tsconfig.full.json`,
+      );
     }
   }
   if (evidence.tarballSha256 === null || evidence.tarballSha256 === undefined) {
@@ -350,6 +361,9 @@ function main() {
   }
   if ((freshEvidence.perfGate ?? "executed") !== (PERF_DEFERRED ? "deferred" : "executed")) {
     fail("regenerated evidence perf-gate mode changed during builder-executed verification");
+  }
+  if (!PERF_DEFERRED && freshEvidence.typecheckScope !== "full-tree") {
+    fail(`regenerated evidence typecheckScope=${freshEvidence.typecheckScope ?? "missing"} ≠ "full-tree" (#494 scope-bound budget)`);
   }
   if (PERF_DEFERRED && freshEvidence.deferralRef !== evidence.deferralRef) {
     fail("regenerated evidence deferralRef changed during builder-executed verification");

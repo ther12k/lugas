@@ -227,6 +227,7 @@ function main() {
       plainJsonRps: null,
       validatedPostRps: null,
       typecheckMs: null,
+      typecheckScope: null,
       clientBundleBytes: null,
       tarballSha256: tarballHash,
       rawBunPlainStaticRps: null,
@@ -479,7 +480,13 @@ function main() {
   }
 
   // Typecheck budget — measured, not just printed (#282). Executed whenever
-  // any scenario evidence was evaluated or in release mode.
+  // any scenario evidence was evaluated or in release mode. Scope (#494):
+  // the accepted baseline binds typecheckBudgetMs to the FULL-TREE scope,
+  // so --release measures tsconfig.full.json (fixtures included) and the
+  // evidence records typecheckScope "full-tree" for the packet builder to
+  // fail closed on mismatch. Dev mode measures the root tsconfig only
+  // (fixtures split out, checked separately in verify) as a non-qualifying
+  // signal — it never writes release evidence.
   if (skippedScenarios < Object.keys(baselines.thresholds).length || RELEASE_MODE) {
     // Windows installs the binary as `tsc.cmd` (npm/bun with PATHEXT); the
     // extensionless path never exists there, so this check would fail closed
@@ -502,8 +509,9 @@ function main() {
         console.log(`→ typecheck budget: UNEXECUTED (TypeScript binary unavailable)`);
       }
     } else {
+    const typecheckProject = RELEASE_MODE ? "tsconfig.full.json" : "tsconfig.json";
     const start = performance.now();
-    const tsc = Bun.spawnSync([tscBin, "--noEmit"], {
+    const tsc = Bun.spawnSync([tscBin, "--noEmit", "-p", typecheckProject], {
       cwd: ROOT, stdout: "pipe", stderr: "pipe",
     });
     const elapsedMs = Math.round(performance.now() - start);
@@ -515,7 +523,7 @@ function main() {
       failures++;
     } else {
       lastTypecheckMs = elapsedMs;
-      console.log(`✓ typecheck ${elapsedMs}ms ≤ budget ${baselines.typecheckBudgetMs}ms`);
+      console.log(`✓ typecheck (${RELEASE_MODE ? "full-tree" : "root, non-qualifying"}) ${elapsedMs}ms ≤ budget ${baselines.typecheckBudgetMs}ms`);
     }
     }
   }
@@ -553,6 +561,7 @@ function main() {
       plainJsonRps: lastMedians["plain-json"] ?? null,
       validatedPostRps: lastMedians["validated-post"] ?? null,
       typecheckMs: lastTypecheckMs,
+      typecheckScope: "full-tree",
       clientBundleBytes: lastBundleBytes,
       tarballSha256: tarballHash,
       rawBunPlainStaticRps: lastRawMedians["plain-static"] ?? null,

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["tests/type-performance", "benchmarks/typecheck/entries"],
+  "exclude": ["node_modules", ".worktrees"]
+}
