@@ -206,6 +206,12 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { key: "http1" },
     });
   }
+  if (http1 === false && wsHub !== null) {
+    throw diagnostic("LUGAS_SERVE_004", "serve(): websocket routes require HTTP/1.1 upgrade support", {
+      hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3",
+      context: { key: "http1", routes: wsHub.routes.size },
+    });
+  }
   if (http2 === true) {
     const [major = 0, minor = 0, patch = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
     const supported = major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 1)));
@@ -215,12 +221,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
         context: { key: "http2", bunVersion: Bun.version },
       });
     }
-  }
-  if (http1 === false && wsHub !== null) {
-    throw diagnostic("LUGAS_SERVE_004", "serve(): websocket routes require HTTP/1.1 upgrade support", {
-      hint: "leave http1 enabled for websocket routes; Bun does not support WebSocket upgrade over HTTP/2 or HTTP/3",
-      context: { key: "http1", routes: wsHub.routes.size },
-    });
   }
 
   // CA-22 (Dot review round): bind BEFORE starting the lifecycle. A
