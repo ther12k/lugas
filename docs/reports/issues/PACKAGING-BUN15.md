@@ -31,8 +31,13 @@ repo baseline stays 1.4.x) builds the six public entries
 with `bun build --library --target=bun` into a temp staging dir —
 `dist/` is never touched, nothing is published — then asserts entry
 completeness, declaration parity against a fresh `bun run build`
-`dist/`, generated export shape, and consumer runtime + `tsc` smokes
-against the staging output. Known gaps are pinned as EXPECTED-GAP
+`dist/`, generated export targets exactly (relative path + existing
+file per subpath), and consumer runtime + `tsc` smokes that resolve
+the staging output as an installed package (`node_modules/lugas`
+symlink, package-name/subpath imports — not absolute paths, so a
+wrong `exports` target cannot false-pass; Dot R1 P2 on #507). The
+unsupported `./client/browser` export and `lugas` bin are excluded
+explicitly as pinned gaps. Known gaps are pinned as EXPECTED-GAP
 lines: if Bun or the repo changes them, the script fails and this
 doc must be revisited instead of the comparison drifting silently.
 

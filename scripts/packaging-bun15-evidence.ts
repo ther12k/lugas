@@ -22,7 +22,7 @@
  * the repo baseline stays 1.4.x. Requires `bun run build` first so
  * the build-dist arm exists for comparison.
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -51,7 +51,14 @@ const REQUIRED_OUTPUTS = [
   "package.json",
 ] as const;
 
-const EXPECTED_EXPORTS = [".", "./client", "./client/bun", "./drizzle", "./testing"] as const;
+/** Generated export map targets must match exactly and exist on disk. */
+const EXPECTED_EXPORTS = {
+  ".": { types: "./index.d.ts", default: "./index.js" },
+  "./client": { types: "./client/index.d.ts", default: "./client/index.js" },
+  "./client/bun": { types: "./client/bun.d.ts", default: "./client/bun.js" },
+  "./drizzle": { types: "./drizzle/index.d.ts", default: "./drizzle/index.js" },
+  "./testing": { types: "./testing/index.d.ts", default: "./testing/index.js" },
+} as const;
 
 interface RunResult { readonly exitCode: number; readonly output: string; readonly ms: number }
 
@@ -183,7 +190,10 @@ try {
   );
   gap(
     "no .aot.ts emitted",
-    lib.aot === 0 && build.output.includes(".aot.ts"),
+    lib.aot === 0 &&
+      build.output.includes(".aot.ts") &&
+      build.output.includes("TS2339") &&
+      build.output.includes("ImportMeta"),
     "Bun drops .aot.ts on TS2339 import.meta.main (src/cli/main.ts); see evidence doc",
   );
 
@@ -192,17 +202,20 @@ try {
     bin?: unknown;
   };
   const exportsMap = pkg.exports ?? {};
-  for (const subpath of EXPECTED_EXPORTS) {
+  for (const [subpath, expected] of Object.entries(EXPECTED_EXPORTS)) {
     const entry = exportsMap[subpath] as Record<string, string> | undefined;
     check(
-      `generated exports ${subpath} has types+default`,
-      typeof entry?.["types"] === "string" && typeof entry?.["default"] === "string",
+      `generated exports ${subpath} targets exact existing files`,
+      entry?.["types"] === expected.types &&
+        entry?.["default"] === expected.default &&
+        existsSync(join(staging, expected.types)) &&
+        existsSync(join(staging, expected.default)),
       JSON.stringify(entry ?? null),
     );
   }
   gap(
     "generated exports lose lugas-dist/bun/import conditions",
-    EXPECTED_EXPORTS.every((subpath) => {
+    Object.keys(EXPECTED_EXPORTS).every((subpath) => {
       const entry = exportsMap[subpath] as Record<string, string> | undefined;
       return entry !== undefined && !("lugas-dist" in entry) && !("bun" in entry) && !("import" in entry);
     }),
@@ -214,13 +227,20 @@ try {
     "browser artifact and CLI bin still need the existing pipeline",
   );
 
-  // Consumer runtime smoke against the staging output only.
+  // Consumer smokes resolve the staging output as an installed
+  // package (`node_modules/lugas` -> staging), so the generated
+  // export map itself is exercised — absolute-path imports would
+  // pass even if `exports` pointed at the wrong files. The known
+  // unsupported `./client/browser` export and `lugas` bin are
+  // excluded explicitly (pinned gaps above), not silently skipped.
+  mkdirSync(join(consumer, "node_modules"), { recursive: true });
+  symlinkSync(staging, join(consumer, "node_modules", "lugas"), "junction");
   writeFileSync(join(consumer, "smoke.ts"), `
-import { defineApp, route } from ${JSON.stringify(join(staging, "index.js"))};
-import { createClient, routeTree } from ${JSON.stringify(join(staging, "client/index.js"))};
-import { bunFetchSession } from ${JSON.stringify(join(staging, "client/bun.js"))};
-import { drizzleService } from ${JSON.stringify(join(staging, "drizzle/index.js"))};
-import { createTestServer } from ${JSON.stringify(join(staging, "testing/index.js"))};
+import { defineApp, route } from "lugas";
+import { createClient, routeTree } from "lugas/client";
+import { bunFetchSession } from "lugas/client/bun";
+import { drizzleService } from "lugas/drizzle";
+import { createTestServer } from "lugas/testing";
 const kinds = [defineApp, route, createClient, routeTree, bunFetchSession, drizzleService, createTestServer]
   .map((value) => typeof value).join(",");
 if (kinds !== "function,function,function,function,function,function,function") {
@@ -240,8 +260,8 @@ console.log("consumer-runtime-ok");
   // Consumer type smoke: generated .d.ts must type real usage and
   // reject a wrong option shape (proves declarations are not `any`).
   writeFileSync(join(consumer, "types.ts"), `
-import { defineApp } from ${JSON.stringify(join(staging, "index.js"))};
-import { bunFetchSession, type BunFetchSession } from ${JSON.stringify(join(staging, "client/bun.js"))};
+import { defineApp } from "lugas";
+import { bunFetchSession, type BunFetchSession } from "lugas/client/bun";
 const session: BunFetchSession = bunFetchSession({ keepAlive: { idleTimeout: 30, maxIdleSockets: 16 } });
 session.close();
 // @ts-expect-error keepAlive bounds are numbers, not strings
