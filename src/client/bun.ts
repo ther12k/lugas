@@ -11,6 +11,17 @@
  * Fail-closed: when `Bun.FetchSession` is unavailable (older Bun or a
  * non-Bun runtime) this throws instead of silently falling back to the
  * global fetch, so pool/TLS/proxy isolation is never quietly lost.
+ *
+ * Validation split: Lugas validates only the options shape it owns —
+ * `options` object, `keepAlive` boolean or positive finite
+ * `idleTimeout`/`maxIdleSockets`, `proxy` URL string or `{ url }`
+ * with a parseable URL, non-empty `unix` path — and throws a
+ * `bunFetchSession():` diagnostic for those. Everything else
+ * (`tls` fields, unknown top-level keys, extra keys inside
+ * `proxy`/`keepAlive`) is passed through to the native
+ * `Bun.FetchSession` constructor, whose validation is Bun's, not
+ * Lugas's; malformed values there surface as native errors, not
+ * `bunFetchSession():` diagnostics.
  */
 import type { ClientFetch } from "./create-client";
 

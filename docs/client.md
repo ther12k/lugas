@@ -216,6 +216,14 @@ Sessions never share connections with plain `fetch` or each other. If
 fetch, so pool/proxy/TLS isolation is never quietly lost. The browser
 artifact (`lugas/client/browser`) does not include this subpath.
 
+Validation is split, deliberately: Lugas checks the options shape it
+owns (`keepAlive` bounds, `proxy` URL, non-empty `unix`) and throws a
+`bunFetchSession():` diagnostic for those before any request. `tls`
+fields and any other keys are passed through to the native
+`Bun.FetchSession` constructor — their validation is Bun's, so
+malformed values there surface as native errors, not Lugas
+diagnostics.
+
 ## Running in the browser without a bundler
 
 The package ships a prebuilt browser ESM artifact under `lugas/client/browser` (`build/lugas-client.esm.js`). The `.ts` sources remain the only type source of truth. Three arrangements are documented in [getting started](./getting-started.md#using-the-client-without-a-build-step): same-origin asset serving, an import map, or your existing bundler.
