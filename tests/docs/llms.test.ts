@@ -5,7 +5,8 @@
  * sections. Read-only: ordinary tests never regenerate.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 const LLMS_PATH = resolve(import.meta.dir, "../../llms.txt");
@@ -58,5 +59,40 @@ describe("llms.txt", () => {
 
   test("is under 5KB for bounded context consumption", () => {
     expect(content.length).toBeLessThan(5_000);
+  });
+
+  test("lists shipped agent surface tokens", () => {
+    for (const token of ["brotli", "routeTree", "bunFetchSession", "csrfGuard"]) {
+      expect(content).toContain(token);
+    }
+    const full = readFileSync(resolve(import.meta.dir, "../../llms-full.txt"), "utf8");
+    for (const token of ["brotli", "routeTree", "bunFetchSession", "csrfGuard"]) {
+      expect(full).toContain(token);
+    }
+  });
+});
+
+describe("generate-agent-docs --check", () => {
+  const root = resolve(import.meta.dir, "../..");
+  function fixture() {
+    const dir = mkdtempSync(resolve(tmpdir(), "lugas-agentdocs-"));
+    for (const f of ["package.json", "llms-full.txt"]) cpSync(resolve(root, f), resolve(dir, f));
+    cpSync(resolve(root, "scripts"), resolve(dir, "scripts"), { recursive: true });
+    cpSync(resolve(root, "skills"), resolve(dir, "skills"), { recursive: true });
+    return dir;
+  }
+  const run = (dir: string) =>
+    Bun.spawnSync(["bun", "run", "scripts/generate-agent-docs.ts", "--check"], { cwd: dir });
+
+  test("fresh copy exits 0", () => {
+    expect(run(fixture()).exitCode).toBe(0);
+  });
+
+  test("stale copy exits 1 and is byte-identical after (no write)", () => {
+    const dir = fixture();
+    const stale = resolve(dir, "llms-full.txt");
+    writeFileSync(stale, "stale\n");
+    expect(run(dir).exitCode).toBe(1);
+    expect(readFileSync(stale, "utf8")).toBe("stale\n");
   });
 });

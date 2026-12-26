@@ -6,6 +6,11 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Added
 
+- Agent-docs freshness gate fixed: `generate-agent-docs.ts --check` now
+  read-compares without writing and exits 1 on stale/missing docs.
+  `llms.txt`/`llms-full.txt`/README now list brotli opt-in, `routeTree()`,
+  `bunFetchSession()`, and the origin guards (Unreleased surface).
+
 - Bun 1.5 `bun check` typecheck evidence: `bun run typecheck:parity`
   proves clean-tree and five injected-error-class diagnostic parity
   against the pinned `tsc` on identical full-tree/src-only scopes, and

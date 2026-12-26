@@ -154,7 +154,8 @@ Types describe the wire. A handler returning `json(200, { createdAt: new Date() 
 | Secure headers + health/readiness (`secureHeaders`, `health`) | Shipped (M9-004) |
 | Multipart uploads (`form()` body codec, budget-bounded) | Shipped (M9-005) |
 | Telemetry hooks (`onRequestStart`/`onRequestEnd`, OTel recipe) | Shipped (M9-006) |
-| Compression + ETag (`compression`, `etag`; native gzip/deflate, 304) | Shipped (M9-007) |
+| Compression + ETag (`compression`, `etag`; native gzip/deflate, brotli opt-in, 304) | Shipped (M9-007) |
+| Browser origin guards (`csrfGuard()`, `websocketOriginGuard()`) + client `routeTree()` / `bunFetchSession()` (`lugas/client/bun`) | Unreleased |
 | Rate limiting (`rateLimit()` guard, application-owned storage, 429 + Retry-After) | Shipped (M9-008) |
 
 ## Examples
