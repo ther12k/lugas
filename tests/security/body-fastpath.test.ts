@@ -1,7 +1,8 @@
 /**
  * SEC-001 native body fast path: transport-framed requests with a declared
  * Content-Length within the effective budget read via the platform
- * arrayBuffer(); every other shape (chunked, no/invalid/duplicate
+ * text() (small JSON bodies) or arrayBuffer() (larger/multipart); every
+ * other shape (chunked, no/invalid/duplicate
  * Content-Length, Transfer-Encoding present, synthetic direct-pipeline
  * requests) keeps the bounded counting reader. The 413 / ceiling / override
  * contract is identical on both paths.
@@ -68,6 +69,7 @@ describe("SEC-001 body native fast path", () => {
     });
     const server = app.serve({ port: 0, development: false });
     const arrayBuffer = spyOn(Request.prototype, "arrayBuffer");
+    const text = spyOn(Request.prototype, "text");
     try {
       const jsonResponse = await fetch(new URL("/json", server.url), {
         method: "POST",
@@ -76,18 +78,66 @@ describe("SEC-001 body native fast path", () => {
       });
       expect(jsonResponse.status).toBe(200);
       expect(await jsonResponse.json()).toEqual({ a: 1 });
-      expect(arrayBuffer).toHaveBeenCalledTimes(1);
+      // Small transport-framed JSON takes the native text() decode (#494);
+      // multipart below still reads exact bytes via arrayBuffer().
+      expect(text).toHaveBeenCalledTimes(1);
+      expect(arrayBuffer).toHaveBeenCalledTimes(0);
 
       const fields = new FormData();
       fields.set("field", "value");
       const formResponse = await fetch(new URL("/form", server.url), { method: "POST", body: fields });
       expect(formResponse.status).toBe(200);
       expect(await formResponse.json()).toEqual({ field: "value" });
-      expect(arrayBuffer).toHaveBeenCalledTimes(2);
+      expect(arrayBuffer).toHaveBeenCalledTimes(1);
     } finally {
+      text.mockRestore();
       arrayBuffer.mockRestore();
       server.stop(true);
     }
+  });
+
+  test("small transport-framed JSON text path preserves multibyte, BOM and invalid UTF-8 semantics", async () => {
+    const parse = (body: string | Uint8Array, contentLength: number, budget = 64) =>
+      parseJsonBody(
+        new Request("http://localhost/u", {
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": String(contentLength) },
+          body,
+        }),
+        budget,
+        true,
+      );
+
+    const multibyte = JSON.stringify({ v: "é😀" });
+    expect(await parse(multibyte, new TextEncoder().encode(multibyte).byteLength)).toEqual({
+      ok: true,
+      data: { v: "é😀" },
+    });
+
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('{"a":1}')]);
+    expect(await parse(bom, bom.byteLength)).toEqual({ ok: true, data: { a: 1 } });
+
+    const invalid = new Uint8Array([
+      ...new TextEncoder().encode('{"v":"'),
+      0xff,
+      ...new TextEncoder().encode('"}'),
+    ]);
+    expect(await parse(invalid, invalid.byteLength)).toEqual({
+      ok: true,
+      data: { v: "\uFFFD" },
+    });
+
+    // Declared length above the text threshold keeps the exact-byte
+    // arrayBuffer path: a 32-byte multibyte body at a 32-byte budget passes.
+    const nearBudget = JSON.stringify({ v: `é${"x".repeat(22)}` });
+    expect(new TextEncoder().encode(nearBudget).byteLength).toBe(32);
+    expect(await parse(nearBudget, 32, 32)).toEqual({
+      ok: true,
+      data: { v: `é${"x".repeat(22)}` },
+    });
+
+    // Tiny budgets never take the text path and empty bodies stay undefined.
+    expect(await parse("", 0, 2)).toEqual({ ok: true, data: undefined });
   });
 
   test("fast-path backstop: received bytes above budget refuse even when Content-Length understates", async () => {

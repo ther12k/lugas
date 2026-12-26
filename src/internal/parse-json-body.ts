@@ -9,7 +9,7 @@
  * - Empty body returns `data: undefined` letting schemas decide validity
  * - Request cancellation / abort signals are preserved
  */
-import { DEFAULT_BODY_BUDGET_BYTES, readBodyBytes } from "./body-budget";
+import { DEFAULT_BODY_BUDGET_BYTES, readBodyText } from "./body-budget";
 import {
   createUnsupportedMediaTypeProblem,
   createMalformedJsonProblem,
@@ -17,10 +17,6 @@ import {
 } from "./validation-problem";
 
 export { UNSUPPORTED_MEDIA_TYPE_URI, MALFORMED_JSON_URI } from "./validation-problem";
-
-// Shared decoder: decode() without the stream option is stateless, so one
-// instance serves every parse instead of allocating per request (#494).
-const utf8Decoder = new TextDecoder();
 
 export function isJsonMediaType(contentType: string | null | undefined): boolean {
   if (typeof contentType !== "string" || contentType.trim() === "") return false;
@@ -67,15 +63,15 @@ export async function parseJsonBody(
 
   let text: string;
   try {
-    const bytes = await readBodyBytes(request, budget, transportFramed);
-    if (bytes === false) {
+    const bodyText = await readBodyText(request, budget, transportFramed);
+    if (bodyText === false) {
       return {
         ok: false,
         response: createBodyBudgetProblem(),
         error: "body_budget_exceeded",
       };
     }
-    text = bytes === null ? "" : utf8Decoder.decode(bytes);
+    text = bodyText ?? "";
   } catch (error) {
     if (request.signal?.aborted) {
       throw error;
