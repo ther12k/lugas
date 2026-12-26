@@ -51,6 +51,20 @@ export function findBrowserExecutable(): string | null {
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 
+export type PageInspection = {
+  readonly value: string;
+  readonly screenshotPngBase64: string | null;
+  readonly consoleErrors: readonly string[];
+  readonly network: readonly { readonly url: string; readonly status: number }[];
+  readonly failedRequests: readonly string[];
+};
+
+type CdpEvent = {
+  readonly method?: string;
+  readonly sessionId?: string;
+  readonly params?: Record<string, unknown>;
+};
+
 /**
  * Capability wait for the browser's DevTools WebSocket, not a test
  * assertion: cold starts on loaded CI runners have been observed exceeding
@@ -63,6 +77,7 @@ export class CdpBrowser {
   private ws: WebSocket | undefined;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
+  private readonly eventHandlers = new Set<(event: CdpEvent) => void>();
   private readonly drain: Promise<void>;
   private readonly proc: Bun.Subprocess<"ignore", "ignore", "pipe">;
   private userDataDir: string;
@@ -127,7 +142,13 @@ export class CdpBrowser {
           id?: number;
           result?: unknown;
           error?: { message: string };
+          method?: string;
+          sessionId?: string;
+          params?: Record<string, unknown>;
         };
+        if (typeof message.method === "string") {
+          for (const handler of this.eventHandlers) handler(message);
+        }
         if (typeof message.id === "number") {
           const waiter = this.pending.get(message.id);
           if (waiter) {
@@ -177,6 +198,121 @@ export class CdpBrowser {
       throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
     }
     return String(shaped.result.value);
+  }
+
+
+  /**
+   * Opens one page at an emulated viewport, evaluates one async
+   * expression, and captures the evidence a qualification run needs:
+   * screenshot, console/exception errors, and network responses.
+   */
+  async inspectPage(
+    url: string,
+    expression: string,
+    options: {
+      readonly viewport: { readonly width: number; readonly height: number; readonly mobile?: boolean };
+      readonly screenshot?: boolean;
+      readonly timeoutMs?: number;
+    },
+  ): Promise<PageInspection> {
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    const { targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+    const consoleErrors: string[] = [];
+    const network: { url: string; status: number }[] = [];
+    const failedRequests: string[] = [];
+    const handler = (event: CdpEvent): void => {
+      if (event.sessionId !== sessionId || event.params === undefined) return;
+      const params = event.params;
+      if (event.method === "Runtime.consoleAPICalled" && params.type === "error") {
+        const args = Array.isArray(params.args) ? params.args : [];
+        consoleErrors.push(
+          args
+            .map((arg) => {
+              const shaped = arg as { value?: unknown; description?: string };
+              return shaped.description ?? String(shaped.value ?? "");
+            })
+            .join(" "),
+        );
+      } else if (event.method === "Runtime.exceptionThrown") {
+        const details = params.exceptionDetails as
+          | { text?: string; exception?: { description?: string } }
+          | undefined;
+        consoleErrors.push(details?.exception?.description ?? details?.text ?? "uncaught exception");
+      } else if (event.method === "Log.entryAdded") {
+        const entry = params.entry as { level?: string; text?: string; source?: string } | undefined;
+        // Network-source entries duplicate responseReceived (including
+        // expected typed-error statuses); consoleErrors is for page
+        // console/exception/security failures, network is asserted apart.
+        if (entry?.level === "error" && entry.source !== "network") {
+          consoleErrors.push(entry.text ?? "log error");
+        }
+      } else if (event.method === "Network.responseReceived") {
+        const response = params.response as { url?: string; status?: number } | undefined;
+        if (typeof response?.url === "string" && typeof response.status === "number") {
+          network.push({ url: response.url, status: response.status });
+        }
+      } else if (event.method === "Network.loadingFailed") {
+        failedRequests.push(String(params.errorText ?? "loading failed"));
+      }
+    };
+    this.eventHandlers.add(handler);
+    try {
+      await this.send("Page.enable", undefined, sessionId);
+      await this.send("Runtime.enable", undefined, sessionId);
+      await this.send("Network.enable", undefined, sessionId);
+      await this.send("Log.enable", undefined, sessionId);
+      await this.send(
+        "Emulation.setDeviceMetricsOverride",
+        {
+          width: options.viewport.width,
+          height: options.viewport.height,
+          deviceScaleFactor: 1,
+          mobile: options.viewport.mobile ?? false,
+        },
+        sessionId,
+      );
+      await this.send("Page.navigate", { url }, sessionId);
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const state = await this.send("Runtime.evaluate", {
+          expression: "JSON.stringify({ href: location.href, ready: document.readyState })",
+          returnByValue: true,
+        }, sessionId);
+        const { href, ready } = JSON.parse((state as { result: { value: string } }).result.value) as { href: string; ready: string };
+        if (href === url && ready === "complete") break;
+        if (Date.now() > deadline) throw new Error(`page did not finish loading within ${timeoutMs}ms: ${url}`);
+        await Bun.sleep(25);
+      }
+      const evaluation = await this.send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      }, sessionId);
+      const shaped = evaluation as { result: { type: string; value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+      if (shaped.exceptionDetails) {
+        throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
+      }
+      let screenshotPngBase64: string | null = null;
+      if (options.screenshot === true) {
+        const shot = (await this.send(
+          "Page.captureScreenshot",
+          { format: "png", fromSurface: true },
+          sessionId,
+        )) as { data: string };
+        screenshotPngBase64 = shot.data;
+      }
+      return {
+        value: String(shaped.result.value),
+        screenshotPngBase64,
+        consoleErrors,
+        network,
+        failedRequests,
+      };
+    } finally {
+      this.eventHandlers.delete(handler);
+      await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+    }
   }
 
   async userAgent(): Promise<string> {

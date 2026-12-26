@@ -103,6 +103,19 @@ export function resolveEffectiveBudget(
  *   (stream cancelled) the moment the budget is exceeded. A Content-Length
  *   above the budget refuses before reading at all on both paths.
  */
+function isNativeFastPathEligible(
+  request: Request,
+  contentLength: string | null,
+  transportFramed: boolean,
+): boolean {
+  return (
+    transportFramed &&
+    contentLength !== null &&
+    /^\d+$/.test(contentLength.trim()) &&
+    request.headers.get("transfer-encoding") === null
+  );
+}
+
 export async function readBodyBytes(
   request: Request,
   budget: number,
@@ -111,12 +124,7 @@ export async function readBodyBytes(
   const contentLength = request.headers.get("content-length");
   if (contentLengthExceedsBudget(contentLength, budget)) return false;
   if (request.body === null) return null;
-  if (
-    transportFramed &&
-    contentLength !== null &&
-    /^\d+$/.test(contentLength.trim()) &&
-    request.headers.get("transfer-encoding") === null
-  ) {
+  if (isNativeFastPathEligible(request, contentLength, transportFramed)) {
     const bytes = new Uint8Array(await request.arrayBuffer());
     return bytes.byteLength > budget ? false : bytes;
   }
@@ -151,4 +159,47 @@ export async function readBodyBytes(
     offset += chunk.byteLength;
   }
   return bytes;
+}
+
+const utf8Decoder = new TextDecoder();
+
+/**
+ * Text variant for the JSON parser (#494). Same SEC-001 contract as
+ * {@link readBodyBytes}; returns the decoded text, `null` for a bodyless
+ * request, or `false` when the budget is exceeded.
+ *
+ * The platform `text()` decode is used only for the common small-body
+ * case: transport-framed, plain-decimal Content-Length, no
+ * Transfer-Encoding, and a declared length no greater than
+ * floor((budget - 3) / 3). That threshold is what keeps the
+ * received-byte backstop exact without re-encoding: each decoded
+ * UTF-16 code unit accounts for at most 3 received UTF-8 bytes (BMP
+ * characters take 1 unit for 1-3 bytes, astral characters 2 units for
+ * 4 bytes, and an invalid sequence yields a replacement unit after at
+ * most 3 bytes), plus at most 3 bytes for a stripped BOM. A decode
+ * longer than the threshold can only mean the framing was violated
+ * (understated Content-Length), and fails closed. Larger declared
+ * bodies keep the `arrayBuffer()` path
+ * with its exact received-byte check; every non-eligible shape keeps
+ * the bounded counting reader.
+ */
+export async function readBodyText(
+  request: Request,
+  budget: number,
+  transportFramed: boolean,
+): Promise<string | null | false> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLengthExceedsBudget(contentLength, budget)) return false;
+  if (request.body === null) return null;
+  const textThreshold = Math.floor((budget - 3) / 3);
+  if (
+    textThreshold >= 0 &&
+    isNativeFastPathEligible(request, contentLength, transportFramed) &&
+    !contentLengthExceedsBudget(contentLength, textThreshold)
+  ) {
+    const text = await request.text();
+    return text.length > textThreshold ? false : text;
+  }
+  const bytes = await readBodyBytes(request, budget, transportFramed);
+  return bytes === null || bytes === false ? bytes : utf8Decoder.decode(bytes);
 }
