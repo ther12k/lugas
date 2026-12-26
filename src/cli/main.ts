@@ -11,6 +11,19 @@
 import { loadAppManifest } from "./load-app";
 import { FRAMEWORK_VERSION } from "../internal/framework-version";
 
+// Bun provides import.meta.main at runtime (JIT and AOT binary) and
+// bun-types declares it, but Bun 1.5 `build --library --dts` typechecks
+// entries without bun-types and drops the .aot.ts output on TS2339.
+// This augmentation (identical shape to bun-types, so interface merging
+// is conflict-free where bun-types is present) keeps the entry typed in
+// both worlds. It lives in the CLI entry only: the CLI is the package
+// bin, not an exported subpath, so it does not leak into consumer types.
+declare global {
+  interface ImportMeta {
+    main: boolean;
+  }
+}
+
 const HELP = `Lugas CLI
 
 Usage:

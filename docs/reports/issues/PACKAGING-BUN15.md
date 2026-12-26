@@ -138,3 +138,26 @@ native `Bun.FetchSession` constructor, whose validation is Bun's.
   export-condition preservation upstream in Bun, bundled-vs-module
   product call. Each needs its own slice and owner-visible evidence
   before any pipeline swap.
+
+## Addendum 2026-12-26: gap 1 closed — ImportMeta.main augmentation
+
+Base `0c7f9c4` (#508 merged). `src/cli/main.ts` now carries a global
+`ImportMeta { main: boolean }` augmentation — identical shape to
+bun-types, so interface merging is conflict-free where bun-types is
+present, and the entry stays typed where Bun 1.5's `--dts` typecheck
+runs without it. The CLI is the package bin, not an exported subpath,
+so the augmentation does not leak into consumer types (pinned by
+`tests/cli/importmeta-augmentation.test.ts`).
+
+Measured with Bun 1.5.0 portable, interpreter 1.4.4, after
+`bun run build`: library inventory 83 files (6 JS, 68 `.d.ts`,
+**6 `.aot.ts`** — one per entry incl. `cli/main.aot.ts`), 851,412
+bytes; build-dist unchanged 136 files / 378,517 bytes / 0 `.aot.ts`
+(build-dist stays authoritative; it does not emit `.aot.ts`).
+Generated exports now carry an exact `aot` target per subpath
+(asserted on disk by the evidence script); gaps 2–4 above remain
+pinned EXPECTED-GAP. Evidence script: PASS, consumer runtime + `tsc`
+smokes PASS. CLI runtime unchanged: `bun src/cli/main.ts --version`
+and `bun dist/cli/main.js --version` print the version; importing the
+module does not execute `main`. Publish/tag/dist-tag HOLD; beta.9
+NOT QUALIFIED. Merge only Dot+Gemini >=95 exact head + green CI.

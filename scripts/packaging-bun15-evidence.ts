@@ -10,11 +10,10 @@
  * EXPECTED-GAP lines so a Bun fix — or a regression — fails loudly
  * here instead of silently changing the comparison:
  *
- *   - no `.aot.ts` files: Bun drops them because `src/cli/main.ts`
- *     uses `import.meta.main`, which its dts typecheck rejects
- *     (TS2339 Property 'main' does not exist on type 'ImportMeta');
  *   - generated exports lose the `lugas-dist`/`bun`/`import`
  *     conditions, the `./client/browser` export, and the `lugas` bin;
+ *     (`.aot.ts` emission was a pinned gap until the ImportMeta.main
+ *     augmentation in `src/cli/main.ts` — now asserted present below);
  *   - JS is bundled per entry point, not module-preserving.
  *
  * Usage: bun run scripts/packaging-bun15-evidence.ts   (Bun >= 1.5)
@@ -42,22 +41,22 @@ const ENTRIES = [
 
 /** Entry outputs the library build must produce (JS + declarations). */
 const REQUIRED_OUTPUTS = [
-  "index.js", "index.d.ts",
-  "client/index.js", "client/index.d.ts",
-  "client/bun.js", "client/bun.d.ts",
-  "drizzle/index.js", "drizzle/index.d.ts",
-  "testing/index.js", "testing/index.d.ts",
-  "cli/main.js", "cli/main.d.ts",
+  "index.js", "index.d.ts", "index.aot.ts",
+  "client/index.js", "client/index.d.ts", "client/index.aot.ts",
+  "client/bun.js", "client/bun.d.ts", "client/bun.aot.ts",
+  "drizzle/index.js", "drizzle/index.d.ts", "drizzle/index.aot.ts",
+  "testing/index.js", "testing/index.d.ts", "testing/index.aot.ts",
+  "cli/main.js", "cli/main.d.ts", "cli/main.aot.ts",
   "package.json",
 ] as const;
 
 /** Generated export map targets must match exactly and exist on disk. */
 const EXPECTED_EXPORTS = {
-  ".": { types: "./index.d.ts", default: "./index.js" },
-  "./client": { types: "./client/index.d.ts", default: "./client/index.js" },
-  "./client/bun": { types: "./client/bun.d.ts", default: "./client/bun.js" },
-  "./drizzle": { types: "./drizzle/index.d.ts", default: "./drizzle/index.js" },
-  "./testing": { types: "./testing/index.d.ts", default: "./testing/index.js" },
+  ".": { aot: "./index.aot.ts", types: "./index.d.ts", default: "./index.js" },
+  "./client": { aot: "./client/index.aot.ts", types: "./client/index.d.ts", default: "./client/index.js" },
+  "./client/bun": { aot: "./client/bun.aot.ts", types: "./client/bun.d.ts", default: "./client/bun.js" },
+  "./drizzle": { aot: "./drizzle/index.aot.ts", types: "./drizzle/index.d.ts", default: "./drizzle/index.js" },
+  "./testing": { aot: "./testing/index.aot.ts", types: "./testing/index.d.ts", default: "./testing/index.js" },
 } as const;
 
 interface RunResult { readonly exitCode: number; readonly output: string; readonly ms: number }
@@ -188,13 +187,10 @@ try {
     lib.js === ENTRIES.length,
     `${lib.js} js for ${ENTRIES.length} entries vs ${dist.js} module-preserving js in dist/`,
   );
-  gap(
-    "no .aot.ts emitted",
-    lib.aot === 0 &&
-      build.output.includes(".aot.ts") &&
-      build.output.includes("TS2339") &&
-      build.output.includes("ImportMeta"),
-    "Bun drops .aot.ts on TS2339 import.meta.main (src/cli/main.ts); see evidence doc",
+  check(
+    ".aot.ts emitted for every entry (ImportMeta.main augmentation)",
+    lib.aot === ENTRIES.length && !build.output.includes("TS2339"),
+    `${lib.aot}/${ENTRIES.length} aot.ts; regression = TS2339 drop returns`,
   );
 
   const pkg = JSON.parse(readFileSync(join(staging, "package.json"), "utf8")) as {
@@ -206,8 +202,10 @@ try {
     const entry = exportsMap[subpath] as Record<string, string> | undefined;
     check(
       `generated exports ${subpath} targets exact existing files`,
-      entry?.["types"] === expected.types &&
+      entry?.["aot"] === expected.aot &&
+        entry?.["types"] === expected.types &&
         entry?.["default"] === expected.default &&
+        existsSync(join(staging, expected.aot)) &&
         existsSync(join(staging, expected.types)) &&
         existsSync(join(staging, expected.default)),
       JSON.stringify(entry ?? null),
@@ -219,7 +217,7 @@ try {
       const entry = exportsMap[subpath] as Record<string, string> | undefined;
       return entry !== undefined && !("lugas-dist" in entry) && !("bun" in entry) && !("import" in entry);
     }),
-    "only types+default survive; source-condition consumers would change resolution",
+    "only aot+types+default survive; source-condition consumers would change resolution",
   );
   gap(
     "generated package.json has no ./client/browser export and no lugas bin",
