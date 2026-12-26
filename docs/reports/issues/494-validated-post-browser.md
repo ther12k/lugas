@@ -124,3 +124,52 @@ Dot+Gemini >=95 exact head + green exact-head CI.
 ## Working-tree state
 Branch `agent/494-validated-post-browser-qualification` from 0ebbc602;
 only the files above.
+
+## Follow-up slice: CDP lifecycle + non-blank screenshot (post-#510)
+
+Baseline main b1499a3 (#510 merged). Gap audit weakest-first: the
+browser-lane driver leaked on failure paths and the screenshot
+assertion could not distinguish a painted page from a blank viewport.
+
+Outcome (test-only, no package runtime change):
+- `tests/browser/cdp.ts`: launch fails fast when the browser exits
+  before reporting DevTools (was: full 60s wait), spawn/connect
+  failures kill the process and remove the profile dir, socket
+  error/close rejects every pending command (was: hang), sends after
+  close reject immediately, `evaluateInNewPage`/`inspectPage` close
+  their target on every path including attach failure, `close()` is
+  idempotent with bounded waits and always removes the profile.
+- `tests/browser/png.ts` (new): zero-dependency PNG decoder
+  (8-bit non-interlaced gray/RGB/gray+alpha/RGBA, all five scanline
+  filters) reporting distinct colours and non-background fraction;
+  unsupported shapes fail closed.
+- `tests/browser/fullstack.test.ts`: screenshot assertion now decodes
+  pixels (dimensions = viewport, >=8 distinct colours,
+  non-background > 0.05%) instead of signature+IHDR only; build /
+  server / browser allocations are all inside the cleanup try.
+- `tests/browser/png.test.ts`, `tests/browser/cdp-lifecycle.test.ts`
+  (new): blank vs painted vs Sub/Up-filtered PNGs, truncated input;
+  fake-executable/fake-DevTools lifecycle regressions (early exit,
+  connect failure, socket drop, attach failure) with process/profile
+  leak assertions. No real browser required for the new tests.
+
+Acceptance mapping: Dot #510 P3 lifecycle (connect-fail leak,
+early-exit wait, target leak, pending hang, close idempotency) and
+P3 blank-render overclaim both closed with regression tests.
+
+Commands/results (local, Bun 1.4.4):
+- `bun test tests/browser/png.test.ts tests/browser/cdp-lifecycle.test.ts`
+  8 pass / 0 fail.
+- `bun test tests/browser/fullstack.test.ts tests/browser/stage-one.test.ts
+  tests/browser/stage-two.test.ts` 3 skip (no local browser), 0 fail;
+  real-browser proof is the exact-head CI lane.
+- `tsc --noEmit`: 42 pre-existing errors from unbuilt dist types,
+  none in tests/browser; CI builds first.
+
+Known limitations: PNG decoder intentionally rejects interlaced /
+palette / 16-bit screenshots (Chromium captureScreenshot emits
+8-bit non-interlaced); beta.9 NOT QUALIFIED, publish/tag HOLD.
+
+Working-tree state: branch `agent/494-cdp-lifecycle2` from b1499a3;
+only the files above. Merge only on Dot+Gemini >=95 exact head +
+green exact-head CI.

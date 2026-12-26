@@ -81,6 +81,8 @@ export class CdpBrowser {
   private readonly drain: Promise<void>;
   private readonly proc: Bun.Subprocess<"ignore", "ignore", "pipe">;
   private userDataDir: string;
+  private socketClosed = false;
+  private closePromise: Promise<void> | undefined;
 
   private constructor(proc: Bun.Subprocess<"ignore", "ignore", "pipe">, userDataDir: string, stderrText: Promise<void>) {
     this.proc = proc;
@@ -90,44 +92,74 @@ export class CdpBrowser {
 
   static async launch(executable: string): Promise<CdpBrowser> {
     const userDataDir = mkdtempSync(join(tmpdir(), "lugas-browser-profile-"));
-    const proc = Bun.spawn(
-      [
-        executable,
-        "--headless=new",
-        "--remote-debugging-port=0",
-        `--user-data-dir=${userDataDir}`,
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--disable-dev-shm-usage",
-        "about:blank",
-      ],
-      { stdout: "ignore", stderr: "pipe" },
-    );
+    let proc: Bun.Subprocess<"ignore", "ignore", "pipe">;
+    try {
+      proc = Bun.spawn(
+        [
+          executable,
+          "--headless=new",
+          "--remote-debugging-port=0",
+          `--user-data-dir=${userDataDir}`,
+          "--no-sandbox",
+          "--disable-gpu",
+          "--no-first-run",
+          "--disable-dev-shm-usage",
+          "about:blank",
+        ],
+        { stdout: "ignore", stderr: "pipe" },
+      );
+    } catch (error) {
+      rmSync(userDataDir, { recursive: true, force: true });
+      throw error;
+    }
     let wsUrl: string | null = null;
     const stderrText = (async (): Promise<void> => {
-      const reader = (proc.stderr as ReadableStream<Uint8Array>).getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        if (wsUrl === null) {
-          const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
-          if (match) wsUrl = match[1]!;
+      try {
+        const reader = (proc.stderr as ReadableStream<Uint8Array>).getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          if (wsUrl === null) {
+            const match = /DevTools listening on (ws:\/\/\S+)/.exec(buffer);
+            if (match) wsUrl = match[1]!;
+          }
         }
+      } catch {
+        // Stderr draining is best-effort evidence plumbing; a reader
+        // failure must not surface as an unhandled rejection.
       }
     })();
-    const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
-    while (wsUrl === null && Date.now() < deadline) await Bun.sleep(25);
-    if (wsUrl === null) {
+    const cleanupFailedLaunch = async (): Promise<void> => {
       proc.kill();
+      await Promise.race([proc.exited, Bun.sleep(2_000)]);
+      await Promise.race([stderrText, Bun.sleep(2_000)]);
       rmSync(userDataDir, { recursive: true, force: true });
-      throw new Error(`browser did not report a DevTools WebSocket within ${LAUNCH_TIMEOUT_MS / 1000}s`);
+    };
+    let exited = false;
+    void proc.exited.then(() => {
+      exited = true;
+    });
+    const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
+    while (wsUrl === null && !exited && Date.now() < deadline) await Bun.sleep(25);
+    if (wsUrl === null) {
+      const exitCode = exited ? await proc.exited : null;
+      await cleanupFailedLaunch();
+      throw new Error(
+        exited
+          ? `browser exited with code ${exitCode} before reporting a DevTools WebSocket`
+          : `browser did not report a DevTools WebSocket within ${LAUNCH_TIMEOUT_MS / 1000}s`,
+      );
     }
     const browser = new CdpBrowser(proc, userDataDir, stderrText);
-    await browser.connect(wsUrl);
+    try {
+      await browser.connect(wsUrl);
+    } catch (error) {
+      await cleanupFailedLaunch();
+      throw error;
+    }
     return browser;
   }
 
@@ -135,8 +167,20 @@ export class CdpBrowser {
     return new Promise((resolveConnection, rejectConnection) => {
       const ws = new WebSocket(url);
       this.ws = ws;
-      ws.onopen = () => resolveConnection(undefined);
-      ws.onerror = (event) => rejectConnection(new Error(`DevTools WebSocket error: ${String(event)}`));
+      let opened = false;
+      ws.onopen = () => {
+        opened = true;
+        resolveConnection(undefined);
+      };
+      ws.onerror = (event) => {
+        if (!opened) rejectConnection(new Error(`DevTools WebSocket error: ${String(event)}`));
+        this.rejectPending(new Error("DevTools WebSocket error"));
+      };
+      ws.onclose = () => {
+        this.socketClosed = true;
+        if (!opened) rejectConnection(new Error("DevTools WebSocket closed before opening"));
+        this.rejectPending(new Error("DevTools WebSocket closed"));
+      };
       ws.onmessage = (event) => {
         const message = JSON.parse(String(event.data)) as {
           id?: number;
@@ -161,21 +205,36 @@ export class CdpBrowser {
     });
   }
 
+  private rejectPending(reason: Error): void {
+    for (const waiter of this.pending.values()) waiter.reject(reason);
+    this.pending.clear();
+  }
+
   private send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> {
+    if (!this.ws || this.socketClosed) {
+      return Promise.reject(new Error("DevTools WebSocket closed"));
+    }
     const id = this.nextId++;
     const body = { id, method, params: params ?? {}, ...(sessionId ? { sessionId } : {}) } as Record<string, unknown>;
     return new Promise((resolveCommand, rejectCommand) => {
       this.pending.set(id, { resolve: resolveCommand, reject: rejectCommand });
-      this.ws!.send(JSON.stringify(body));
+      try {
+        this.ws!.send(JSON.stringify(body));
+      } catch (error) {
+        this.pending.delete(id);
+        rejectCommand(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
   /** Opens one page, waits for load, evaluates one async expression, closes the page. */
   async evaluateInNewPage(url: string, expression: string, timeoutMs = 30_000): Promise<string> {
-    const { targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
-    const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
-    await this.send("Page.enable", undefined, sessionId);
-    await this.send("Page.navigate", { url }, sessionId);
+    let targetId: string | undefined;
+    try {
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      await this.send("Page.enable", undefined, sessionId);
+      await this.send("Page.navigate", { url }, sessionId);
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const state = await this.send("Runtime.evaluate", {
@@ -192,12 +251,16 @@ export class CdpBrowser {
       awaitPromise: true,
       returnByValue: true,
     }, sessionId);
-    await this.send("Target.closeTarget", { targetId });
-    const shaped = evaluation as { result: { type: string; value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
-    if (shaped.exceptionDetails) {
-      throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
+      const shaped = evaluation as { result: { type: string; value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
+      if (shaped.exceptionDetails) {
+        throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
+      }
+      return String(shaped.result.value);
+    } finally {
+      if (targetId !== undefined) {
+        await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      }
     }
-    return String(shaped.result.value);
   }
 
   /**
@@ -215,48 +278,51 @@ export class CdpBrowser {
     },
   ): Promise<PageInspection> {
     const timeoutMs = options.timeoutMs ?? 30_000;
-    const { targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string };
-    const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
-    const consoleErrors: string[] = [];
-    const network: { url: string; status: number }[] = [];
-    const failedRequests: string[] = [];
-    const handler = (event: CdpEvent): void => {
-      if (event.sessionId !== sessionId || event.params === undefined) return;
-      const params = event.params;
-      if (event.method === "Runtime.consoleAPICalled" && params.type === "error") {
-        const args = Array.isArray(params.args) ? params.args : [];
-        consoleErrors.push(
-          args
-            .map((arg) => {
-              const shaped = arg as { value?: unknown; description?: string };
-              return shaped.description ?? String(shaped.value ?? "");
-            })
-            .join(" "),
-        );
-      } else if (event.method === "Runtime.exceptionThrown") {
-        const details = params.exceptionDetails as
-          | { text?: string; exception?: { description?: string } }
-          | undefined;
-        consoleErrors.push(details?.exception?.description ?? details?.text ?? "uncaught exception");
-      } else if (event.method === "Log.entryAdded") {
-        const entry = params.entry as { level?: string; text?: string; source?: string } | undefined;
-        // Network-source entries duplicate responseReceived (including
-        // expected typed-error statuses); consoleErrors is for page
-        // console/exception/security failures, network is asserted apart.
-        if (entry?.level === "error" && entry.source !== "network") {
-          consoleErrors.push(entry.text ?? "log error");
-        }
-      } else if (event.method === "Network.responseReceived") {
-        const response = params.response as { url?: string; status?: number } | undefined;
-        if (typeof response?.url === "string" && typeof response.status === "number") {
-          network.push({ url: response.url, status: response.status });
-        }
-      } else if (event.method === "Network.loadingFailed") {
-        failedRequests.push(String(params.errorText ?? "loading failed"));
-      }
-    };
-    this.eventHandlers.add(handler);
+    let targetId: string | undefined;
+    let handler: ((event: CdpEvent) => void) | undefined;
     try {
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      const consoleErrors: string[] = [];
+      const network: { url: string; status: number }[] = [];
+      const failedRequests: string[] = [];
+      handler = (event: CdpEvent): void => {
+        if (event.sessionId !== sessionId || event.params === undefined) return;
+        const params = event.params;
+        if (event.method === "Runtime.consoleAPICalled" && params.type === "error") {
+          const args = Array.isArray(params.args) ? params.args : [];
+          consoleErrors.push(
+            args
+              .map((arg) => {
+                const shaped = arg as { value?: unknown; description?: string };
+                return shaped.description ?? String(shaped.value ?? "");
+              })
+              .join(" "),
+          );
+        } else if (event.method === "Runtime.exceptionThrown") {
+          const details = params.exceptionDetails as
+            | { text?: string; exception?: { description?: string } }
+            | undefined;
+          consoleErrors.push(details?.exception?.description ?? details?.text ?? "uncaught exception");
+        } else if (event.method === "Log.entryAdded") {
+          const entry = params.entry as { level?: string; text?: string; source?: string } | undefined;
+          // Network-source entries duplicate responseReceived (including
+          // expected typed-error statuses); consoleErrors is for page
+          // console/exception/security failures, network is asserted apart.
+          if (entry?.level === "error" && entry.source !== "network") {
+            consoleErrors.push(entry.text ?? "log error");
+          }
+        } else if (event.method === "Network.responseReceived") {
+          const response = params.response as { url?: string; status?: number } | undefined;
+          if (typeof response?.url === "string" && typeof response.status === "number") {
+            network.push({ url: response.url, status: response.status });
+          }
+        } else if (event.method === "Network.loadingFailed") {
+          failedRequests.push(String(params.errorText ?? "loading failed"));
+        }
+      };
+      this.eventHandlers.add(handler);
+
       await this.send("Page.enable", undefined, sessionId);
       await this.send("Runtime.enable", undefined, sessionId);
       await this.send("Network.enable", undefined, sessionId);
@@ -309,8 +375,10 @@ export class CdpBrowser {
         failedRequests,
       };
     } finally {
-      this.eventHandlers.delete(handler);
-      await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      if (handler !== undefined) this.eventHandlers.delete(handler);
+      if (targetId !== undefined) {
+        await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      }
     }
   }
 
@@ -319,15 +387,28 @@ export class CdpBrowser {
     return result;
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    this.closePromise ??= this.closeOnce();
+    return this.closePromise;
+  }
+
+  private async closeOnce(): Promise<void> {
     try {
-      await this.send("Browser.close");
+      await Promise.race([this.send("Browser.close"), Bun.sleep(2_000)]);
     } catch {
+      // Socket already gone or Browser.close rejected: kill below.
+    } finally {
+      this.socketClosed = true;
+      this.rejectPending(new Error("DevTools WebSocket closed"));
+      try {
+        this.ws?.close();
+      } catch {
+        // Already closed.
+      }
       this.proc.kill();
+      await Promise.race([this.proc.exited, Bun.sleep(2_000)]);
+      await Promise.race([this.drain.catch(() => undefined), Bun.sleep(2_000)]);
+      rmSync(this.userDataDir, { recursive: true, force: true });
     }
-    await Bun.sleep(50);
-    this.proc.kill();
-    await this.drain.catch(() => undefined);
-    rmSync(this.userDataDir, { recursive: true, force: true });
   }
 }
