@@ -61,7 +61,7 @@ describe("llms.txt", () => {
     expect(content.length).toBeLessThan(5_000);
   });
 
-  test("lists shipped agent surface tokens", () => {
+  test("lists agent surface tokens (unreleased labelled)", () => {
     for (const token of ["brotli", "routeTree", "bunFetchSession", "csrfGuard"]) {
       expect(content).toContain(token);
     }

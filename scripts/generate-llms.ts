@@ -134,10 +134,15 @@ const authGuard = guard({
 Standard Schema validation (Zod/Valibot); ordered guards with typed
 enrichment; cookies (parseCookies/cookie); WebSockets (websocket()); secure
 headers + health/ready; multipart uploads (form()); telemetry hooks;
-compression/ETag (gzip/deflate, brotli opt-in, 304); csrfGuard/websocketOriginGuard; rate limiting (rateLimit(), 429 +
+compression/ETag (gzip/deflate, 304); rate limiting (rateLimit(), 429 +
 Retry-After, application-owned store); CORS; SSE; structured logging;
-OpenAPI 3.1 + Scalar; Drizzle adapter; routeTree(); bunFetchSession(). Typed client outcome unions include
+OpenAPI 3.1 + Scalar; Drizzle adapter. Typed client outcome unions include
 guard short-circuits (401/403, 429).
+
+## Unreleased (not in published beta)
+
+brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (\`lugas/client\`);
+bunFetchSession() (\`lugas/client/bun\`).
 
 ## Agent surfaces
 

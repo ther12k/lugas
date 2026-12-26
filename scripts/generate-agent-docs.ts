@@ -105,7 +105,7 @@ keys with different types (compile-time never).
   (LUGAS_COOKIE_001/002). Host-only session recipe: docs/cookies.md.
 - WebSockets: \`websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })\`
   route kind; guards short-circuit the upgrade; shutdown closes with 1001. docs/websockets.md.
-- Browser origin guards: \`csrfGuard({ trustedOrigins })\` checks unsafe requests and accepts a
+- Browser origin guards (Unreleased, not in published beta): \`csrfGuard({ trustedOrigins })\` checks unsafe requests and accepts a
   single absolute HTTP(S) \`Referer\` with an exact serialized origin only when \`Origin\` is
   absent. \`websocketOriginGuard({ trustedOrigins })\` always requires an exact \`Origin\` before
   upgrade. Both snapshot unique serialized HTTP(S) origins without wildcards (LUGAS_ORIGIN_001
@@ -117,7 +117,7 @@ keys with different types (compile-time never).
   values; over-budget → 413, malformed → 400. docs/uploads.md.
 - Telemetry: \`defineApp({ telemetry: { onRequestStart, onRequestEnd } })\` scalar-only events;
   OpenTelemetry recipe in docs/telemetry.md.
-- Compression/ETag: \`defineApp({ compression })\` gzip/deflate negotiation, brotli (\`br\`) explicit opt-in via encodings;
+- Compression/ETag: \`defineApp({ compression })\` gzip/deflate negotiation; brotli (\`br\`) explicit opt-in via encodings is Unreleased (not in published beta);
   \`defineApp({ etag })\` SHA-1 validators with If-None-Match → 304. docs/compression.md.
 - Rate limiting: \`rateLimit({ limit, windowMs, store, key?, keyPrefix?, message? })\` guard;
   under limit enriches \`ctx.rateLimit\`; over limit short-circuits 429 with Retry-After and
@@ -154,7 +154,7 @@ if (res.ok) console.log(res.data);
 else console.log(res.status, res.error);
 \`\`\`
 
-Opt-in \`routeTree(client, {...})\` from \`lugas/client\` binds selected path/verb pairs for dot autocomplete over the same client. Bun-only \`bunFetchSession()\` from \`lugas/client/bun\` opts into keep-alive/TLS session options (throws rather than silently falling back).
+Opt-in (Unreleased, not in published beta) \`routeTree(client, {...})\` from \`lugas/client\` binds selected path/verb pairs for dot autocomplete over the same client. Bun-only \`bunFetchSession()\` from \`lugas/client/bun\` opts into keep-alive/TLS session options (throws rather than silently falling back).
 
 ## Test server helper
 
