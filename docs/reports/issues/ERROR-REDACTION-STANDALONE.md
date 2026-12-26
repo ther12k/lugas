@@ -81,3 +81,9 @@ Dot+Gemini >=95 exact head + green exact-head CI.
 ## Working-tree state
 Branch `agent/error-redaction-standalone` from 36e5aa4; only the
 files above.
+
+R2 (Dot R1 100/100 PASS at 078ae3f, advisory only): stdout/stderr now
+use independent streaming TextDecoders (a shared decoder would corrupt
+split multibyte sequences interleaved across the concurrently decoded
+streams), and the 10s watchdog is documented as bounding the whole
+child exchange, not just startup.

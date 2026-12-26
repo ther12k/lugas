@@ -25,7 +25,11 @@ async function fetchBoomFromStandalone(mode: "raw" | "lugas"): Promise<{
     stderr: "pipe",
   });
   const reader = child.stdout.getReader();
-  const decoder = new TextDecoder();
+  // Independent decoders: stdout and stderr are decoded concurrently, and
+  // a shared streaming TextDecoder would corrupt split multibyte sequences
+  // interleaved across the two streams.
+  const stdoutDecoder = new TextDecoder();
+  const stderrDecoder = new TextDecoder();
   // Drain stderr concurrently so a full pipe can never block the child;
   // keep the tail for startup-failure diagnostics. (The raw mode logs
   // the thrown sentinel to stderr — that is server-side logging, not
@@ -37,7 +41,7 @@ async function fetchBoomFromStandalone(mode: "raw" | "lugas"): Promise<{
       for (;;) {
         const chunk = await errReader.read();
         if (chunk.done) break;
-        stderrTail = (stderrTail + decoder.decode(chunk.value, { stream: true })).slice(-2048);
+        stderrTail = (stderrTail + stderrDecoder.decode(chunk.value, { stream: true })).slice(-2048);
       }
     } catch {
       // Child killed during cleanup; diagnostics are best-effort.
@@ -45,6 +49,8 @@ async function fetchBoomFromStandalone(mode: "raw" | "lugas"): Promise<{
       errReader.releaseLock();
     }
   })();
+  // Watchdog bounds the whole child exchange (readiness + fetch), not
+  // just startup; the fetch itself also carries a 5s timeout below.
   const deadline = setTimeout(() => child.kill("SIGKILL"), 10_000);
   try {
     let stdout = "";
@@ -56,7 +62,7 @@ async function fetchBoomFromStandalone(mode: "raw" | "lugas"): Promise<{
           `error-redaction child (${mode}) exited before readiness; stdout: ${stdout}; stderr tail: ${stderrTail}`,
         );
       }
-      stdout += decoder.decode(chunk.value, { stream: true });
+      stdout += stdoutDecoder.decode(chunk.value, { stream: true });
       ready = /^READY (\d+)\r?$/m.exec(stdout);
     }
     const res = await fetch(`http://127.0.0.1:${ready[1]}/boom`, {
