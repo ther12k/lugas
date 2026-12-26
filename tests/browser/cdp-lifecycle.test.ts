@@ -151,6 +151,47 @@ describe("CdpBrowser lifecycle", () => {
     }
   }, 15_000);
 
+  test("open-but-silent socket hits the command deadline without external close", async () => {
+    const devTools = fakeDevTools(() => "hang");
+    const fake = devToolsExecutable(devTools.url);
+    try {
+      const browser = await CdpBrowser.launch(fake.executable);
+      const started = Date.now();
+      await expect(browser.evaluateInNewPage("about:blank", "1", 500)).rejects.toThrow(
+        "timed out after 500ms",
+      );
+      expect(Date.now() - started).toBeLessThan(5_000);
+      await browser.close();
+      const record = recorded(fake.recordPath);
+      await expectProcessGone(record.pid);
+      expect(existsSync(record.userDataDir)).toBe(false);
+    } finally {
+      devTools.stop();
+      fake.cleanup();
+    }
+  }, 15_000);
+
+  test("socket that never opens hits the connect deadline and cleans up", async () => {
+    const hanging = Bun.serve({
+      port: 0,
+      fetch: () => new Promise<Response>(() => undefined),
+    });
+    const fake = devToolsExecutable(`ws://127.0.0.1:${hanging.port}/devtools/browser/fake`);
+    try {
+      const started = Date.now();
+      await expect(
+        CdpBrowser.launch(fake.executable, { connectTimeoutMs: 500 }),
+      ).rejects.toThrow("did not open within 500ms");
+      expect(Date.now() - started).toBeLessThan(5_000);
+      const record = recorded(fake.recordPath);
+      await expectProcessGone(record.pid);
+      expect(existsSync(record.userDataDir)).toBe(false);
+    } finally {
+      hanging.stop(true);
+      fake.cleanup();
+    }
+  }, 15_000);
+
   test("target is closed when attach fails in evaluateInNewPage and inspectPage", async () => {
     const devTools = fakeDevTools((method) => {
       if (method === "Target.createTarget") return { result: { targetId: "t1" } };

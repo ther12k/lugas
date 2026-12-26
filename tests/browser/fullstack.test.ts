@@ -101,9 +101,12 @@ describe.skipIf(!browserAvailable)("fullstack reference: real-browser qualificat
         expect(screenshot.nonBackgroundFraction).toBeGreaterThan(0.0005);
       }
     } finally {
-      await browser?.close();
-      await server?.stop(true);
-      await rm(distDir, { recursive: true, force: true });
+      // Every resource gets its cleanup attempt even if another fails.
+      try {
+        await Promise.allSettled([browser?.close(), server?.stop(true)]);
+      } finally {
+        await rm(distDir, { recursive: true, force: true });
+      }
     }
   }, 120000);
 });

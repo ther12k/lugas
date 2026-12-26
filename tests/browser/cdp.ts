@@ -49,7 +49,11 @@ export function findBrowserExecutable(): string | null {
   return null;
 }
 
-type Pending = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
 
 export type PageInspection = {
   readonly value: string;
@@ -72,6 +76,9 @@ type CdpEvent = {
  * this stays generous. Test timeouts remain the real bound.
  */
 const LAUNCH_TIMEOUT_MS = 60_000;
+const CONNECT_TIMEOUT_MS = 10_000;
+const COMMAND_TIMEOUT_MS = 60_000;
+const TARGET_CLOSE_TIMEOUT_MS = 5_000;
 
 export class CdpBrowser {
   private ws: WebSocket | undefined;
@@ -90,7 +97,10 @@ export class CdpBrowser {
     this.drain = stderrText;
   }
 
-  static async launch(executable: string): Promise<CdpBrowser> {
+  static async launch(
+    executable: string,
+    options: { readonly connectTimeoutMs?: number } = {},
+  ): Promise<CdpBrowser> {
     const userDataDir = mkdtempSync(join(tmpdir(), "lugas-browser-profile-"));
     let proc: Bun.Subprocess<"ignore", "ignore", "pipe">;
     try {
@@ -155,7 +165,7 @@ export class CdpBrowser {
     }
     const browser = new CdpBrowser(proc, userDataDir, stderrText);
     try {
-      await browser.connect(wsUrl);
+      await browser.connect(wsUrl, options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS);
     } catch (error) {
       await cleanupFailedLaunch();
       throw error;
@@ -163,20 +173,33 @@ export class CdpBrowser {
     return browser;
   }
 
-  private connect(url: string): Promise<void> {
+  private connect(url: string, timeoutMs: number): Promise<void> {
     return new Promise((resolveConnection, rejectConnection) => {
       const ws = new WebSocket(url);
       this.ws = ws;
       let opened = false;
+      const timer = setTimeout(() => {
+        if (opened) return;
+        this.socketClosed = true;
+        try {
+          ws.close();
+        } catch {
+          // Already closed.
+        }
+        rejectConnection(new Error(`DevTools WebSocket did not open within ${timeoutMs}ms`));
+      }, timeoutMs);
       ws.onopen = () => {
         opened = true;
+        clearTimeout(timer);
         resolveConnection(undefined);
       };
       ws.onerror = (event) => {
+        clearTimeout(timer);
         if (!opened) rejectConnection(new Error(`DevTools WebSocket error: ${String(event)}`));
         this.rejectPending(new Error("DevTools WebSocket error"));
       };
       ws.onclose = () => {
+        clearTimeout(timer);
         this.socketClosed = true;
         if (!opened) rejectConnection(new Error("DevTools WebSocket closed before opening"));
         this.rejectPending(new Error("DevTools WebSocket closed"));
@@ -197,6 +220,7 @@ export class CdpBrowser {
           const waiter = this.pending.get(message.id);
           if (waiter) {
             this.pending.delete(message.id);
+            clearTimeout(waiter.timer);
             if (message.error) waiter.reject(new Error(`CDP error: ${message.error.message}`));
             else waiter.resolve(message.result);
           }
@@ -206,22 +230,45 @@ export class CdpBrowser {
   }
 
   private rejectPending(reason: Error): void {
-    for (const waiter of this.pending.values()) waiter.reject(reason);
+    for (const waiter of this.pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(reason);
+    }
     this.pending.clear();
   }
 
-  private send(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> {
+  private send(
+    method: string,
+    params?: Record<string, unknown>,
+    sessionId?: string,
+    timeoutMs: number = COMMAND_TIMEOUT_MS,
+  ): Promise<unknown> {
     if (!this.ws || this.socketClosed) {
       return Promise.reject(new Error("DevTools WebSocket closed"));
     }
     const id = this.nextId++;
     const body = { id, method, params: params ?? {}, ...(sessionId ? { sessionId } : {}) } as Record<string, unknown>;
     return new Promise((resolveCommand, rejectCommand) => {
-      this.pending.set(id, { resolve: resolveCommand, reject: rejectCommand });
+      // A socket that stays open but never answers must not hang the
+      // suite: on deadline, drop the waiter and disconnect so every
+      // other pending command rejects too.
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        this.socketClosed = true;
+        try {
+          this.ws?.close();
+        } catch {
+          // Already closed.
+        }
+        this.rejectPending(new Error(`CDP command ${method} timed out after ${timeoutMs}ms`));
+        rejectCommand(new Error(`CDP command ${method} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve: resolveCommand, reject: rejectCommand, timer });
       try {
         this.ws!.send(JSON.stringify(body));
       } catch (error) {
         this.pending.delete(id);
+        clearTimeout(timer);
         rejectCommand(error instanceof Error ? error : new Error(String(error)));
       }
     });
@@ -231,8 +278,8 @@ export class CdpBrowser {
   async evaluateInNewPage(url: string, expression: string, timeoutMs = 30_000): Promise<string> {
     let targetId: string | undefined;
     try {
-      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string });
-      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, timeoutMs)) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, timeoutMs)) as { sessionId: string };
       await this.send("Page.enable", undefined, sessionId);
       await this.send("Page.navigate", { url }, sessionId);
     const deadline = Date.now() + timeoutMs;
@@ -258,7 +305,9 @@ export class CdpBrowser {
       return String(shaped.result.value);
     } finally {
       if (targetId !== undefined) {
-        await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+        await this.send("Target.closeTarget", { targetId }, undefined, TARGET_CLOSE_TIMEOUT_MS).catch(
+          () => undefined,
+        );
       }
     }
   }
@@ -281,8 +330,8 @@ export class CdpBrowser {
     let targetId: string | undefined;
     let handler: ((event: CdpEvent) => void) | undefined;
     try {
-      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" })) as { targetId: string });
-      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, timeoutMs)) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, timeoutMs)) as { sessionId: string };
       const consoleErrors: string[] = [];
       const network: { url: string; status: number }[] = [];
       const failedRequests: string[] = [];
@@ -377,7 +426,9 @@ export class CdpBrowser {
     } finally {
       if (handler !== undefined) this.eventHandlers.delete(handler);
       if (targetId !== undefined) {
-        await this.send("Target.closeTarget", { targetId }).catch(() => undefined);
+        await this.send("Target.closeTarget", { targetId }, undefined, TARGET_CLOSE_TIMEOUT_MS).catch(
+          () => undefined,
+        );
       }
     }
   }

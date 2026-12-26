@@ -159,7 +159,7 @@ P3 blank-render overclaim both closed with regression tests.
 
 Commands/results (local, Bun 1.4.4):
 - `bun test tests/browser/png.test.ts tests/browser/cdp-lifecycle.test.ts`
-  8 pass / 0 fail.
+  10 pass / 0 fail (R2 adds connect/command deadline regressions).
 - `bun test tests/browser/fullstack.test.ts tests/browser/stage-one.test.ts
   tests/browser/stage-two.test.ts` 3 skip (no local browser), 0 fail;
   real-browser proof is the exact-head CI lane.
@@ -173,3 +173,11 @@ palette / 16-bit screenshots (Chromium captureScreenshot emits
 Working-tree state: branch `agent/494-cdp-lifecycle2` from b1499a3;
 only the files above. Merge only on Dot+Gemini >=95 exact head +
 green exact-head CI.
+
+R2 (Dot R1 98/100 PASS, one P3): finite connect deadline (10s) and
+per-command deadline (60s default; create/attach bounded by caller
+timeout, target close 5s) so an open-but-silent socket disconnects
+and rejects pending instead of hanging; fullstack cleanup is
+all-settled + nested finally so server/distDir cleanup is attempted
+even if browser.close() fails. Regression tests: hang with no
+external close, never-opening socket.
