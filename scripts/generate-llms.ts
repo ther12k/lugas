@@ -139,6 +139,11 @@ Retry-After, application-owned store); CORS; SSE; structured logging;
 OpenAPI 3.1 + Scalar; Drizzle adapter. Typed client outcome unions include
 guard short-circuits (401/403, 429).
 
+## Unreleased (not in published beta)
+
+brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (\`lugas/client\`);
+bunFetchSession() (\`lugas/client/bun\`).
+
 ## Agent surfaces
 
 - Machine-readable route surface: \`bunx lugas inspect ./app.ts\` (lugas-manifest-v1) or \`app.manifest\`.
