@@ -181,3 +181,24 @@ and rejects pending instead of hanging; fullstack cleanup is
 all-settled + nested finally so server/distDir cleanup is attempted
 even if browser.close() fails. Regression tests: hang with no
 external close, never-opening socket.
+
+Follow-up (Dot #511 P3s): total page-operation deadline +
+cleanup-rejection reporting.
+- `timeoutMs` in evaluateInNewPage/inspectPage now bounds the whole
+  operation: every CDP command (create/attach/enable/navigate/load
+  poll/evaluate/screenshot) receives only the remaining budget, so
+  individually-fast commands cannot stretch past the deadline.
+  Target close keeps its separate 5s bound so cleanup is attempted
+  after expiry. Fullstack inspect passes explicit 45s total.
+- Fullstack cleanup uses tests/browser/cleanup.ts settleCleanup:
+  all tasks attempted (sync throws settle as rejections), rejections
+  reported by name in an AggregateError; a primary test failure is
+  rethrown unmasked, or combined with cleanup errors when both occur.
+  Previously Promise.allSettled silently dropped cleanup rejections.
+- Regression tests: delayed-command fake DevTools (200ms/command vs
+  500ms total: fails at deadline, navigate never attempted);
+  settleCleanup naming/order/all-attempted.
+Commands (local, Bun 1.4.4): cdp-lifecycle+png 12 pass/0 fail;
+fullstack 1 skip (no local browser; CI lane is real-browser proof);
+typecheck errors only pre-existing unbuilt-dist, none in
+tests/browser. Publish/tag/beta.9 HOLD.

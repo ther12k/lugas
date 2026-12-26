@@ -19,6 +19,7 @@ import { buildFullstackFrontend } from "../../examples/fullstack/build";
 import { createFullstackApp } from "../../examples/fullstack/app";
 import { browserAvailable, requireBrowser } from "./browser-env";
 import { CdpBrowser } from "./cdp";
+import { settleCleanup } from "./cleanup";
 import { analyzePng } from "./png";
 
 describe.skipIf(!browserAvailable)("fullstack reference: real-browser qualification", () => {
@@ -26,6 +27,7 @@ describe.skipIf(!browserAvailable)("fullstack reference: real-browser qualificat
     const distDir = await mkdtemp(join(tmpdir(), "lugas-fullstack-browser-"));
     let server: ReturnType<ReturnType<typeof createFullstackApp>["serve"]> | undefined;
     let browser: CdpBrowser | undefined;
+    let primaryFailure: unknown;
     try {
       const built = await buildFullstackFrontend(distDir);
       expect(built.bundleBytes).toBeGreaterThan(0);
@@ -60,7 +62,7 @@ describe.skipIf(!browserAvailable)("fullstack reference: real-browser qualificat
                 innerHeight: window.innerHeight,
               });
             })()`,
-          { viewport, screenshot: true },
+          { viewport, screenshot: true, timeoutMs: 45_000 },
         );
         const page = JSON.parse(inspection.value) as {
           title: string;
@@ -100,13 +102,25 @@ describe.skipIf(!browserAvailable)("fullstack reference: real-browser qualificat
         expect(screenshot.distinctColors).toBeGreaterThanOrEqual(8);
         expect(screenshot.nonBackgroundFraction).toBeGreaterThan(0.0005);
       }
-    } finally {
-      // Every resource gets its cleanup attempt even if another fails.
-      try {
-        await Promise.allSettled([browser?.close(), server?.stop(true)]);
-      } finally {
-        await rm(distDir, { recursive: true, force: true });
-      }
+    } catch (error) {
+      primaryFailure = error;
     }
+    // Every resource gets its cleanup attempt even if another fails,
+    // and cleanup rejections are reported instead of dropped. A
+    // primary failure is never masked: both surface together.
+    const cleanupErrors = [
+      ...(await settleCleanup([
+        ["browser.close", () => browser?.close()],
+        ["server.stop", () => server?.stop(true)],
+      ])),
+      ...(await settleCleanup([["rm distDir", () => rm(distDir, { recursive: true, force: true })]])),
+    ];
+    if (cleanupErrors.length > 0) {
+      throw new AggregateError(
+        primaryFailure === undefined ? cleanupErrors : [primaryFailure, ...cleanupErrors],
+        `fullstack cleanup failed: ${cleanupErrors.map((error) => error.message).join("; ")}`,
+      );
+    }
+    if (primaryFailure !== undefined) throw primaryFailure;
   }, 120000);
 });

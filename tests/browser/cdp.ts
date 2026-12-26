@@ -80,6 +80,22 @@ const CONNECT_TIMEOUT_MS = 10_000;
 const COMMAND_TIMEOUT_MS = 60_000;
 const TARGET_CLOSE_TIMEOUT_MS = 5_000;
 
+/**
+ * Remaining budget of one page operation. `timeoutMs` bounds the whole
+ * operation (create/attach/enable/navigate/load/evaluate/screenshot),
+ * not each CDP command separately, so a sequence of individually-fast
+ * commands cannot stretch the operation past its deadline. Target
+ * close in the finally path keeps its own small bound: cleanup must
+ * still be attempted after the operation deadline expires.
+ */
+function remainingMs(deadlineAt: number, timeoutMs: number, url: string): number {
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) {
+    throw new Error(`page operation did not finish within ${timeoutMs}ms: ${url}`);
+  }
+  return remaining;
+}
+
 export class CdpBrowser {
   private ws: WebSocket | undefined;
   private nextId = 1;
@@ -276,28 +292,28 @@ export class CdpBrowser {
 
   /** Opens one page, waits for load, evaluates one async expression, closes the page. */
   async evaluateInNewPage(url: string, expression: string, timeoutMs = 30_000): Promise<string> {
+    const deadlineAt = Date.now() + timeoutMs;
+    const remaining = () => remainingMs(deadlineAt, timeoutMs, url);
     let targetId: string | undefined;
     try {
-      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, timeoutMs)) as { targetId: string });
-      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, timeoutMs)) as { sessionId: string };
-      await this.send("Page.enable", undefined, sessionId);
-      await this.send("Page.navigate", { url }, sessionId);
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const state = await this.send("Runtime.evaluate", {
-        expression: "JSON.stringify({ href: location.href, ready: document.readyState })",
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, remaining())) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, remaining())) as { sessionId: string };
+      await this.send("Page.enable", undefined, sessionId, remaining());
+      await this.send("Page.navigate", { url }, sessionId, remaining());
+      for (;;) {
+        const state = await this.send("Runtime.evaluate", {
+          expression: "JSON.stringify({ href: location.href, ready: document.readyState })",
+          returnByValue: true,
+        }, sessionId, remaining());
+        const { href, ready } = JSON.parse((state as { result: { value: string } }).result.value) as { href: string; ready: string };
+        if (href === url && ready === "complete") break;
+        await Bun.sleep(Math.min(25, remaining()));
+      }
+      const evaluation = await this.send("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
         returnByValue: true,
-      }, sessionId);
-      const { href, ready } = JSON.parse((state as { result: { value: string } }).result.value) as { href: string; ready: string };
-      if (href === url && ready === "complete") break;
-      if (Date.now() > deadline) throw new Error(`page did not finish loading within ${timeoutMs}ms: ${url}`);
-      await Bun.sleep(25);
-    }
-    const evaluation = await this.send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    }, sessionId);
+      }, sessionId, remaining());
       const shaped = evaluation as { result: { type: string; value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
       if (shaped.exceptionDetails) {
         throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
@@ -327,11 +343,13 @@ export class CdpBrowser {
     },
   ): Promise<PageInspection> {
     const timeoutMs = options.timeoutMs ?? 30_000;
+    const deadlineAt = Date.now() + timeoutMs;
+    const remaining = () => remainingMs(deadlineAt, timeoutMs, url);
     let targetId: string | undefined;
     let handler: ((event: CdpEvent) => void) | undefined;
     try {
-      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, timeoutMs)) as { targetId: string });
-      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, timeoutMs)) as { sessionId: string };
+      ({ targetId } = (await this.send("Target.createTarget", { url: "about:blank" }, undefined, remaining())) as { targetId: string });
+      const { sessionId } = (await this.send("Target.attachToTarget", { targetId, flatten: true }, undefined, remaining())) as { sessionId: string };
       const consoleErrors: string[] = [];
       const network: { url: string; status: number }[] = [];
       const failedRequests: string[] = [];
@@ -372,10 +390,10 @@ export class CdpBrowser {
       };
       this.eventHandlers.add(handler);
 
-      await this.send("Page.enable", undefined, sessionId);
-      await this.send("Runtime.enable", undefined, sessionId);
-      await this.send("Network.enable", undefined, sessionId);
-      await this.send("Log.enable", undefined, sessionId);
+      await this.send("Page.enable", undefined, sessionId, remaining());
+      await this.send("Runtime.enable", undefined, sessionId, remaining());
+      await this.send("Network.enable", undefined, sessionId, remaining());
+      await this.send("Log.enable", undefined, sessionId, remaining());
       await this.send(
         "Emulation.setDeviceMetricsOverride",
         {
@@ -385,24 +403,23 @@ export class CdpBrowser {
           mobile: options.viewport.mobile ?? false,
         },
         sessionId,
+        remaining(),
       );
-      await this.send("Page.navigate", { url }, sessionId);
-      const deadline = Date.now() + timeoutMs;
+      await this.send("Page.navigate", { url }, sessionId, remaining());
       for (;;) {
         const state = await this.send("Runtime.evaluate", {
           expression: "JSON.stringify({ href: location.href, ready: document.readyState })",
           returnByValue: true,
-        }, sessionId);
+        }, sessionId, remaining());
         const { href, ready } = JSON.parse((state as { result: { value: string } }).result.value) as { href: string; ready: string };
         if (href === url && ready === "complete") break;
-        if (Date.now() > deadline) throw new Error(`page did not finish loading within ${timeoutMs}ms: ${url}`);
-        await Bun.sleep(25);
+        await Bun.sleep(Math.min(25, remaining()));
       }
       const evaluation = await this.send("Runtime.evaluate", {
         expression,
         awaitPromise: true,
         returnByValue: true,
-      }, sessionId);
+      }, sessionId, remaining());
       const shaped = evaluation as { result: { type: string; value?: unknown }; exceptionDetails?: { text: string; exception?: { description?: string } } };
       if (shaped.exceptionDetails) {
         throw new Error(`page evaluation failed: ${shaped.exceptionDetails.exception?.description ?? shaped.exceptionDetails.text}`);
@@ -413,6 +430,7 @@ export class CdpBrowser {
           "Page.captureScreenshot",
           { format: "png", fromSurface: true },
           sessionId,
+          remaining(),
         )) as { data: string };
         screenshotPngBase64 = shot.data;
       }
