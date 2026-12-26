@@ -96,7 +96,6 @@ describe("SEC-001 body native fast path", () => {
     }
   });
 
-
   test("small transport-framed JSON text path preserves multibyte, BOM and invalid UTF-8 semantics", async () => {
     const parse = (body: string | Uint8Array, contentLength: number, budget = 64) =>
       parseJsonBody(

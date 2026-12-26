@@ -200,7 +200,6 @@ export class CdpBrowser {
     return String(shaped.result.value);
   }
 
-
   /**
    * Opens one page at an emulated viewport, evaluates one async
    * expression, and captures the evidence a qualification run needs:
