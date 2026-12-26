@@ -1,31 +1,118 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import { withErrorPolicy, defaultOnError } from "../../src/internal/error-policy";
 
-// Observed on Bun 1.4.0 standalone processes: a raw throwing route returns a
-// 500 whose ~50KB HTML dev page embeds the thrown message and stack. Under
-// the bun:test in-process runner the throw propagates out of fetch instead,
-// so this baseline cannot be asserted here — verified via standalone probe
-// and recorded in docs/reports/issues/M1-014.md.
-test.skip("raw Bun route throws leak error text in the default 500 page (observed baseline)", async () => {
-  const server = Bun.serve({
-    port: 0,
-    routes: { "/raw": () => { throw new Error("token=leak-me"); } },
-    fetch: () => new Response("nf", { status: 404 }),
-  });
-  const res = await fetch(`${server.url}raw`);
-  const body = await res.text();
-  expect(res.status).toBe(500);
-  // Standalone processes observed the thrown message embedded in Bun's 50KB
-  // HTML dev page; under the test runner the page may be suppressed. The
-  // stable contract is: raw throws never redact — only withErrorPolicy does.
-  expect(typeof body).toBe("string");
-  server.stop(true);
-});
+// Fake marker thrown by every case below; each redaction assertion checks
+// for this exact sentinel in the client-visible body.
+const SENTINEL = "lugas-redaction-sentinel-9f3c";
+const CHILD = join(import.meta.dir, "fixtures", "error-redaction-child.ts");
 
-test("withErrorPolicy redacts thrown values into a problem response", async () => {
-  const wrapped = withErrorPolicy(() => { throw new Error("token=leak-me"); }, defaultOnError, "GET /w");
-  const res = await wrapped(new Request("http://x/w"));
+/**
+ * Spawn the standalone fixture (raw Bun route or lugas app, development
+ * mode on), fetch /boom, and always kill the child. The raw-route dev
+ * page leak only manifests in a standalone process — under the bun:test
+ * in-process runner the throw propagates out of fetch instead — so this
+ * baseline was previously a documented skip; the subprocess makes it a
+ * real, CI-enforced assertion.
+ */
+async function fetchBoomFromStandalone(mode: "raw" | "lugas"): Promise<{
+  status: number;
+  contentType: string | null;
+  body: string;
+}> {
+  const child = Bun.spawn([process.execPath, CHILD, mode, SENTINEL], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const reader = child.stdout.getReader();
+  const decoder = new TextDecoder();
+  // Drain stderr concurrently so a full pipe can never block the child;
+  // keep the tail for startup-failure diagnostics. (The raw mode logs
+  // the thrown sentinel to stderr — that is server-side logging, not
+  // the client response under test.)
+  let stderrTail = "";
+  const stderrDrained = (async () => {
+    const errReader = child.stderr.getReader();
+    try {
+      for (;;) {
+        const chunk = await errReader.read();
+        if (chunk.done) break;
+        stderrTail = (stderrTail + decoder.decode(chunk.value, { stream: true })).slice(-2048);
+      }
+    } catch {
+      // Child killed during cleanup; diagnostics are best-effort.
+    } finally {
+      errReader.releaseLock();
+    }
+  })();
+  const deadline = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  try {
+    let stdout = "";
+    let ready: RegExpExecArray | null = null;
+    while (ready === null) {
+      const chunk = await reader.read();
+      if (chunk.done) {
+        throw new Error(
+          `error-redaction child (${mode}) exited before readiness; stdout: ${stdout}; stderr tail: ${stderrTail}`,
+        );
+      }
+      stdout += decoder.decode(chunk.value, { stream: true });
+      ready = /^READY (\d+)\r?$/m.exec(stdout);
+    }
+    const res = await fetch(`http://127.0.0.1:${ready[1]}/boom`, {
+      signal: AbortSignal.timeout(5_000),
+    });
+    return { status: res.status, contentType: res.headers.get("content-type"), body: await res.text() };
+  } finally {
+    clearTimeout(deadline);
+    if (child.exitCode === null) child.kill("SIGKILL");
+    await child.exited;
+    await stderrDrained;
+    reader.releaseLock();
+  }
+}
+
+test("standalone raw Bun route leaks the thrown message in the dev error page (baseline)", async () => {
+  const res = await fetchBoomFromStandalone("raw");
   expect(res.status).toBe(500);
-  expect(res.headers.get("content-type")).toBe("application/problem+json");
-  expect(await res.text()).not.toContain("leak-me");
+  expect(res.contentType).toContain("text/html");
+  // Baseline, asserted on purpose: if a future Bun stops embedding the
+  // thrown message, this fails loudly so the disposition in
+  // docs/reports/issues/ERROR-REDACTION-STANDALONE.md gets revisited
+  // instead of the guarantee silently becoming unproven.
+  expect(res.body).toContain(SENTINEL);
+}, 15_000);
+
+test("standalone lugas route redacts even with development mode on", async () => {
+  const res = await fetchBoomFromStandalone("lugas");
+  expect(res.status).toBe(500);
+  expect(res.contentType).toBe("application/problem+json");
+  expect(res.body).toBe('{"title":"Internal Server Error"}');
+  expect(res.body).not.toContain(SENTINEL);
+}, 15_000);
+
+test("withErrorPolicy redacts sync, async, and non-Error thrown values", async () => {
+  const cases: Array<() => Response | Promise<Response>> = [
+    () => {
+      throw new Error(SENTINEL);
+    },
+    async () => {
+      throw new Error(SENTINEL);
+    },
+    () => {
+      throw SENTINEL;
+    },
+    () => {
+      throw { detail: SENTINEL };
+    },
+  ];
+  for (const handler of cases) {
+    const wrapped = withErrorPolicy(handler, defaultOnError, "GET /w");
+    const res = await wrapped(new Request("http://x/w"));
+    expect(res.status).toBe(500);
+    expect(res.headers.get("content-type")).toBe("application/problem+json");
+    const body = await res.text();
+    expect(body).toBe('{"title":"Internal Server Error"}');
+    expect(body).not.toContain(SENTINEL);
+  }
 });
