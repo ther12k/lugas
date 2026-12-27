@@ -395,6 +395,28 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     expect(() => store.create("LOUD")).toThrow(/did not persist/);
     expect(store.list(undefined)).toEqual([kept]);
     store.close();
+
+    // Raw done=2 must not be masked as true by converted comparison;
+    // an AFTER DELETE reinsert must not fake a successful delete.
+    const path2 = join(workDir, "runtime-rollback-2.db");
+    const store2 = new NoteStore(path2);
+    const flip = store2.create("flip");
+    const external2 = new Database(path2);
+    external2.run(
+      `CREATE TRIGGER done_two AFTER UPDATE ON notes
+         WHEN OLD.done = 0 AND NEW.done = 1
+         BEGIN UPDATE notes SET done = 2 WHERE id = NEW.id; END`,
+    );
+    external2.run(
+      `CREATE TRIGGER reinsert AFTER DELETE ON notes
+         BEGIN INSERT INTO notes VALUES (OLD.id, OLD.title, OLD.done, OLD.created_at); END`,
+    );
+    external2.close();
+    expect(() => store2.update(flip.id, { done: true })).toThrow(/did not persist/);
+    expect(store2.get(flip.id)).toEqual(flip);
+    expect(() => store2.delete(flip.id)).toThrow(/did not persist/);
+    expect(store2.get(flip.id)).toEqual(flip);
+    store2.close();
   });
 
   test("compatible pre-existing notes table with data is adopted, not recreated", () => {

@@ -353,6 +353,26 @@ export class NoteStore {
     return row === null ? undefined : toNote(row);
   }
 
+  /** Raw persisted row must equal the note exactly, done as 0/1 —
+   * converted comparison would mask done=2 as true (Astra P2 #528). */
+  #assertPersisted(note: ExecutableNote): void {
+    const row = this.#db
+      .query("SELECT id, title, done, created_at FROM notes WHERE id = ?")
+      .get(note.id) as NoteRow | null;
+    if (
+      row?.id !== note.id ||
+      row.title !== note.title ||
+      row.done !== (note.done ? 1 : 0) ||
+      row.created_at !== note.createdAt
+    ) {
+      throw new Error("notes write did not persist as written");
+    }
+  }
+
+  #count(): number {
+    return (this.#db.query("SELECT count(*) AS c FROM notes").get() as { c: number }).c;
+  }
+
   create(title: string): ExecutableNote {
     const note: ExecutableNote = {
       id: `note_${crypto.randomUUID()}`,
@@ -365,13 +385,15 @@ export class NoteStore {
     // cannot store byte-identical, e.g. an unpaired surrogate) rolls
     // back instead of committing behind a 500 (Astra P2 #528).
     this.#db.transaction(() => {
+      const before = this.#count();
       const inserted = this.#db.run(
         "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
         [note.id, note.title, note.createdAt],
       );
-      if (inserted.changes !== 1 || JSON.stringify(this.get(note.id)) !== JSON.stringify(note)) {
+      if (inserted.changes !== 1 || this.#count() !== before + 1) {
         throw new Error("notes insert did not persist as written");
       }
+      this.#assertPersisted(note);
     })();
     return note;
   }
@@ -388,22 +410,33 @@ export class NoteStore {
       ...(patch.done !== undefined ? { done: patch.done } : {}),
     };
     this.#db.transaction(() => {
+      const before = this.#count();
       const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
         next.title,
         next.done ? 1 : 0,
         id,
       ]);
-      if (updated.changes !== 1 || JSON.stringify(this.get(id)) !== JSON.stringify(next)) {
+      if (updated.changes !== 1 || this.#count() !== before) {
         throw new Error("notes update did not persist as written");
       }
+      this.#assertPersisted(next);
     })();
     return next;
   }
 
   delete(id: string): boolean {
     return this.#db.transaction(() => {
+      const before = this.#count();
       const result = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
       if (result.changes > 1) throw new Error("notes delete removed more than one row");
+      if (result.changes === 1) {
+        // An AFTER DELETE trigger reinserting the row must not fake
+        // a 204 (Astra P2 #528); count guards other-row deletions.
+        const row = this.#db.query("SELECT id FROM notes WHERE id = ?").get(id);
+        if (row !== null || this.#count() !== before - 1) {
+          throw new Error("notes delete did not persist as written");
+        }
+      }
       return result.changes > 0;
     })();
   }
