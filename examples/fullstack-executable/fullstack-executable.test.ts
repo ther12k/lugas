@@ -192,6 +192,36 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     );
     rawNullable.close();
     expect(() => new NoteStore(nullable)).toThrow(/notes\.title must be NOT NULL/);
+
+    // Astra variants: composite PK (id, revision) — one DELETE would
+    // remove several rows sharing an id; extra NOT NULL DEFAULT NULL —
+    // inserts violate NOT NULL despite a reported default.
+    for (const [name, ddl, pattern] of [
+      [
+        "composite-pk",
+        `CREATE TABLE notes (id TEXT, title TEXT NOT NULL, done INTEGER NOT NULL,
+           created_at TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY (id, revision))`,
+        /sole primary-key/,
+      ],
+      [
+        "default-null",
+        `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, done INTEGER NOT NULL,
+           created_at TEXT NOT NULL, category TEXT NOT NULL DEFAULT NULL)`,
+        /without a usable default/,
+      ],
+    ] as const) {
+      for (const stamped of [0, 1]) {
+        const path = join(workDir, `incompatible-${name}-${stamped}.db`);
+        const raw = new Database(path, { create: true });
+        raw.run(ddl);
+        raw.run(`PRAGMA user_version = ${stamped}`);
+        raw.close();
+        expect(() => new NoteStore(path)).toThrow(pattern);
+        const check = new Database(path);
+        expect((check.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(stamped);
+        check.close();
+      }
+    }
   });
 
   test("compatible pre-existing notes table with data is adopted, not recreated", () => {

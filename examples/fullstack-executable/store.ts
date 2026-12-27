@@ -111,6 +111,13 @@ export class NoteStore {
     if (master === null) return "notes table is missing";
     if (master.type !== "table") return `notes is a ${master.type}, not a table`;
     const columns = this.#db.query("PRAGMA table_info(notes)").all() as ColumnInfo[];
+    // table_info pk is the 1-based position inside the primary key, so
+    // pk===1 alone also matches a composite PK (id, revision) where one
+    // DELETE would remove several rows sharing an id (Astra P1 #528).
+    const pkColumns = columns.filter((column) => column.pk > 0);
+    if (pkColumns.length !== 1 || pkColumns[0]?.name !== "id") {
+      return "notes.id must be the sole primary-key column";
+    }
     const byName = new Map(columns.map((column) => [column.name, column]));
     for (const required of REQUIRED_COLUMNS) {
       const column = byName.get(required.name);
@@ -127,10 +134,22 @@ export class NoteStore {
     }
     for (const column of columns) {
       const known = REQUIRED_COLUMNS.some((required) => required.name === column.name);
-      if (!known && column.notnull === 1 && column.dflt_value === null) {
-        return `notes.${column.name} is NOT NULL without a default; inserts would fail`;
+      if (!known && column.notnull === 1) {
+        // `DEFAULT NULL` reports dflt_value "NULL" yet inserts still
+        // violate NOT NULL (Astra P2 #528); parenthesized too.
+        const dflt = column.dflt_value?.trim().replace(/^\((.*)\)$/, "$1").trim().toUpperCase();
+        if (column.dflt_value === null || dflt === "NULL") {
+          return `notes.${column.name} is NOT NULL without a usable default; inserts would fail`;
+        }
       }
     }
+    // Existing rows must satisfy the value contract too: SQLite allows
+    // NULL in a TEXT PRIMARY KEY and done values outside (0,1) when the
+    // CHECK is absent; either would make typed reads lie.
+    const bad = this.#db
+      .query("SELECT count(*) AS c FROM notes WHERE id IS NULL OR done NOT IN (0, 1)")
+      .get() as { c: number };
+    if (bad.c > 0) return "notes contains rows with NULL id or done outside (0, 1)";
     return null;
   }
 
