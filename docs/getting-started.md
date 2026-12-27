@@ -12,14 +12,14 @@ tags:
 ## Install
 
 ```bash
-bun add lugas@beta
+bun add --exact lugas@0.1.0-beta.8
 ```
 
 Lugas requires [Bun](https://bun.sh) 1.4.x. TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
 
-> Pre-release builds are published under npm `beta`; `latest` intentionally lags at the newest stable-marked build. `bun add lugas@beta` installs the newest **published** prerelease. Check [npm](https://www.npmjs.com/package/lugas) for the current resolution.
+> The docs on `main` may describe unreleased APIs. See [version alignment](./version-alignment.md) for what's available in each version. As of 2026-12-27, `bun add lugas@beta` resolves to `0.1.0-beta.8` and `lugas@latest` resolves to `0.1.0-beta.4`. In production, pin the exact version you qualified rather than using a floating dist-tag.
 >
-> Run that install before the first import. When a project has no `node_modules` yet, Bun installs a package it cannot find by itself on first import and takes the version behind `latest`, not the newest prerelease (observed on Bun 1.4.4). The program then runs an older Lugas, and nothing reports it.
+> Run the install before the first import. When a project has no `node_modules` yet, Bun installs a package it cannot find by itself on first import and takes the version behind `latest`, not the newest prerelease (observed on Bun 1.4.4). The program then runs an older Lugas, and nothing reports it.
 
 ## Type checking
 
