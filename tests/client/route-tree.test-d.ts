@@ -337,3 +337,20 @@ type SharedPostStatus = Awaited<ReturnType<typeof sharedPost>>["status"];
 const explicitStatus: SharedPostStatus = 201;
 const fallbackStatus: SharedPostStatus = 503;
 void [explicitStatus, fallbackStatus];
+
+// #523: GET-only entry offers `head` in the tree; HEAD data is undefined.
+declare const headFallbackClient: ReturnType<typeof createClient<{
+  "/plain": { GET: { responses: TypedResponse<200, { ok: boolean }> } };
+  "/blocked": { GET: { responses: TypedResponse<200, { ok: boolean }> }; HEAD: never };
+}>>;
+const headTree = routeTree(headFallbackClient, { "/plain": ["get", "head"] });
+async function headCalls() {
+  const r = await headTree.plain.head();
+  if (r.ok) {
+    const data: undefined = r.data;
+    void data;
+  }
+}
+// @ts-expect-error explicit unusable HEAD overrides the GET fallback
+routeTree(headFallbackClient, { "/blocked": ["head"] });
+void headCalls;

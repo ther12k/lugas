@@ -86,3 +86,20 @@ type _t12 = Expect<Equal<PingInput["body"], undefined>>;
 // 6. Invalid method/path pairs resolve to never inputs
 type InvalidEntry = ClientCallInput<Contract, "/ping", "POST">;
 type _t13 = Expect<Equal<InvalidEntry["body"], never>>;
+
+// 7. #523 segment-exact PathParams: wildcard is a required key, a colon
+// inside a segment is not a param, malformed templates are uncallable.
+type WildParams = PathParams<"/files/*">;
+type _t14 = Expect<Equal<WildParams, { readonly "*": string | readonly string[] }>>;
+type WildMixed = PathParams<"/a/:id/*">;
+type _t15 = Expect<Equal<WildMixed, { readonly id: string } & { readonly "*": string | readonly string[] }>>;
+type LiteralColon = PathParams<"/a/b:c">;
+type _t16 = Expect<Equal<LiteralColon, never>>;
+type LiteralColonTime = PathParams<"/time/12:30">;
+type _t17 = Expect<Equal<LiteralColonTime, never>>;
+type DigitParam = PathParams<"/x/:1abc">;
+type _t18 = Expect<Equal<DigitParam, never>>;
+type DupParam = PathParams<"/x/:id/:id">;
+type _t19 = Expect<Equal<DupParam, never>>;
+type NonFinalWild = PathParams<"/a/*/b">;
+type _t20 = Expect<Equal<NonFinalWild, never>>;

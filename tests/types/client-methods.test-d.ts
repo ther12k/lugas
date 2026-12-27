@@ -40,7 +40,7 @@ type DeletePaths = Parameters<Client["delete"]>[0];
 type _t5 = Expect<Equal<DeletePaths, "/any">>;
 
 type HeadPaths = Parameters<Client["head"]>[0];
-type _t6 = Expect<Equal<HeadPaths, "/any">>;
+type _t6 = Expect<Equal<HeadPaths, "/ping" | "/any">>; // #523 HEAD falls back to GET
 
 type OptionsPaths = Parameters<Client["options"]>[0];
 type _t7 = Expect<Equal<OptionsPaths, "/any">>;

@@ -52,6 +52,10 @@ const r3 = await api.post("/invoices", {
 });
 ```
 
+Path params are segment-exact: a whole `:name` segment is a param (name starts with a letter or `_`), and a final `/*` segment requires the wildcard key — `api.get("/files/*", { params: { "*": ["a", "b"] } })` (string or string array). A colon inside a segment (`/a/b:c`, `/time/12:30`) is not a literal: Bun's router treats it as a param start and captures garbage params (and throws at serve time for digit names), so Lugas rejects such paths at `defineApp()`/`defineModule()`, in the client template, and at compile time. Rename the segment instead of escaping it.
+
+`api.head(path)` is available for explicit `HEAD` routes, bare any-method routes, and `GET`-only routes — Bun answers HEAD from the GET handler (the GET entry's query/headers schemas still apply). A HEAD exchange carries headers only, so every HEAD outcome types its payload as `undefined` (`result.data`/`result.error`), whatever body the handler declares; status discrimination is unchanged. The reverse does not hold: a `HEAD`-only route does not answer GET. In `routeTree()`, a GET-only path may list `"head"` in its descriptor verbs unless an explicit `HEAD`/`ALL` entry overrides it.
+
 Unsupported paths and methods are **compile errors** — `api.get("/nope")` does not type-check. For genuinely dynamic calls there is a typed escape hatch, `api.request(method, path)`, which returns the raw `Response` and never weakens the canonical methods.
 
 ## Optional route tree
