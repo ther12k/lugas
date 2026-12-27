@@ -178,7 +178,18 @@ async function fetchNote(baseUrl: string, id: string): Promise<Note> {
   return body.note;
 }
 
-/** Post-swap runbook verification: shell + hashed asset, not just API. */
+/** Post-swap runbook verification: shell + hashed asset + list endpoint. */
+async function verifyNoteListed(baseUrl: string, note: Note): Promise<void> {
+  const res = await boundedFetch(`${baseUrl}api/notes`);
+  assert(res.status === 200, `post-swap GET /api/notes expected 200, got ${res.status}`);
+  assertSecureHeaders(res, "post-swap list");
+  const body = (await res.json()) as { notes: Note[]; total: number };
+  assert(body.total === 1, `post-swap list total expected 1, got ${body.total}`);
+  assert(
+    JSON.stringify(body.notes[0]) === JSON.stringify(note),
+    `post-swap list must contain the pre-swap note byte-identical, got ${JSON.stringify(body.notes[0])}`,
+  );
+}
 async function verifyShellAndAsset(baseUrl: string, expectedAssetUrlPath: string): Promise<void> {
   const shell = await boundedFetch(baseUrl, { headers: { accept: "text/html" } });
   assert(shell.status === 200, `post-swap GET / expected 200, got ${shell.status}`);
@@ -329,6 +340,7 @@ async function main(): Promise<void> {
     activeRun = run;
     startupMs.push(run.startupMs);
     await verifyShellAndAsset(run.baseUrl, assetUrlPath);
+    await verifyNoteListed(run.baseUrl, patchedNote);
     const afterDeploy = await fetchNote(run.baseUrl, note.id);
     assert(
       JSON.stringify(afterDeploy) === JSON.stringify(patchedNote),
@@ -346,6 +358,7 @@ async function main(): Promise<void> {
     activeRun = run;
     startupMs.push(run.startupMs);
     await verifyShellAndAsset(run.baseUrl, assetUrlPath);
+    await verifyNoteListed(run.baseUrl, patchedNote);
     const afterRollback = await fetchNote(run.baseUrl, note.id);
     assert(
       JSON.stringify(afterRollback) === JSON.stringify(patchedNote),

@@ -100,6 +100,7 @@ PORT=3000 DB_PATH=./data/notes.db ./lugas-fullstack-executable &
 curl -fsS http://127.0.0.1:3000/ready
 curl -fsS http://127.0.0.1:3000/api/notes                        # data intact
 curl -fsS http://127.0.0.1:3000/ | grep -o '/assets/browser-[^"]*\.js'  # shell + hashed asset
+curl -fsS "http://127.0.0.1:3000$(curl -fsS http://127.0.0.1:3000/ | grep -o '/assets/browser-[^"]*\.js' | head -1)" >/dev/null  # asset serves
 ```
 
 Rules that keep this safe:
