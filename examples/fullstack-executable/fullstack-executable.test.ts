@@ -399,6 +399,11 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     // Raw done=2 must not be masked as true by converted comparison;
     // an AFTER DELETE reinsert must not fake a successful delete.
     const path2 = join(workDir, "runtime-rollback-2.db");
+    const raw2 = new Database(path2, { create: true });
+    raw2.run(
+      "CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, done INTEGER NOT NULL, created_at TEXT NOT NULL)",
+    );
+    raw2.close();
     const store2 = new NoteStore(path2);
     const flip = store2.create("flip");
     const external2 = new Database(path2);
@@ -412,6 +417,8 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
          BEGIN INSERT INTO notes VALUES (OLD.id, OLD.title, OLD.done, OLD.created_at); END`,
     );
     external2.close();
+    // CHECK-less schema: raw read-back comparison catches done=2 and
+    // the transaction rolls back, note unchanged.
     expect(() => store2.update(flip.id, { done: true })).toThrow(/did not persist/);
     expect(store2.get(flip.id)).toEqual(flip);
     expect(() => store2.delete(flip.id)).toThrow(/did not persist/);
