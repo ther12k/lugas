@@ -65,7 +65,7 @@ Arsip: `benchmarks/results/repeatability/session-20261227-1.json`
 ## Files changed (owned)
 
 - `scripts/bench-repeatability.ts` (baru)
-- `tests/unit/bench-repeatability.test.ts` (baru, 19 test)
+- `tests/unit/bench-repeatability.test.ts` (baru, 23 test)
 - `benchmarks/results/repeatability/session-20261227-1.json` (arsip sesi-1)
 - `docs/reports/issues/519-repeatability-s1.md` (file ini)
 
@@ -94,7 +94,7 @@ Tidak mengubah src/, package.json, baseline, atau harness lama.
 - `bun run scripts/bench-repeatability.ts` — sesi-1 canonical 5x2s c8,
   terarsip `session-20261227-1.json`, angka di tabel atas.
 - `bun test tests/unit/bench-repeatability.test.ts tests/unit/benchmark-validity.test.ts tests/unit/perf-gate-integrity.test.ts`
-  — 47 pass, 0 fail.
+  — 51 pass, 0 fail.
 - `bun run build && bun run typecheck` — pass (typecheck butuh dist).
 - Full verify/CI: exact-head CI di PR.
 
@@ -123,3 +123,11 @@ median genap = rata-rata dua nilai tengah. Sesi-1 di-rerun dengan kode
 final supaya arsip dihasilkan validator final (angka tabel di atas adalah
 rerun 12:19:54Z; run pertama 12:12Z dibuang sebelum merge, bukan
 cherry-pick — rerun justru lebih noisy).
+
+Astra R2 delta (80/100 FAIL di `e3c20f9`, semua reproduksi R1 closed):
+pair-set scenario/framework tidak lagi pakai delimiter-join (nama scenario
+crafted tidak bisa menyembunyikan pair hilang), `env.timestamp` wajib
+timezone eksplisit Z/offset (verdict tidak tergantung TZ mesin validator),
+perbandingan summary/verdict/runOrder structural (urutan key JSON bebas).
+Regression test per finding + test arsip sesi-1 tetap valid host-mismatch
+di bawah validator final (arsip tidak di-rerun: timestamp Z, pair lengkap).

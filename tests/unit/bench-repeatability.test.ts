@@ -300,3 +300,42 @@ describe("Astra R1 validator integrity regressions (#529)", () => {
     expect(summarize(results)[0]!.lugas.medianRps).toBe(200);
   });
 });
+
+describe("Astra R2 validator regressions (#529)", () => {
+  test("delimiter-crafted scenario name cannot hide missing pairs", () => {
+    const session = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    session.results = session.results.filter((r) => !(r.scenario === "plain-json" && r.framework === "raw-bun"));
+    const params = session.results.find((r) => r.scenario === "plain-params" && r.framework === "lugas")!;
+    params.scenario = "plain-json/raw-bun,plain-params";
+    session.summary = summarize(session.results);
+    session.verdict = evaluateVerdict(session.env, session.config, session.summary);
+    expect(session.results).toHaveLength(9);
+    expect(validateSession(session).ok).toBe(false);
+    expect(aggregateSessions([session]).countingDays).toEqual([]);
+  });
+
+  test("timestamp without explicit timezone fails regardless of validator TZ", () => {
+    const session = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    session.env.timestamp = "2026-12-27T00:30:00";
+    expect(validateSession(session).errors.join(" ")).toContain("explicit timezone");
+    const offset = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    offset.env.timestamp = "2026-12-27T07:30:00+07:00"; // 00:30 UTC same day
+    expect(validateSession(offset).ok).toBe(true);
+  });
+
+  test("object key order does not affect validity", () => {
+    const session = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    session.runOrder = session.runOrder.map((o) => JSON.parse(`{"order":${JSON.stringify(o.order)},"run":${o.run},"scenario":"${o.scenario}"}`));
+    expect(validateSession(session)).toEqual({ ok: true, errors: [] });
+  });
+
+  test("archived sesi-1 validates and stays host-mismatch non-counting", () => {
+    const archive = JSON.parse(
+      readFileSync(resolve(import.meta.dir, "../../benchmarks/results/repeatability/session-20261227-1.json"), "utf8"),
+    ) as Session;
+    expect(validateSession(archive)).toEqual({ ok: true, errors: [] });
+    expect(archive.verdict.hostMatch).toBe(false);
+    expect(archive.verdict.countsTowardRepeatability).toBe(false);
+    expect(aggregateSessions([archive]).repeatabilityMet).toBe(false);
+  });
+});

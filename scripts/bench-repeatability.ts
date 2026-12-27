@@ -258,6 +258,23 @@ export function expectedRunOrder(runs: number): Session["runOrder"] {
   return order;
 }
 
+/** Structural equality: array order matters, object key order does not. */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => deepEqual(v, b[i]));
+  }
+  if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    return (
+      aKeys.length === bKeys.length &&
+      aKeys.every((k) => Object.hasOwn(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+    );
+  }
+  return false;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -286,7 +303,8 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   }
   if (typeof env.timestamp === "string") {
     const parsed = Date.parse(env.timestamp);
-    if (Number.isNaN(parsed)) fail("env.timestamp unparseable");
+    if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(env.timestamp)) fail("env.timestamp lacks explicit timezone (Z or offset)");
+    else if (Number.isNaN(parsed)) fail("env.timestamp unparseable");
     else if (typeof input.date === "string" && new Date(parsed).toISOString().slice(0, 10) !== input.date) {
       fail("env.timestamp UTC day != date");
     }
@@ -332,12 +350,17 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
       }
     });
   }
-  if ([...seenKeys].sort().join(",") !== [...expectedKeys].sort().join(",")) {
+  const seenSet = new Set(seenKeys);
+  if (
+    seenKeys.length !== expectedKeys.length ||
+    seenSet.size !== seenKeys.length ||
+    !expectedKeys.every((k) => seenSet.has(k))
+  ) {
     fail(`results scenarios/frameworks mismatch: ${seenKeys.join(",")}`);
   }
   if (!Array.isArray(input.runOrder)) {
     fail("runOrder not an array");
-  } else if (isFiniteNumber(config.runs) && JSON.stringify(input.runOrder) !== JSON.stringify(expectedRunOrder(config.runs))) {
+  } else if (isFiniteNumber(config.runs) && !deepEqual(input.runOrder, expectedRunOrder(config.runs))) {
     fail("runOrder != canonical interleaved alternating order");
   }
 
@@ -346,11 +369,11 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   if (errors.length === 0) {
     const session = input as unknown as Session;
     const recomputedSummary = summarize(session.results);
-    if (JSON.stringify(recomputedSummary) !== JSON.stringify(session.summary)) {
+    if (!deepEqual(recomputedSummary, session.summary)) {
       fail("summary does not recompute from samples");
     }
     const verdict = evaluateVerdict(session.env, session.config, recomputedSummary, baseline);
-    if (JSON.stringify(verdict) !== JSON.stringify(session.verdict)) fail("verdict does not recompute from env/config/summary");
+    if (!deepEqual(verdict, session.verdict)) fail("verdict does not recompute from env/config/summary");
   }
   return { ok: errors.length === 0, errors };
 }
