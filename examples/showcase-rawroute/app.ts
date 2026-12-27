@@ -33,7 +33,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { defineApp, guard, json, route } from "../../src/index";
-import { abortable, cancelBody, isCompletion, readUsage, relaySse, UpstreamInvalid } from "./upstream";
+import { abortable, cancelBody, isCompletion, readJson, readUsage, relaySse, UpstreamInvalid } from "./upstream";
 
 /** One configured API key. `key` is the secret; `id` is safe to display. */
 export type ShowcaseKey = {
@@ -262,8 +262,7 @@ export function createChatHandler({ upstream = mockUpstream, upstreamTimeoutMs =
         });
       }
 
-      const response = upstreamResponse;
-      const payload: unknown = await abortable(signal, () => response.json());
+      const payload = await readJson(upstreamBody, signal);
       signal.throwIfAborted();
       if (!isCompletion(payload)) throw new UpstreamInvalid();
       const usage = readUsage(payload.usage);

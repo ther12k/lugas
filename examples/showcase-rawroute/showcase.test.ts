@@ -8,6 +8,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createShowcaseApp, DEMO_KEY, mockUpstream, type ShowcaseOptions } from "./app";
 import { createShowcaseTree, runClientDemo } from "./client";
 import { startRaw } from "./bench";
+import * as upstreamHelpers from "./upstream";
 
 const AUTH = { authorization: `Bearer ${DEMO_KEY.key}` };
 const CHAT = {
@@ -499,6 +500,7 @@ describe("showcase-rawroute gateway", () => {
     ["invalid choices", false, '{"choices":[{"message":{},"finish_reason":"stop"}]}'],
     ["JSON provider error", false, '{"error":{"message":"private provider detail"}}'],
     ["JSON provider error with plausible choices", false, '{"error":{"message":"private provider detail"},"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}'],
+    ["JSON choice-level provider error", false, '{"choices":[{"error":{"message":"private provider detail"},"message":{"role":"assistant","content":null},"finish_reason":"stop"}]}'],
     ["SSE provider event", true, 'event: error\ndata: {"message":"private provider detail"}\n\n' + DONE],
     ["SSE error envelope", true, 'data: {"error":{"message":"private provider detail"},"choices":[{"finish_reason":"stop"}]}\n\n' + DONE],
     ["SSE invalid finish", true, 'data: {"choices":[{"finish_reason":"provider_error"}]}\n\n' + DONE],
@@ -539,6 +541,146 @@ describe("showcase-rawroute gateway", () => {
       expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
       expect((await usageOf(base)).used_tokens).toBe(tokens);
     } finally {
+      stop();
+    }
+  });
+
+  test.each(["same chunk", "later chunk", "split CRLF"])("[DONE] freezes usage and drops trailing SSE bytes (%s)", async (placement) => {
+    const usage = 'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":1}}\n\n';
+    const terminal = placement === "split CRLF" ? DONE.replaceAll("\n", "\r\n") : DONE;
+    const completed = CONTENT + usage + terminal;
+    const trailing = 'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":64}}\n\n';
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => {
+        const encoder = new TextEncoder();
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (placement === "same chunk") controller.enqueue(encoder.encode(completed + trailing));
+            else {
+              controller.enqueue(encoder.encode(CONTENT));
+              if (placement === "split CRLF") {
+                controller.enqueue(encoder.encode(usage + terminal.slice(0, -1)));
+                controller.enqueue(encoder.encode("\n" + trailing));
+              } else {
+                controller.enqueue(encoder.encode(usage + terminal));
+                controller.enqueue(encoder.encode(trailing));
+              }
+            }
+            controller.close();
+          },
+        }), { headers: SSE_HEADERS });
+      },
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(completed);
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 9, remaining_tokens: 63, prompt_tokens: 8, completion_tokens: 1 });
+    } finally {
+      stop();
+    }
+  });
+
+  test.each(["LF", "CR"])("[DONE] with %s settles reported usage without waiting for upstream EOF", async (ending) => {
+    const eol = ending === "CR" ? "\r" : "\n";
+    const content = CONTENT.replace("abcdefgh", "abcd").replaceAll("\n", eol);
+    const terminal = ('data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":5}}\n\n' + DONE).replaceAll("\n", eol);
+    let upstreamSignal: AbortSignal | undefined;
+    let cancellations = 0;
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstreamTimeoutMs: 500,
+      upstream: async ({ signal }) => {
+        upstreamSignal = signal;
+        const encoder = new TextEncoder();
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(content));
+            controller.enqueue(encoder.encode(terminal));
+            // Deliberately never close; [DONE] must end the gateway response.
+          },
+          cancel() { cancellations += 1; },
+        }, { highWaterMark: 0 }), { headers: SSE_HEADERS });
+      },
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(content + terminal);
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 13, remaining_tokens: 59, prompt_tokens: 8, completion_tokens: 5 });
+      expect(cancellations).toBe(1);
+      expect(upstreamSignal?.aborted).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+
+  test("JSON consumption preserves UTF-8 split across body chunks", async () => {
+    const payload = {
+      choices: [{ message: { role: "assistant", content: "hé😊" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 8, completion_tokens: 1 },
+    };
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }), { headers: { "content-type": "application/json" } }),
+    });
+    try {
+      const response = await postChat(base, CHAT);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(payload);
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 9, remaining_tokens: 63 });
+    } finally {
+      stop();
+    }
+  });
+
+  test("a 50ms JSON deadline refunds and stops pulling a body that ignores the upstream signal", async () => {
+    const cleanup = Promise.withResolvers<void>();
+    let upstreamSignal: AbortSignal | undefined;
+    let pulls = 0;
+    let cancellations = 0;
+    let stopFeeding = false;
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstreamTimeoutMs: 50,
+      upstream: async ({ signal }) => {
+        upstreamSignal = signal;
+        const encoder = new TextEncoder();
+        return new Response(new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const first = ++pulls === 1;
+            await Bun.sleep(10);
+            if (cancellations === 0 && !stopFeeding) controller.enqueue(encoder.encode(first ? '{"choices":[' : " "));
+          },
+          cancel() {
+            cancellations += 1;
+            return cleanup.promise; // Adapter cleanup must not delay the 502.
+          },
+        }, { highWaterMark: 0 }), { headers: { "content-type": "application/json" } });
+      },
+    });
+    try {
+      await expectRedacted502(await postChat(base, CHAT));
+      const pullsAt502 = pulls;
+      const cancellationsAt502 = cancellations;
+      expect(upstreamSignal?.aborted).toBe(true);
+      expect(pullsAt502).toBeGreaterThan(0);
+      await expectRefund(base);
+      await Bun.sleep(150);
+      expect(pulls).toBe(pullsAt502);
+      expect(cancellationsAt502).toBe(1);
+      expect(cancellations).toBe(1);
+      await expectRefund(base);
+    } finally {
+      stopFeeding = true;
+      cleanup.resolve();
       stop();
     }
   });
@@ -721,22 +863,22 @@ describe("showcase-rawroute gateway", () => {
     const raw = startRaw();
     const { base, stop } = serve({ keys: [{ ...DEMO_KEY, budgetTokens: Number.MAX_SAFE_INTEGER }] });
     const timeout = spyOn(AbortSignal, "timeout");
-    const responseJson = spyOn(Response.prototype, "json");
+    const readJson = spyOn(upstreamHelpers, "readJson");
     try {
       const results: unknown[] = [];
       for (const url of [base, String(raw.url)]) {
         timeout.mockClear();
-        responseJson.mockClear();
+        readJson.mockClear();
         const response = await postChat(url, CHAT);
         expect(response.status).toBe(200);
         const { created: _created, ...completion } = JSON.parse(await response.text());
         expect(timeout).toHaveBeenCalledTimes(1);
-        expect(responseJson).toHaveBeenCalledTimes(1);
+        expect(readJson).toHaveBeenCalledTimes(1);
         results.push([completion, response.headers.get("x-budget-remaining-tokens")]);
       }
       expect(results[0]).toEqual(results[1]);
     } finally {
-      responseJson.mockRestore();
+      readJson.mockRestore();
       timeout.mockRestore();
       raw.stop(true);
       stop();

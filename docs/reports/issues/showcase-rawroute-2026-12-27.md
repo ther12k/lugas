@@ -20,6 +20,11 @@ unreadable upstream bodies leaked reservations, error envelopes could bill,
 pre-content disconnects did not abort upstream, SSE accounting was line-based,
 and the bench attributed differences in gateway work to framework overhead.
 
+Fix round 2 baseline: `b9afb62e51011e2b15d156ea1b1eb5791f358b78`,
+Astra delta **70/100 HOLD**. The new loopback tests reproduced an HTTP 200
+for the JSON choice error, forwarded post-`[DONE]` usage, the 9-token
+fallback on the open SSE transport, and continuing JSON pulls after 502.
+
 ## Outcome
 
 `examples/showcase-rawroute/` composing only public exports:
@@ -64,7 +69,9 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
 The #515 follow-up changes only `examples/showcase-rawroute/{app,bench,showcase.test,upstream}.ts`,
 `examples/showcase-rawroute/README.md`, and this report. `upstream.ts` is
 new and contains cancellation, upstream validation and SSE relay helpers.
-No new dependencies or CI wiring changes.
+No new dependencies or CI wiring changes. Fix round 2 touches only
+`examples/showcase-rawroute/{app,upstream,showcase.test}.ts`, the showcase
+README, and this report.
 
 ## Acceptance mapping
 
@@ -77,14 +84,26 @@ No new dependencies or CI wiring changes.
 | routeTree typed client | `client.ts` + test walkthrough; typecheck green |
 | Security defaults test | test: nosniff/DENY/referrer, no ACAO, strict 422, 413, 404 no leak, health |
 | AOT compile smoke | local plain `--compile` binary smoke PASS; `--aot --trim` gated in CI Bun 1.5 job |
-| Bench paired vs raw, host-labelled | Both arms use one deadline and one upstream `Response.json()` per benchmark chat; completion and budget header match. Current run below |
+| Bench paired vs raw, host-labelled | Both arms use one deadline and the same upstream JSON reader once per benchmark chat; completion and budget header match |
 | Unreadable stream initialization | Consumed and locked bodies each return a redacted 502 on a 72-token key, restore the full budget, and allow a successful retry |
 | Provider errors / invalid completions | Empty and invalid JSON, JSON errors (even with plausible choices), SSE error event/envelope and invalid finish all return redacted 502s with no debit before commit |
 | Disconnect / deadline | Loopback disconnect during acquisition refunds before a noncooperative adapter returns; a late body is cancelled. Disconnect and deadline during a role-only prefix cancel the reader and refund. Post-commit disconnect charges 10 tokens for the observed partial content |
 | SSE event accounting | Multiline content charges 10, multiline usage charges 13, CR and mixed line endings work, split UTF-8 and line endings preserve bytes. Malformed multiline SSE cannot commit |
 | Safe cumulative counts | Three reports of `Number.MAX_SAFE_INTEGER` saturate both counters without exceeding any reservation |
+| JSON choice-level provider error | HTTP 200 upstream envelope with `error`, null assistant content and `finish_reason: "stop"` becomes a redacted 502; zero tokens charged, 72 remaining |
+| SSE `[DONE]` finality | The 8+1 report settles at 9 tokens (63 remaining); the trailing 8+64 report is not forwarded or counted, including in the same chunk. An 8+5 report settles at 13 (59 remaining) when the transport stays open, without aborting on the deadline |
+| JSON cancellation | At a 50 ms deadline the gateway cancels its owned reader and returns the redacted 502 with all 72 tokens restored without waiting for adapter cleanup. Pull count is unchanged after 150 ms; split UTF-8 still decodes correctly |
 
-## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
+## Fix round 2 verification (local, Bun 1.4.4)
+
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 47 pass, 0 fail, 281 assertions.
+- `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`.
+- `bun run typecheck` → exit 0 (root and type-performance).
+- `bun run verify:docs` → 0 errors, 0 warnings; `git diff --check` → exit 0.
+- `bun run examples/showcase-rawroute/bench.ts --rounds 2 --requests 100`
+  → `BENCH-OK` (functional check only; end-to-end label preserved).
+
+## Prior follow-up commands / results (`b9afb62`, Bun 1.4.4, host htch-runtime)
 
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
 - `bun test examples/showcase-rawroute/showcase.test.ts` → 39 pass, 0 fail.
@@ -117,8 +136,10 @@ provider detail. After HTTP 200 starts, a parser or read failure closes
 the stream and settles observed content once; the parser drops the chunk
 that completes a detected error event, but cannot retract bytes already
 sent. Streaming observes complete events; accepted bytes are forwarded
-without re-encoding. The client signal and upstream timeout cover
-acquisition and stream reads. Reservation prevents concurrent requests
+without re-encoding. A CR completes the terminal event even when no
+following LF is ready; the relay does not wait for a delayed LF. The
+client signal and upstream timeout cover acquisition and body reads.
+Reservation prevents concurrent requests
 from overdrawing a key's budget (single-process ledger).
 
 ## Known limitations / deferred
@@ -153,7 +174,9 @@ from overdrawing a key's budget (single-process ledger).
   historical), null-message guard + parity case (16 pass).
 - Astra High @ `7726ea6`: **52/100 HOLD**. This follow-up addresses
   all five findings plus counter saturation with local regressions.
-  No new independent review verdict or CI run on this local revision.
+- Astra delta @ `b9afb62`: **70/100 HOLD**. Fix round 2 covers the
+  three findings above with loopback regressions. No new independent
+  verdict or exact-head CI on this local revision.
 
 ## Working-tree state
 

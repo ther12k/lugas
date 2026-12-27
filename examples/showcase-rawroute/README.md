@@ -67,11 +67,14 @@ The client signal and upstream deadline are combined from the start of
 upstream work. Before committing a response, an unreadable body, provider
 error, or invalid completion returns a generic 502 and refunds the
 reservation. A disconnect before content also refunds, even if an
-adapter returns late. JSON requires a chat-completion envelope; if usage
-is absent, the reservation is charged. SSE waits for a complete content
-or terminal event; accounting joins `data:` fields across LF, CRLF, or
-CR without re-encoding forwarded bytes. On a clean end, valid reported
-usage wins; on disconnect or failure after commitment, only observed
+adapter returns late. JSON rejects provider errors at the root or inside
+choices and cancels its body reader on abort. If usage is absent from a
+valid completion, the reservation is charged. SSE waits for a complete
+content or terminal event; accounting joins `data:` fields across LF,
+CRLF, or CR without re-encoding forwarded bytes. A complete `[DONE]`
+ends the relay and settles accounting without waiting for upstream EOF;
+trailing bytes are ignored. On a clean end, valid reported usage wins;
+on disconnect or failure after commitment, only observed
 complete content is estimated (or the reservation is refunded if there
 was no content). An already-started SSE response cannot become a 502.
 

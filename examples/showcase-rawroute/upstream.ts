@@ -18,7 +18,7 @@ export function isCompletion(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value) || hasProviderError(value)) return false;
   const { choices } = value;
   return Array.isArray(choices) && choices.length > 0 && choices.every(
-    (choice: unknown) => isRecord(choice) && isFinish(choice.finish_reason) &&
+    (choice: unknown) => isRecord(choice) && !hasProviderError(choice) && isFinish(choice.finish_reason) &&
       isRecord(choice.message) && choice.message.role === "assistant" &&
       (typeof choice.message.content === "string" || choice.message.content === null),
   );
@@ -71,13 +71,35 @@ export function cancelBody(body: ReadableStream<Uint8Array> | null): void {
   if (body !== null && !body.locked) void body.cancel().catch(() => undefined);
 }
 
+/** Own the reader so cancellation stops consumption, not just the wait for JSON. */
+export async function readJson(body: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<unknown> {
+  const reader = body.getReader();
+  const cancel = () => void reader.cancel(signal.reason).catch(() => undefined);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    if (signal.aborted) cancel();
+    signal.throwIfAborted();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) return JSON.parse(text + decoder.decode()) as unknown;
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+
 function observeSse() {
   const decoder = new TextDecoder();
   let partialLine = "";
   let afterCR = false;
   let eventType = "";
   let dataLines: string[] = [];
-  const state = { meaningful: false, contentChars: 0, usage: undefined as Usage | undefined };
+  const state = { meaningful: false, terminal: false, contentChars: 0, usage: undefined as Usage | undefined };
 
   function observeLine(line: string) {
     if (line === "") {
@@ -89,6 +111,7 @@ function observeSse() {
       if (data === "") return;
       if (data === "[DONE]") {
         state.meaningful = true;
+        state.terminal = true;
         return;
       }
       let chunk: unknown;
@@ -133,49 +156,85 @@ function observeSse() {
 
   return {
     state,
-    push(chunk: Uint8Array) {
-      const text = decoder.decode(chunk, { stream: true });
-      // A CR ends the line immediately. Swallow an optional LF, even
-      // when it arrives in a different chunk. Never dispatch at EOF.
-      const endings = /[\r\n]/g;
+    push(chunk: Uint8Array): number | undefined {
+      // CR/LF are single ASCII bytes in UTF-8. Keep the byte offset so
+      // [DONE] can cut off even trailing data in the same upstream chunk.
       let start = 0;
-      for (const match of text.matchAll(endings)) {
-        const end = match.index;
-        if (!(afterCR && end === start && match[0] === "\n")) {
-          observeLine(partialLine + text.slice(start, end));
+      for (let end = 0; end < chunk.length; end++) {
+        const byte = chunk[end];
+        if (byte !== 13 && byte !== 10) continue;
+        // Decode through the line ending to flush any split UTF-8 character.
+        const line = decoder.decode(chunk.subarray(start, end + 1), { stream: true }).slice(0, -1);
+        if (!(afterCR && end === start && byte === 10)) {
+          observeLine(partialLine + line);
           partialLine = "";
         }
-        afterCR = match[0] === "\r";
+        afterCR = byte === 13;
         start = end + 1;
+        if (state.terminal) return afterCR && chunk[start] === 10 ? start + 1 : start;
       }
-      if (start < text.length) {
-        partialLine += text.slice(start);
+      if (start < chunk.length) {
+        partialLine += decoder.decode(chunk.subarray(start), { stream: true });
         afterCR = false;
       }
     },
   };
 }
 
-/** Peek to a complete content/terminal event; relay the original byte chunks. */
+/** Peek to a complete content/terminal event; relay original bytes through [DONE]. */
 export async function relaySse(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   onEnd: (contentChars: number, finalUsage: Usage | undefined, clean: boolean) => void,
 ): Promise<ReadableStream<Uint8Array>> {
   const reader = body.getReader();
-  const cancel = () => void reader.cancel().catch(() => undefined);
   const { state, push } = observeSse();
   const prefix: Uint8Array[] = [];
+  let readerStopped = false;
+  let settled = false;
+  let terminalLf: Promise<Uint8Array | undefined> | undefined;
+
+  function stopReader(eof = false) {
+    if (readerStopped) return;
+    readerStopped = true;
+    if (!eof) void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+
+  function settle(clean: boolean) {
+    if (settled) return;
+    settled = true;
+    onEnd(state.contentChars, state.usage, clean);
+  }
+
+  function observeBytes(value: Uint8Array) {
+    const cut = push(value);
+    if (cut === undefined) return value;
+    settle(true);
+    if (cut === value.length && value[cut - 1] === 13) {
+      // CR already completes the event. Preserve a split LF if it is
+      // ready now, without waiting for the transport or parsing any suffix.
+      terminalLf = Promise.race([reader.read(), Promise.resolve(undefined)])
+        .then((result) => {
+          const next = result?.value;
+          return next?.[0] === 10 ? next.subarray(0, 1) : undefined;
+        }, () => undefined)
+        .finally(() => stopReader());
+    } else {
+      stopReader();
+    }
+    return value.subarray(0, cut);
+  }
+
   try {
     while (!state.meaningful) {
       const { done, value } = await abortable(signal, () => reader.read());
       signal.throwIfAborted();
       if (done) throw new UpstreamInvalid();
-      push(value);
-      prefix.push(value);
+      prefix.push(observeBytes(value));
     }
   } catch (error) {
-    cancel();
+    stopReader();
     throw error;
   }
 
@@ -187,14 +246,14 @@ export async function relaySse(
     closed = true;
     prefix.length = 0;
     signal.removeEventListener("abort", onAbort);
-    onEnd(state.contentChars, state.usage, clean);
-    if (clean) reader.releaseLock();
-    else cancel();
+    settle(clean);
+    stopReader(clean);
   }
 
   return new ReadableStream<Uint8Array>({
     start(controller) {
       onAbort = () => {
+        if (state.terminal) return; // The upstream is no longer needed to finish.
         finish(false);
         controller.close();
       };
@@ -207,6 +266,14 @@ export async function relaySse(
         controller.enqueue(buffered);
         return;
       }
+      if (state.terminal) {
+        const lf = terminalLf === undefined ? undefined : await terminalLf;
+        if (closed) return;
+        if (lf !== undefined) controller.enqueue(lf);
+        finish(true);
+        controller.close();
+        return;
+      }
       try {
         const { done, value } = await reader.read();
         if (closed) return;
@@ -214,8 +281,7 @@ export async function relaySse(
           finish(true);
           controller.close();
         } else {
-          push(value);
-          controller.enqueue(value);
+          controller.enqueue(observeBytes(value));
         }
       } catch {
         if (closed) return;
