@@ -31,6 +31,7 @@ Each example teaches exactly one concept using only public exports. Run any serv
 | [`production`](./production/) | Secure-header policy and lifecycle-aware `/health` + `/ready` endpoints | `bun run examples/production/server.ts` |
 | [`websockets`](./websockets/) | WebSocket routes: guard-gated upgrade, echo context, close-1001 shutdown | `bun run examples/websockets/server.ts` |
 | [`drizzle`](./drizzle/) | Application-owned Drizzle instance as a service (`lugas/drizzle`) | `bun run examples/drizzle/server.ts` |
+| [`showcase-rawroute`](./showcase-rawroute/) | **Mini AI gateway showcase** (not RawRoute production): API-key auth, `/v1/models`, chat completions proxied to a mock upstream (JSON + SSE), per-key token budget/usage, typed `routeTree` client, security defaults, AOT single binary, paired bench vs raw `Bun.serve` | `bun run examples/showcase-rawroute/server.ts` |
 | [`spa-starter`](./spa-starter/) | **Vite + React + API in one production process** (ADR-0037): guided task-list feature (schema → service → AppContract → typed client → UI states), then typed client, validated mutations, cookie auth, typed multipart upload, SSE, hashed-asset caching, SPA navigation fallback — against the installed package | `cd examples/spa-starter && bun run verify` |
 
 ### Prerequisites and expected results
@@ -61,7 +62,7 @@ Every example ships a smoke script that automates its README checks against the 
 
 ```bash
 bun examples/basic/smoke.ts        # → basic-SMOKE-OK
-bun test tests/integration/examples/   # all 14 sequentially, via the gate
+bun test tests/integration/examples/   # all 15 sequentially, via the gate
 ```
 
 The gate also keeps the older coverage: the client example's self-contained smoke (`EXAMPLE-SMOKE-OK`, `bun test tests/integration/server-client/`), the end-to-end `proof-api` and `realworld` integration tests (`bun test tests/integration/proof-api.test.ts`, `bun test tests/integration/realworld.test.ts`), `realworld`'s typed-client smoke (`bun run examples/realworld/client.ts` → `REALWORLD-CLIENT-OK`), and `spa-starter`'s own suite (`cd examples/spa-starter && bun run verify`: 24 tests plus `verify:modes` distribution parity).
