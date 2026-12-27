@@ -855,10 +855,19 @@ describe("#517 production lifecycle qualification", () => {
     await server.lugasLifecycle.ready;
     const response = fetch(`http://127.0.0.1:${server.port}/slow`).then((r) => r.status, () => -1);
     await Bun.sleep(15); // request pending at shutdown start, completes ~15ms in
-    server.lugasLifecycle.track(Bun.sleep(62)); // settles inside the budget, after the 60ms poll
-    setTimeout(() => Bun.sleepSync(100), 68); // stall delays the 75ms poll past 120ms
-    const outcome = await server.lugasLifecycle.shutdown();
+    let resolveTask!: () => void;
+    const task = new Promise<void>((resolve) => {
+      resolveTask = resolve;
+    });
+    server.lugasLifecycle.track(task);
+    // Blocking subscriber runs after the settlement timestamp callback,
+    // delaying the next drain poll well past the deadline.
+    void task.then(() => Bun.sleepSync(150));
+    const shutdown = server.lugasLifecycle.shutdown();
     expect(await response).toBe(200);
+    await Bun.sleep(40); // several drain polls observe zero pending requests
+    resolveTask(); // tracked work settles inside the 120ms budget, then blocks
+    const outcome = await shutdown;
     expect(outcome.trackedWorkCompleted).toBe(true);
     expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted by observation
     expect(outcome.disposalFailures).toEqual([
