@@ -105,7 +105,7 @@ keys with different types (compile-time never).
   (LUGAS_COOKIE_001/002). Host-only session recipe: docs/cookies.md.
 - WebSockets: \`websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })\`
   route kind; guards short-circuit the upgrade; shutdown closes with 1001. docs/websockets.md.
-- Browser origin guards: \`csrfGuard({ trustedOrigins })\` checks unsafe requests and accepts a
+- Browser origin guards (Unreleased, not in published beta): \`csrfGuard({ trustedOrigins })\` checks unsafe requests and accepts a
   single absolute HTTP(S) \`Referer\` with an exact serialized origin only when \`Origin\` is
   absent. \`websocketOriginGuard({ trustedOrigins })\` always requires an exact \`Origin\` before
   upgrade. Both snapshot unique serialized HTTP(S) origins without wildcards (LUGAS_ORIGIN_001
@@ -117,7 +117,7 @@ keys with different types (compile-time never).
   values; over-budget → 413, malformed → 400. docs/uploads.md.
 - Telemetry: \`defineApp({ telemetry: { onRequestStart, onRequestEnd } })\` scalar-only events;
   OpenTelemetry recipe in docs/telemetry.md.
-- Compression/ETag: \`defineApp({ compression })\` gzip/deflate negotiation;
+- Compression/ETag: \`defineApp({ compression })\` gzip/deflate negotiation; brotli (\`br\`) explicit opt-in via encodings is Unreleased (not in published beta);
   \`defineApp({ etag })\` SHA-1 validators with If-None-Match → 304. docs/compression.md.
 - Rate limiting: \`rateLimit({ limit, windowMs, store, key?, keyPrefix?, message? })\` guard;
   under limit enriches \`ctx.rateLimit\`; over limit short-circuits 429 with Retry-After and
@@ -153,6 +153,8 @@ const res = await client.get("/users/42", { query: { verbose: true } });
 if (res.ok) console.log(res.data);
 else console.log(res.status, res.error);
 \`\`\`
+
+Opt-in (Unreleased, not in published beta) \`routeTree(client, {...})\` from \`lugas/client\` binds selected path/verb pairs for dot autocomplete over the same client. Bun-only \`bunFetchSession()\` from \`lugas/client/bun\` opts into keep-alive/TLS session options (throws rather than silently falling back).
 
 ## Test server helper
 
@@ -310,20 +312,25 @@ See \`docs/diagnostics.md\` for the complete catalog.
 - \`tests/conformance/\` — cross-component invariant suite
 `;
 
-writeFileSync(resolve(ROOT, "llms-full.txt"), LLM_FULL);
-mkdirSync(resolve(ROOT, "skills", "lugas"), { recursive: true });
-writeFileSync(resolve(ROOT, "skills", "lugas", "SKILL.md"), SKILL_MD);
-
 if (check) {
-  // Verify committed files match generated output
-  const committedFull = readFileSync(resolve(ROOT, "llms-full.txt"), "utf8");
-  const committedSkill = readFileSync(resolve(ROOT, "skills/lugas/SKILL.md"), "utf8");
+  // Read-compare only: --check must never write (mirror generate-llms.ts).
+  let committedFull: string, committedSkill: string;
+  try {
+    committedFull = readFileSync(resolve(ROOT, "llms-full.txt"), "utf8");
+    committedSkill = readFileSync(resolve(ROOT, "skills/lugas/SKILL.md"), "utf8");
+  } catch {
+    console.error("agent docs missing — rerun without --check to generate");
+    process.exit(1);
+  }
   if (committedFull !== LLM_FULL || committedSkill !== SKILL_MD) {
     console.error("agent docs are STALE — rerun without --check to regenerate");
     process.exit(1);
   }
   console.log("agent docs up to date");
 } else {
+  writeFileSync(resolve(ROOT, "llms-full.txt"), LLM_FULL);
+  mkdirSync(resolve(ROOT, "skills", "lugas"), { recursive: true });
+  writeFileSync(resolve(ROOT, "skills", "lugas", "SKILL.md"), SKILL_MD);
   console.log(`generated llms-full.txt (${LLM_FULL.length} bytes)`);
   console.log(`generated skills/lugas/SKILL.md (${SKILL_MD.length} bytes)`);
 }
