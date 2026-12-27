@@ -10,7 +10,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { assertContract } from "../../scripts/benchmark-plain";
+import { assertContract, assertRoutingEquivalence, lugasApp, PLAIN_SCENARIOS, rawBunApp } from "../../scripts/benchmark-plain";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
@@ -32,6 +32,41 @@ describe("benchmark response contracts (M6R2 #281)", () => {
     await expect(
       assertContract(res, { status: 200, bodyIncludes: "static" }),
     ).rejects.toThrow(/body missing/);
+  });
+});
+
+describe("plain benchmark equivalence protocol (#519)", () => {
+  test("exact-body contract rejects a body that merely contains the marker", async () => {
+    const res = new Response('{"ok":true,"extra":1}', { status: 200 });
+    await expect(assertContract(res, { status: 200, bodyEquals: '{"ok":true}' })).rejects.toThrow(/body .* !=/);
+  });
+
+  test("scenarios cover static, sync json, async, and params", () => {
+    expect(PLAIN_SCENARIOS.map((x) => x.scenario)).toEqual([
+      "plain-static",
+      "plain-json",
+      "plain-async",
+      "plain-params",
+    ]);
+  });
+
+  test("raw control and Lugas answer identical status+body per scenario, 404 unknown", async () => {
+    await assertRoutingEquivalence();
+    for (const create of [rawBunApp, lugasApp]) {
+      const { url, stop } = create();
+      try {
+        for (const { path, expected } of PLAIN_SCENARIOS) {
+          const res = await fetch(new URL(path, url));
+          expect(res.status).toBe(expected.status);
+          expect(await res.text()).toBe(expected.bodyEquals);
+          expect(res.headers.get("content-type")).toContain(
+            path === "/static" ? "text/plain" : "application/json",
+          );
+        }
+      } finally {
+        stop();
+      }
+    }
   });
 });
 
@@ -117,7 +152,12 @@ describe("runner failure semantics (M6R2 #281, M6R6.1 #311)", () => {
     try {
       const srcPath = resolve(ROOT, "scripts/benchmark-plain.ts");
       let src = readFileSync(srcPath, "utf8");
-      src = src.replace('{ status: 200, bodyIncludes: "static" }', '{ status: 299, bodyIncludes: "nope" }');
+      src = src.replace('{ status: 200, bodyEquals: "static" }', '{ status: 299, bodyEquals: "nope" }');
+      expect(src).toContain("bodyEquals: \"nope\"");
+      // The sabotaged copy runs from /tmp; pin ROOT back to the repo so the
+      // Lugas app loads and the contract violation is what actually fails.
+      src = src.replace('resolve(import.meta.dir, "..")', JSON.stringify(ROOT));
+      expect(src).toContain(JSON.stringify(ROOT));
       writeFileSync(join(dir, "sabotaged.ts"), src);
       const proc = Bun.spawnSync(["bun", "run", join(dir, "sabotaged.ts")], {
         cwd: ROOT,
