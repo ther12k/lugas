@@ -26,15 +26,21 @@ function section(doc: string, heading: string): string {
 
 describe("version-aligned documentation", () => {
   test("distinguishes published tags, the held candidate and unreleased main", () => {
-    expect(row(alignment, "Version").slice(1)).toEqual([
-      "`0.1.0-beta.4`", "`0.1.0-beta.8`", "`0.1.0-beta.9` candidate", "`main`",
-    ]);
-    const [, latest, beta, candidate, main] = row(alignment, "Status");
+    const intro = section(alignment, "## Which version do these docs describe?");
+    expect(intro).toContain("`beta` tag points to `0.1.0-beta.8`");
+    expect(intro).toContain("`latest` points to `0.1.0-beta.4`");
+    expect(intro).toMatch(/`0\.1\.0-beta\.9` candidate is unpublished and on \*\*publish HOLD\*\*/);
+
+    const versions = section(alignment, "## Version matrix");
+    expect(versions.trimStart().split("\n", 1)[0]).toBe(
+      "| Version | `0.1.0-beta.4` | `0.1.0-beta.8` | `0.1.0-beta.9` candidate | `main` |",
+    );
+    const [, latest, beta, candidate, main] = row(versions, "Status");
     expect(latest).toMatch(/Published.*`latest`/);
     expect(beta).toMatch(/Published.*`beta`/);
     expect(candidate).toMatch(/Unpublished.*HOLD/);
     expect(main).toMatch(/Unreleased/);
-    const [, installLatest, installBeta, installCandidate] = row(alignment, "Install (exact pin)");
+    const [, installLatest, installBeta, installCandidate] = row(versions, "Install (exact pin)");
     expect(installLatest).toContain("bun add --exact lugas@0.1.0-beta.4");
     expect(installBeta).toContain("bun add --exact lugas@0.1.0-beta.8");
     expect(installCandidate).toContain("lugas-0.1.0-beta.9.tgz");
@@ -42,6 +48,10 @@ describe("version-aligned documentation", () => {
   });
 
   test("does not attribute candidate or main-only features to earlier versions", () => {
+    const features = section(alignment, "## Feature availability");
+    expect(features.trimStart().split("\n", 1)[0]).toBe(
+      "| Feature | beta.4 (`latest`) | beta.8 (`beta`) | beta.9 candidate | `main` |",
+    );
     for (const label of [
       "`csrfGuard()` and `websocketOriginGuard()`",
       "1 MiB default budget for framework-parsed bodies",
@@ -49,12 +59,12 @@ describe("version-aligned documentation", () => {
       "`routeTree()` in `lugas/client`",
       "Typed `tls`, `http1`, `http2`, `http3` options on `serve()`",
     ]) {
-      expect(row(alignment, label).slice(1).map((cell) => cell.split(" ")[0])).toEqual([
+      expect(row(features, label).slice(1).map((cell) => cell.split(" ")[0])).toEqual([
         "No", "No", "Yes", "Yes",
       ]);
     }
     for (const label of ['Brotli (`"br"` in `compression.encodings`)', "`bunFetchSession()` in `lugas/client/bun`"]) {
-      expect(row(alignment, label).slice(1).map((cell) => cell.split(" ")[0])).toEqual([
+      expect(row(features, label).slice(1).map((cell) => cell.split(" ")[0])).toEqual([
         "No", "No", "No", "Yes",
       ]);
     }
@@ -90,15 +100,22 @@ describe("version-aligned documentation", () => {
     expect(row(reference, "`bunFetchSession(options?)`")[2]).toMatch(/`main` only \(unreleased\)/);
   });
 
-  test("README keeps unreleased routeTree, bunFetchSession and Brotli out", () => {
-    expect(read("README.md")).not.toMatch(/\b(?:routeTree|bunFetchSession|brotli)\b/i);
+  test("README qualifies each mention of routeTree, bunFetchSession or Brotli", () => {
+    const feature = /\b(?:routeTree|bunFetchSession|brotli)\b/i;
+    const qualifier = /\b(?:unreleased|(?:not (?:yet )?(?:(?:available|included) )?in|absent from) (?:the )?(?:published )?(?:0\.1\.0-)?beta(?:\.\d+)?)\b/i;
+    // A Markdown table row is one source line, so a separate status cell counts.
+    const unqualified = read("README.md").split("\n").filter((line) => {
+      const text = line.replace(/[`*_]/g, "");
+      return feature.test(text) && !qualifier.test(text);
+    });
+    expect(unqualified).toEqual([]);
   });
 
   for (const [name, doc] of Object.entries(editedDocs)) {
     test(`${name}.md does not call beta.9 published`, () => {
       const text = doc.replace(/[`*_]/g, "");
-      expect(text).not.toMatch(/\bbeta\.9(?:\s+candidate)?\s+(?:is|was|has been)\s+(?:now\s+)?published\b/i);
-      expect(text).not.toMatch(/\bpublished\s+(?:0\.1\.0-)?beta\.9\b/i);
+      expect(text).not.toMatch(/\bbeta\.9(?:\s+candidate)?\s+(?:(?:is|was|has\s+been|has\s+already\s+been)\s+)?(?:(?:already|now)\s+)?published\b/i);
+      expect(text).not.toMatch(/\bpublished\s+(?:the\s+)?(?:0\.1\.0-)?beta\.9\b/i);
     });
   }
 });
