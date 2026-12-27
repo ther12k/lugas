@@ -222,6 +222,29 @@ describe("lugas client-tree CLI", () => {
     }
   });
 
+  test("broken stdout pipe exits nonzero instead of unhandled rejection", async () => {
+    if (process.platform === "win32") return; // pipe-cancel semantics differ; POSIX EPIPE is the contract
+    const routes = Array.from({ length: 2000 }, (_, i) => `"/resource-number-${i}/detail-view": { GET: () => new Response("ok") }`).join(", ");
+    const { dir, entry } = fixture(routes);
+    try {
+      for (const command of ["inspect", "routes", "client-tree"]) {
+        const proc = Bun.spawn([process.execPath, "run", join(ROOT, "src/cli/main.ts"), command, entry], {
+          cwd: ROOT,
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+        // Close the read end before the child writes: its stdout write must
+        // fail (EPIPE) and the CLI must report it with a nonzero exit.
+        await proc.stdout.cancel();
+        const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+        expect(exitCode).not.toBe(0);
+        expect(stderr).not.toContain("Unhandled");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("usage errors exit 3; missing check file exits 1", () => {
     const { dir, entry } = fixture(`"/health": { GET: () => new Response("ok") }`);
     try {

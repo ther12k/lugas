@@ -9,6 +9,7 @@
  *
  * All commands use the safe subprocess import from load-app.ts.
  */
+import { randomUUID } from "node:crypto";
 import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { generateClientTreeDescriptor } from "./client-tree";
@@ -186,7 +187,7 @@ function renderHuman(manifestJson: string): string {
 /** Write via a same-directory temp file + rename so readers never see a partial module. */
 function writeAtomic(path: string, source: string): void {
   const dir = dirname(path);
-  const temp = join(dir, `.${basename(path)}.lugas-tmp-${process.pid}-${crypto.randomUUID()}`);
+  const temp = join(dir, `.${basename(path)}.lugas-tmp-${process.pid}-${randomUUID()}`);
   try {
     writeFileSync(temp, source, { flag: "wx" });
     try {
@@ -206,6 +207,17 @@ function writeStdout(text: string): Promise<void> {
   return new Promise((resolve, reject) => {
     process.stdout.write(text, (error) => (error ? reject(error) : resolve()));
   });
+}
+
+/** Exit 0 only after stdout drains; a failed write (e.g. EPIPE) exits nonzero. */
+function writeStdoutAndExit(text: string): void {
+  void writeStdout(text).then(
+    () => process.exit(0),
+    (error: unknown) => {
+      console.error(`error: writing stdout: ${error instanceof Error ? error.message : String(error)}`);
+      process.exit(1);
+    },
+  );
 }
 
 async function runClientTree(args: CliArgs, manifestJson: string): Promise<number> {
@@ -295,11 +307,17 @@ export function main(argv: string[]): void {
         break;
       }
       if (args.command === "routes") {
-        void writeStdout(`${renderHuman(result.manifestJson)}\n`).then(() => process.exit(0));
+        writeStdoutAndExit(`${renderHuman(result.manifestJson)}\n`);
       } else if (args.command === "inspect") {
-        void writeStdout(`${result.manifestJson}\n`).then(() => process.exit(0));
+        writeStdoutAndExit(`${result.manifestJson}\n`);
       } else {
-        void runClientTree(args, result.manifestJson).then((code) => process.exit(code));
+        void runClientTree(args, result.manifestJson).then(
+          (code) => process.exit(code),
+          (error: unknown) => {
+            console.error(`error: client-tree: ${error instanceof Error ? error.message : String(error)}`);
+            process.exit(1);
+          },
+        );
       }
       break;
     }
