@@ -15,6 +15,7 @@ const app = defineApp({
     "/head-only": { HEAD: route({ handler: () => json(200, { via: "head" }) }) },
     "/any": route({ handler: () => json(200, { via: "any" }) }),
     "/files/*": { GET: route({ handler: () => json(200, { via: "wild" }) }) },
+    "/raw": { GET: route({ handler: () => new Response("hello") }) },
   },
 });
 type API = AppContract<typeof app>;
@@ -29,6 +30,11 @@ describe("#523 client/server path + HEAD contract", () => {
         expect(r.ok).toBe(true);
         expect(r.status).toBe(200);
         if (r.ok) expect(r.data).toBeUndefined();
+      }
+      const rawHead = await api.head("/raw");
+      if (rawHead.ok) {
+        const rawData: undefined = rawHead.data; // #523 raw HEAD payload
+        expect(rawData).toBeUndefined();
       }
       const wild = await api.get("/files/*", { params: { "*": ["a", "b c"] } });
       expect(wild.ok).toBe(true);
@@ -50,3 +56,13 @@ describe("#523 client/server path + HEAD contract", () => {
     }
   });
 });
+
+// #523 type-level: union path keeps wildcard requirement correlation.
+declare const typedApi: ReturnType<typeof createClient<API>>;
+function unionNegatives(path: "/files/*" | "/get-only") {
+  // @ts-expect-error wildcard branch requires params
+  typedApi.get(path);
+  // @ts-expect-error wildcard branch requires params for HEAD too
+  typedApi.head(path);
+}
+void unionNegatives;

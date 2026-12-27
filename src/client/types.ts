@@ -335,18 +335,22 @@ export type RequiresInput<TContract, TPath extends string, TMethod extends HttpM
     ? false
     : true;
 
+/**
+ * Distributed per-path call tuple (#523): a union-typed path keeps its
+ * correlation with the input each branch requires — `"/files/*" | "/plain"`
+ * cannot be called without the wildcard params the wildcard branch needs.
+ */
+type ClientCallArgs<TContract, TMethod extends HttpMethod, TPath extends string> =
+  TPath extends unknown
+    ? RequiresInput<TContract, TPath, TMethod> extends true
+      ? [path: TPath, input: MethodCallInput<TContract, TPath, TMethod>]
+      : [path: TPath, input?: MethodCallInput<TContract, TPath, TMethod>]
+    : never;
+
 export type ClientMethod<TContract, TMethod extends HttpMethod> = <
   TPath extends PathsForMethod<TContract, TMethod>,
 >(
-  ...args: RequiresInput<TContract, TPath, TMethod> extends true
-    ? [
-        path: TPath,
-        input: MethodCallInput<TContract, TPath, TMethod>,
-      ]
-    : [
-        path: TPath,
-        input?: MethodCallInput<TContract, TPath, TMethod>,
-      ]
+  ...args: ClientCallArgs<TContract, TMethod, TPath>
 ) => Promise<ClientCallResult<TContract, TPath, TMethod>>;
 
 /**
@@ -375,8 +379,20 @@ export type ClientResultForOutcome<O> = O extends {
   ? ResultForStatus<S, B>
   : never;
 
+/**
+ * #523: HEAD payload stays `undefined` through final result construction,
+ * including the widened-status raw-Response branch (`unknown` otherwise).
+ */
+type HeadResult<R> = R extends { readonly ok: true; readonly status: infer S }
+  ? { readonly ok: true; readonly status: S; readonly data: undefined; readonly response: Response }
+  : R extends { readonly ok: false; readonly status: infer S }
+  ? { readonly ok: false; readonly status: S; readonly error: undefined; readonly response: Response }
+  : never;
+
 export type ClientCallResult<TContract, TPath extends string, TMethod extends HttpMethod> =
-  ClientResultForOutcome<ClientOutcomesFor<TContract, TPath, TMethod>>;
+  TMethod extends "HEAD"
+    ? HeadResult<ClientResultForOutcome<ClientOutcomesFor<TContract, TPath, TMethod>>>
+    : ClientResultForOutcome<ClientOutcomesFor<TContract, TPath, TMethod>>;
 
 /**
  * Generic `request` escape hatch (M3-007). Accepts any path with a supported
