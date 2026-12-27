@@ -148,3 +148,7 @@ Regression: 3 sesi protokol lain tidak count, 2+1 commit beda tidak met,
 3 hari same-build met walau ada sesi build lain, commit unknown/short dan
 worktree dirty/absent tidak count. Arsip sesi-1 tetap valid host-mismatch
 (protokolnya memang canonical; worktreeClean absent = tidak count).
+Astra delta `7a026d3` 89 FAIL P2: verdict sesi dirty/absent-worktreeClean
+masih counts=true walau agregasi exclude — `evaluateVerdict` kini mensyaratkan
+`worktreeClean === true` + label non-counting eksplisit; arsip sesi-1 tetap
+valid (label host-mismatch precedence, counts sudah false).

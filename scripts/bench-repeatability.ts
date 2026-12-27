@@ -228,7 +228,8 @@ export function evaluateVerdict(
   const blocking = tiers.filter((t) => t.tier === "blocking").length;
   const alerts = tiers.filter((t) => t.tier === "alert").length;
   const totalErrors = summary.reduce((n, s) => n + s.raw.totalErrors + s.lugas.totalErrors, 0);
-  const countsTowardRepeatability = hostMatch && canonicalConfig && blocking === 0 && alerts === 0 && totalErrors === 0;
+  const countsTowardRepeatability =
+    hostMatch && canonicalConfig && env.worktreeClean === true && blocking === 0 && alerts === 0 && totalErrors === 0;
   const label = !hostMatch
     ? "host-mismatch: not baseline-v4 qualification, does not count toward #519 repeatability"
     : !canonicalConfig
