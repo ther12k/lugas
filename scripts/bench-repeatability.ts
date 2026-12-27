@@ -153,7 +153,8 @@ export const SESSION_SCENARIOS: readonly {
 function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)]!;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
 export function summarize(results: ScenarioSamples[]): ScenarioSummary[] {
@@ -187,8 +188,8 @@ export function hostMismatchReasons(env: SessionEnv, baseline: Baseline = BASELI
   const reasons: string[] = [];
   if (env.platform !== b.platform) reasons.push(`platform ${env.platform || "(blank)"} != baseline ${b.platform}`);
   if (env.arch !== b.arch) reasons.push(`arch ${env.arch || "(blank)"} != baseline ${b.arch}`);
-  if (!env.cpuModel || !env.cpuModel.includes(b.cpuModel)) {
-    reasons.push(`cpuModel ${env.cpuModel || "(blank)"} does not include baseline ${b.cpuModel}`);
+  if (env.cpuModel !== b.cpuModel) {
+    reasons.push(`cpuModel ${env.cpuModel || "(blank)"} != baseline ${b.cpuModel}`);
   }
   if (env.bunVersion !== b.bunVersion) reasons.push(`bunVersion ${env.bunVersion || "(blank)"} != baseline ${b.bunVersion}`);
   if (env.vcpus !== b.vcpus) reasons.push(`vcpus ${env.vcpus} != baseline ${b.vcpus}`);
@@ -242,6 +243,21 @@ export function evaluateVerdict(
   };
 }
 
+/** Canonical interleaving: run outer, scenario inner, framework order flips per step. */
+export function expectedRunOrder(runs: number): Session["runOrder"] {
+  const order: Session["runOrder"] = [];
+  for (let run = 1; run <= runs; run++) {
+    for (const [scenarioIndex, scenarioDef] of SESSION_SCENARIOS.entries()) {
+      order.push({
+        scenario: scenarioDef.scenario,
+        run,
+        order: (run + scenarioIndex) % 2 === 0 ? ["raw-bun", "lugas"] : ["lugas", "raw-bun"],
+      });
+    }
+  }
+  return order;
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -267,6 +283,13 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   const env = isRecord(input.env) ? input.env : {};
   for (const key of ["bunVersion", "commit", "cpuModel", "platform", "arch", "timestamp"] as const) {
     if (typeof env[key] !== "string") fail(`env.${key} not a string`);
+  }
+  if (typeof env.timestamp === "string") {
+    const parsed = Date.parse(env.timestamp);
+    if (Number.isNaN(parsed)) fail("env.timestamp unparseable");
+    else if (typeof input.date === "string" && new Date(parsed).toISOString().slice(0, 10) !== input.date) {
+      fail("env.timestamp UTC day != date");
+    }
   }
   if (!isFiniteNumber(env.vcpus) || (env.vcpus as number) <= 0) fail("env.vcpus not positive");
   for (const key of ["loadAverageBefore", "loadAverageAfter"] as const) {
@@ -303,21 +326,30 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
         isFiniteNumber(sample.p50us) && isFiniteNumber(sample.p95us) && isFiniteNumber(sample.p99us) &&
         !(sample.p50us <= sample.p95us && sample.p95us <= sample.p99us)
       ) fail(`${entry.scenario} sample ${i} percentiles out of order`);
+      if (isFiniteNumber(sample.rps) && isFiniteNumber(sample.total) && isFiniteNumber(config.durationMs)) {
+        const expectedRps = Math.round(sample.total / ((config.durationMs as number) / 1000));
+        if (sample.rps !== expectedRps) fail(`${entry.scenario} sample ${i} rps ${sample.rps} != total/duration ${expectedRps}`);
+      }
     });
   }
   if ([...seenKeys].sort().join(",") !== [...expectedKeys].sort().join(",")) {
     fail(`results scenarios/frameworks mismatch: ${seenKeys.join(",")}`);
   }
-  if (!Array.isArray(input.runOrder) || input.runOrder.length !== SESSION_SCENARIOS.length * (isFiniteNumber(config.runs) ? config.runs : -1)) {
-    fail("runOrder length != scenarios x runs");
+  if (!Array.isArray(input.runOrder)) {
+    fail("runOrder not an array");
+  } else if (isFiniteNumber(config.runs) && JSON.stringify(input.runOrder) !== JSON.stringify(expectedRunOrder(config.runs))) {
+    fail("runOrder != canonical interleaved alternating order");
   }
 
+  if (!Array.isArray(input.summary)) fail("summary not an array");
+  if (!isRecord(input.verdict)) fail("verdict not an object");
   if (errors.length === 0) {
     const session = input as unknown as Session;
-    if (JSON.stringify(summarize(session.results)) !== JSON.stringify(session.summary)) {
+    const recomputedSummary = summarize(session.results);
+    if (JSON.stringify(recomputedSummary) !== JSON.stringify(session.summary)) {
       fail("summary does not recompute from samples");
     }
-    const verdict = evaluateVerdict(session.env, session.config, session.summary, baseline);
+    const verdict = evaluateVerdict(session.env, session.config, recomputedSummary, baseline);
     if (JSON.stringify(verdict) !== JSON.stringify(session.verdict)) fail("verdict does not recompute from env/config/summary");
   }
   return { ok: errors.length === 0, errors };
@@ -490,13 +522,12 @@ async function main() {
     { scenario: s.scenario, framework: "raw-bun" as Framework, samples: [] },
     { scenario: s.scenario, framework: "lugas" as Framework, samples: [] },
   ]);
-  const runOrder: Session["runOrder"] = [];
   // Interleaved, alternating: framework order flips every (run + scenario) step
   // so neither side systematically runs first on a warming/drifting host.
+  const runOrder = expectedRunOrder(config.runs);
   for (let run = 1; run <= config.runs; run++) {
-    for (const [scenarioIndex, scenarioDef] of SESSION_SCENARIOS.entries()) {
-      const order: Framework[] = (run + scenarioIndex) % 2 === 0 ? ["raw-bun", "lugas"] : ["lugas", "raw-bun"];
-      runOrder.push({ scenario: scenarioDef.scenario, run, order });
+    for (const scenarioDef of SESSION_SCENARIOS) {
+      const order = runOrder.find((o) => o.scenario === scenarioDef.scenario && o.run === run)!.order;
       for (const framework of order) {
         const sample = await measure(scenarioDef, framework, run, config.durationMs, config.concurrency);
         results.find((r) => r.scenario === scenarioDef.scenario && r.framework === framework)!.samples.push(sample);

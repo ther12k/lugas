@@ -13,6 +13,7 @@ import {
   aggregateSessions,
   BASELINE_V4,
   evaluateVerdict,
+  expectedRunOrder,
   SESSION_SCENARIOS,
   summarize,
   validateSession,
@@ -57,7 +58,7 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
         p50us: 200,
         p95us: 600,
         p99us: 900,
-        total: 40_000,
+        total: ((rps[s.scenario] ?? 10_000) + (framework === "raw-bun" ? 1_000 : 0)) * 2,
         errors: 0,
         rssBytes: 80_000_000,
         cpuUserMicros: 1_000_000,
@@ -74,13 +75,7 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
     protocol: "test fixture",
     config,
     env: { ...env, timestamp: `${date}T00:00:00.000Z` },
-    runOrder: SESSION_SCENARIOS.flatMap((s) =>
-      Array.from({ length: config.runs }, (_, i) => ({
-        scenario: s.scenario,
-        run: i + 1,
-        order: ["raw-bun", "lugas"] as Framework[],
-      })),
-    ),
+    runOrder: expectedRunOrder(config.runs),
     results,
     summary,
     verdict: evaluateVerdict(env, config, summary),
@@ -189,6 +184,7 @@ describe("host mismatch never counts (#519)", () => {
   test("non-canonical config on baseline host does not count", () => {
     const session = makeSession("2026-12-27", 1, BASELINE_HOST);
     session.config = { runs: 5, durationMs: 200, concurrency: 8 };
+    for (const entry of session.results) for (const sample of entry.samples) sample.total /= 10;
     session.verdict = evaluateVerdict(session.env, session.config, session.summary);
     expect(validateSession(session).ok).toBe(true);
     expect(session.verdict.canonicalConfig).toBe(false);
@@ -239,5 +235,68 @@ describe("aggregateSessions cross-day rule (#519)", () => {
     expect(agg.repeatabilityMet).toBe(false);
     expect(agg.countingDays).toEqual(["2026-12-27", "2026-12-30"]);
     expect(agg.excluded.map((e) => e.sessionId)).toEqual(["session-20261228-1", "session-20261229-1"]);
+  });
+});
+
+describe("Astra R1 validator integrity regressions (#529)", () => {
+  test("copied session relabeled to other days does not aggregate (timestamp binding)", () => {
+    const base = makeSession("2026-12-27", 1, BASELINE_HOST);
+    const copies = ["2026-12-27", "2026-12-28", "2026-12-29"].map((date) => {
+      const copy = clone(base);
+      copy.date = date;
+      copy.sessionId = `session-${date.replaceAll("-", "")}-1`;
+      return copy; // env.timestamp stays 2026-12-27
+    });
+    expect(validateSession(copies[1]).errors.join(" ")).toContain("env.timestamp UTC day != date");
+    const agg = aggregateSessions(copies);
+    expect(agg.repeatabilityMet).toBe(false);
+    expect(agg.countingDays).toEqual(["2026-12-27"]);
+  });
+
+  test("rps inconsistent with total/duration fails", () => {
+    const session = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    for (const sample of session.results[0]!.samples) sample.rps = 99_999;
+    session.summary = summarize(session.results);
+    session.verdict = evaluateVerdict(session.env, session.config, session.summary);
+    expect(validateSession(session).errors.join(" ")).toContain("rps 99999 != total/duration");
+  });
+
+  test("cpuModel substring does not match baseline", () => {
+    const session = makeSession("2026-12-27", 1, { ...BASELINE_HOST, cpuModel: "Not-Neoverse-N1" });
+    expect(session.verdict.hostMatch).toBe(false);
+    expect(session.verdict.countsTowardRepeatability).toBe(false);
+  });
+
+  test("runOrder content must be the canonical alternating order", () => {
+    const nulled = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    nulled.runOrder = Array(25).fill(null) as Session["runOrder"];
+    expect(validateSession(nulled).errors.join(" ")).toContain("runOrder !=");
+    const rawFirst = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    rawFirst.runOrder = rawFirst.runOrder.map((o) => ({ ...o, order: ["raw-bun", "lugas"] as Framework[] }));
+    expect(validateSession(rawFirst).ok).toBe(false);
+  });
+
+  test("malformed summary/verdict excludes instead of throwing", () => {
+    const noSummary = clone(makeSession("2026-12-27", 1, BASELINE_HOST)) as unknown as Record<string, unknown>;
+    delete noSummary.summary;
+    expect(() => validateSession(noSummary)).not.toThrow();
+    expect(validateSession(noSummary).ok).toBe(false);
+    const agg = aggregateSessions([noSummary, makeSession("2026-12-28", 1, BASELINE_HOST)]);
+    expect(agg.countingDays).toEqual(["2026-12-28"]);
+    expect(agg.excluded).toHaveLength(1);
+  });
+
+  test("even-count median averages the two middle values", () => {
+    const results: ScenarioSamples[] = SESSION_SCENARIOS.flatMap((s) =>
+      (["raw-bun", "lugas"] as Framework[]).map((framework) => ({
+        scenario: s.scenario,
+        framework,
+        samples: [100, 300].map((rps, i) => ({
+          run: i + 1, rps, p50us: 1, p95us: 2, p99us: 3, total: rps * 2,
+          errors: 0, rssBytes: 1, cpuUserMicros: 0, cpuSystemMicros: 0,
+        })),
+      })),
+    );
+    expect(summarize(results)[0]!.lugas.medianRps).toBe(200);
   });
 });

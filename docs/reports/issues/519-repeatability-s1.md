@@ -37,35 +37,35 @@ releaseBlockMinRps).
 
 ## Sesi-1 — 2026-12-27 (host mismatch, BUKAN kualifikasi baseline-v4)
 
-Host: linux/x64 AMD EPYC 9D25, 4 vCPU, Bun 1.4.4, commit `b7934e8`,
-load before [3.14, 4.83, 3.96] / after [2.30, 3.92, 3.71] (VM shared,
+Host: linux/x64 AMD EPYC 9D25, 4 vCPU, Bun 1.4.4, commit terukur `8156ff4` (head sebelum fix-round Astra R1; measurement path sama),
+load before [3.53, 4.24, 4.07] / after [1.45, 3.44, 3.81] (VM shared,
 noisy — varians antar-run besar, lihat arsip). `hostMatch=false`
 (arch, cpuModel, bunVersion, vcpus beda), verdict:
 `host-mismatch: not baseline-v4 qualification, does not count toward
 #519 repeatability`. Tier di bawah hanya replay threshold untuk info;
-3 alert di host ini bukan alert baseline-v4 dan sesi ini tidak menambah
-hitungan >=3 sesi.
+2 blocking + 1 alert di host ini bukan blocking/alert baseline-v4 dan sesi
+ini tidak menambah hitungan >=3 sesi.
 
 | scenario | raw median rps | lugas median rps | overhead % | lugas p50/p95/p99 µs | raw p50/p95/p99 µs | tier (info) |
 |---|---:|---:|---:|---|---|---|
-| plain-static | 18,643 | 20,739 | -11.2 | 154/545/1,726 | 177/585/1,968 | alert |
-| plain-json | 10,141 | 16,531 | -63.0 | 243/787/3,068 | 291/1,172/4,864 | alert |
-| plain-async | 18,564 | 12,282 | 33.8 | 261/939/3,082 | 171/486/1,433 | no-baseline-threshold |
-| plain-params | 17,728 | 15,641 | 11.8 | 205/755/3,081 | 196/764/2,003 | no-baseline-threshold |
-| validated-post | 13,104 | 9,510 | 27.4 | 368/1,200/4,617 | 276/923/3,242 | alert |
+| plain-static | 11,346 | 12,703 | -12.0 | 210/1,057/4,462 | 262/830/4,284 | blocking |
+| plain-json | 6,667 | 10,186 | -52.8 | 277/821/4,517 | 308/1,751/46,268 | alert |
+| plain-async | 8,452 | 11,478 | -35.8 | 223/860/3,618 | 289/1,319/12,045 | no-baseline-threshold |
+| plain-params | 7,402 | 10,760 | -45.4 | 243/920/5,392 | 310/1,781/39,131 | no-baseline-threshold |
+| validated-post | 5,597 | 4,004 | 28.5 | 442/3,980/57,217 | 373/2,811/49,767 | blocking |
 
-Errors 0 semua scenario/framework. Median RSS ~58-61 MB kedua sisi.
+Errors 0 semua scenario/framework. Median RSS ~58-59 MB kedua sisi.
 Angka overhead negatif (Lugas lebih cepat dari raw) di static/json adalah
-noise host shared (raw plain-json run range 8,644-31,989 rps), bukan klaim
+noise host shared (run range lebar, mis. lugas plain-json 4,946-30,064 rps), bukan klaim
 performa. Tidak ada klaim perf baru dari sesi ini.
 
 Arsip: `benchmarks/results/repeatability/session-20261227-1.json`
-(sessionId `session-20261227-1`, timestamp 2026-12-27T12:12:34Z).
+(sessionId `session-20261227-1`, timestamp 2026-12-27T12:19:54Z).
 
 ## Files changed (owned)
 
 - `scripts/bench-repeatability.ts` (baru)
-- `tests/unit/bench-repeatability.test.ts` (baru, 13 test)
+- `tests/unit/bench-repeatability.test.ts` (baru, 19 test)
 - `benchmarks/results/repeatability/session-20261227-1.json` (arsip sesi-1)
 - `docs/reports/issues/519-repeatability-s1.md` (file ini)
 
@@ -94,7 +94,7 @@ Tidak mengubah src/, package.json, baseline, atau harness lama.
 - `bun run scripts/bench-repeatability.ts` — sesi-1 canonical 5x2s c8,
   terarsip `session-20261227-1.json`, angka di tabel atas.
 - `bun test tests/unit/bench-repeatability.test.ts tests/unit/benchmark-validity.test.ts tests/unit/perf-gate-integrity.test.ts`
-  — 41 pass, 0 fail.
+  — 47 pass, 0 fail.
 - `bun run build && bun run typecheck` — pass (typecheck butuh dist).
 - Full verify/CI: exact-head CI di PR.
 
@@ -109,3 +109,17 @@ Tidak mengubah src/, package.json, baseline, atau harness lama.
   (`no-baseline-threshold`), hanya overhead info.
 - Publish HOLD. Merge hanya setelah Dot+Gemini >=95 exact head + CI hijau
   (parent), PR ini tidak di-merge oleh sesi ini.
+
+## Astra R1 (56/100 FAIL) fix round
+
+Review Pi ACP Astra High (ccs/gpt-6.3-astra, thought high, exact head
+`8156ff4`): 2 P1 + 3 P2 + 1 P3, semua diperbaiki + regression test:
+timestamp UTC day wajib == `date` (copy-relabel lintas hari tidak lagi
+aggregate); `rps` wajib == round(total/duration); cpuModel equality
+persis (bukan substring); isi `runOrder` wajib canonical alternating
+(`expectedRunOrder()` dipakai runner+validator); summary/verdict malformed
+di-exclude tanpa throw (verdict recompute dari summary hasil recompute);
+median genap = rata-rata dua nilai tengah. Sesi-1 di-rerun dengan kode
+final supaya arsip dihasilkan validator final (angka tabel di atas adalah
+rerun 12:19:54Z; run pertama 12:12Z dibuang sebelum merge, bukan
+cherry-pick — rerun justru lebih noisy).
