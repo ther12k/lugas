@@ -114,6 +114,35 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { key: "maxRequestBodySize" },
     });
   }
+  // #517: an invalid shutdown deadline must fail closed before bind/init.
+  // NaN/Infinity would make every deadline comparison false (drain never
+  // expires); a non-object `shutdown` or non-boolean `signals` would be
+  // silently ignored. Same pre-bind discipline as the ceiling check above.
+  const shutdownOptions: unknown = options.shutdown;
+  if (shutdownOptions !== undefined) {
+    const invalid = (key: string): never => {
+      throw diagnostic("LUGAS_SERVE_006", `serve(): 'shutdown.${key}' is invalid`, {
+        hint: "shutdown is an object; drainDeadlineMs is a non-negative integer number of milliseconds and signals is a boolean",
+        context: { key: `shutdown.${key}` },
+      });
+    };
+    if (typeof shutdownOptions !== "object" || shutdownOptions === null || Array.isArray(shutdownOptions)) {
+      throw diagnostic("LUGAS_SERVE_006", "serve(): 'shutdown' must be an object", {
+        hint: "shutdown is an object; drainDeadlineMs is a non-negative integer number of milliseconds and signals is a boolean",
+        context: { key: "shutdown" },
+      });
+    }
+    for (const key of Object.keys(shutdownOptions)) {
+      if (key !== "drainDeadlineMs" && key !== "signals") invalid(key);
+    }
+    const { drainDeadlineMs, signals } = shutdownOptions as ShutdownOptions;
+    if (drainDeadlineMs !== undefined && (typeof drainDeadlineMs !== "number" || !Number.isSafeInteger(drainDeadlineMs) || drainDeadlineMs < 0)) {
+      invalid("drainDeadlineMs");
+    }
+    if (signals !== undefined && typeof signals !== "boolean") {
+      invalid("signals");
+    }
+  }
   if (typeof ceiling === "number") {
     const over: string[] = [];
     if (prepared.budgets.appDefault !== undefined && prepared.budgets.appDefault > ceiling) {

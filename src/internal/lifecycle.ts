@@ -28,7 +28,13 @@ export type ShutdownOutcome = {
   readonly connectionsClosed: boolean;
   /** Phase 2 completed within the deadline: requests and tracked tasks settled. */
   readonly trackedWorkCompleted: boolean;
-  /** Phase 3 completed: services disposed in reverse initialization order. */
+  /**
+   * Every initialized service was disposed without failure, in reverse
+   * initialization order. `false` when disposal was withheld, a dispose
+   * threw/rejected/never settled, a service was not attempted, or startup
+   * rollback disposal failed — the failures are itemized below, never
+   * silently skipped (#517).
+   */
   readonly disposalCompleted: boolean;
   /** `false` only when the deadline expired with tracked work remaining. */
   readonly cooperated: boolean;
@@ -47,7 +53,12 @@ export type LugasLifecycle = {
 };
 
 export type ShutdownOptions = {
-  /** Drain deadline in milliseconds. Default 10_000. */
+  /**
+   * Drain deadline in milliseconds. Default 10_000. Must be a
+   * non-negative safe integer (`serve()` rejects anything else with
+   * LUGAS_SERVE_006 — a NaN/Infinity deadline would never expire). The
+   * same budget bounds startup-rollback disposal after an init failure.
+   */
   readonly drainDeadlineMs?: number;
   /** Opt-in SIGINT/SIGTERM handling; off by default, never on import. */
   readonly signals?: boolean;
@@ -70,9 +81,21 @@ function pendingRequestCount(server: Bun.Server<unknown> | undefined): number {
  */
 function raceDeadline<T>(promise: PromiseLike<T>, deadline: number, onDeadline: () => T): Promise<T> {
   return new Promise<T>((resolve) => {
-    const timer = setTimeout(() => resolve(onDeadline()), Math.max(0, deadline - Date.now()));
+    // Arm in chunks: a delay above 2^31-1 ms overflows the platform timer
+    // and fires after 1ms, which would falsely expire a long deadline.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = (): void => {
+      const remaining = deadline - Date.now();
+      // Expiry is always timer-delivered, never synchronous: work that
+      // has already settled (or settles in a microtask, e.g. a sync
+      // dispose under a zero deadline) wins over an elapsed budget.
+      timer = remaining <= 0
+        ? setTimeout(() => resolve(onDeadline()), 0)
+        : setTimeout(arm, Math.min(remaining, 2_147_483_647));
+    };
+    arm();
     const settle = (value: T): void => {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       resolve(value);
     };
     Promise.resolve(promise).then(settle, (error: unknown) => {
@@ -107,22 +130,60 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
   const deadlineMs = input.options?.drainDeadlineMs ?? DEFAULT_DRAIN_DEADLINE_MS;
 
   let initialized: LifecycleService[] = [];
+  // Startup-rollback disposal failures (#517): collected, never swallowed.
+  // They reject `ready` (AggregateError, init error first) and are carried
+  // into the shutdown outcome's disposalFailures.
+  let rollbackFailures: Array<{ service: string; message: string }> = [];
   const initPromise = (async (): Promise<void> => {
     for (const svc of input.services) {
       try {
         await svc.init?.(svc.value);
       } catch (error) {
-        input.onStartupFailure(error);
-        // Reverse-order disposal of already-initialized services, then propagate.
+        // Reverse-order disposal of already-initialized services, bounded
+        // by the same deadline budget as shutdown: a dispose that throws,
+        // rejects, or never settles is recorded and the remaining services
+        // are still attempted (or recorded as not attempted once the
+        // budget expires) — no silent skip, no hanging `ready`.
+        const failures: Array<{ service: string; message: string }> = [];
+        const rollbackDeadline = Date.now() + deadlineMs;
+        let rollbackExpired = false;
         for (let i = initialized.length - 1; i >= 0; i -= 1) {
           const done = initialized[i]!;
-          try {
-            await done.dispose?.(done.value);
-          } catch {
-            // Disposal failures during startup rollback surface via ready rejection path only.
+          if (rollbackExpired) {
+            failures.push({ service: done.name, message: "dispose not attempted: rollback deadline expired" });
+            continue;
           }
+          const result = await raceDeadline(
+            Promise.resolve().then(() => done.dispose?.(done.value)).then(
+              () => ({ expired: false, failure: null as { service: string; message: string } | null }),
+              (disposeError: unknown) => ({
+                expired: false,
+                failure: { service: done.name, message: disposeError instanceof Error ? disposeError.message : String(disposeError) },
+              }),
+            ),
+            rollbackDeadline,
+            () => ({
+              expired: true,
+              failure: { service: done.name, message: "dispose did not settle within the rollback deadline" },
+            }),
+          );
+          if (result.failure !== null) failures.push(result.failure);
+          if (result.expired) rollbackExpired = true;
         }
         initialized = []; // rolled back; a later shutdown must not dispose twice
+        if (failures.length > 0) {
+          rollbackFailures = failures;
+          const initMessage = error instanceof Error ? error.message : String(error);
+          const aggregate = new AggregateError(
+            [error, ...failures.map((f) => new Error(`dispose ${f.service}: ${f.message}`))],
+            `${initMessage}; rollback disposal failed: ${failures.map((f) => `${f.service} (${f.message})`).join(", ")}`,
+          );
+          // Report the aggregate (init + rollback failures), not just the
+          // init error, so the failure log cannot silently skip disposal.
+          input.onStartupFailure(aggregate);
+          throw aggregate;
+        }
+        input.onStartupFailure(error);
         throw error;
       }
       // defineProperty: a "__proto__" slot key must become an own entry,
@@ -216,7 +277,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
             disposalCompleted: false,
             cooperated: false,
             deadlineExpired: true,
-            disposalFailures: [],
+            disposalFailures: Object.freeze([...rollbackFailures]),
           });
           return outcome;
         }
@@ -225,7 +286,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         // dispose runs against whatever budget remains; one that never
         // settles is reported, remaining services are recorded as not
         // disposed, and the outcome stays honest.
-        const disposalFailures: Array<{ service: string; message: string }> = [];
+        const disposalFailures: Array<{ service: string; message: string }> = [...rollbackFailures];
         let disposalExpired = false;
         for (let i = initialized.length - 1; i >= 0; i -= 1) {
           const svc = initialized[i]!;
@@ -255,7 +316,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         outcome = Object.freeze({
           connectionsClosed,
           trackedWorkCompleted: true,
-          disposalCompleted: !disposalExpired,
+          disposalCompleted: !disposalExpired && disposalFailures.length === 0,
           cooperated: !disposalExpired,
           deadlineExpired: disposalExpired,
           disposalFailures: Object.freeze(disposalFailures),
