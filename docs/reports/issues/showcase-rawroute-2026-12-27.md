@@ -14,6 +14,12 @@ a showcase of that shape on Lugas, explicitly not RawRoute production
 and not a framework feature. PR #514 files (root README, CHANGELOG,
 llms\*, generate scripts, tests/docs/llms) were not touched.
 
+PR #515 follow-up baseline: clean head `7726ea65b13889548c81bc4eef5362a31fb15ee7`
+with 16 showcase tests passing on Bun 1.4.4. Astra High scored it **52/100 HOLD**:
+unreadable upstream bodies leaked reservations, error envelopes could bill,
+pre-content disconnects did not abort upstream, SSE accounting was line-based,
+and the bench attributed differences in gateway work to framework overhead.
+
 ## Outcome
 
 `examples/showcase-rawroute/` composing only public exports:
@@ -27,9 +33,9 @@ llms\*, generate scripts, tests/docs/llms) were not touched.
   No real provider is contacted.
 - `GET /v1/usage` per-key ledger; budget reserve
   (`prompt + max_tokens × model multiplier`) before upstream, settle to
-  actual usage after (partial on stream disconnect), refund on upstream
-  failure; insufficient budget → 429 `insufficient_quota` before any
-  upstream work.
+  actual usage after (estimated observed content on stream disconnect),
+  refund on pre-commit failure or disconnect before content; insufficient
+  budget → 429 `insufficient_quota` before upstream work.
 - Typed `routeTree` client over `AppContract<ShowcaseApp>`
   (`client.ts`); SSE deliberately plain `fetch`.
 - Security defaults: `secureHeaders: true`, 64 KiB body budget,
@@ -39,7 +45,11 @@ llms\*, generate scripts, tests/docs/llms) were not touched.
   Bun 1.5 `aot-smoke` job (direct `bun build --compile --aot --trim`,
   no package.json change).
 - Paired bench vs raw `Bun.serve` (`bench.ts`), host-labelled,
-  AB/BA alternating, median req/s + p50/p95; local indication only.
+  AB/BA alternating, median req/s + p50/p95. Both arms now share
+  chat validation, deadline, mock `Response` creation and consumption,
+  completion/usage checks, and ledger logic. HTTP framing, auth and
+  security handling still differ; this is an end-to-end implementation
+  comparison, not isolated framework overhead.
 
 ## Files changed
 
@@ -50,6 +60,11 @@ count), `tests/integration/examples/smoke-all.test.ts` (gate entry),
 `.github/workflows/ci.yml` (two steps in the existing `aot-smoke` job;
 protected-file edit owned by this slice, no new job/permissions).
 No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
+
+The #515 follow-up changes only `examples/showcase-rawroute/{app,bench,showcase.test,upstream}.ts`,
+`examples/showcase-rawroute/README.md`, and this report. `upstream.ts` is
+new and contains cancellation, upstream validation and SSE relay helpers.
+No new dependencies or CI wiring changes.
 
 ## Acceptance mapping
 
@@ -62,44 +77,48 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
 | routeTree typed client | `client.ts` + test walkthrough; typecheck green |
 | Security defaults test | test: nosniff/DENY/referrer, no ACAO, strict 422, 413, 404 no leak, health |
 | AOT compile smoke | local plain `--compile` binary smoke PASS; `--aot --trim` gated in CI Bun 1.5 job |
-| Bench paired vs raw, host-labelled | `bench.ts` output below |
+| Bench paired vs raw, host-labelled | Both arms use one deadline and one upstream `Response.json()` per benchmark chat; completion and budget header match. Current run below |
+| Unreadable stream initialization | Consumed and locked bodies each return a redacted 502 on a 72-token key, restore the full budget, and allow a successful retry |
+| Provider errors / invalid completions | Empty and invalid JSON, JSON errors (even with plausible choices), SSE error event/envelope and invalid finish all return redacted 502s with no debit before commit |
+| Disconnect / deadline | Loopback disconnect during acquisition refunds before a noncooperative adapter returns; a late body is cancelled. Disconnect and deadline during a role-only prefix cancel the reader and refund. Post-commit disconnect charges 10 tokens for the observed partial content |
+| SSE event accounting | Multiline content charges 10, multiline usage charges 13, CR and mixed line endings work, split UTF-8 and line endings preserve bytes. Malformed multiline SSE cannot commit |
+| Safe cumulative counts | Three reports of `Number.MAX_SAFE_INTEGER` saturate both counters without exceeding any reservation |
 
 ## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
 
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
-- `bun test examples/showcase-rawroute/showcase.test.ts` → 16 pass, 0 fail
-- `bun run build && bun run typecheck` → exit 0 (root + type-performance)
-- `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig
-  --outfile /tmp/showcase-aot/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
-  → 105 MB binary; `aot-smoke.ts` against it → PASS (loopback, routes,
-  SSE, usage, 413, SIGTERM exit 0). `--aot/--trim` do not exist in
-  Bun 1.4.4; the real AOT build is CI's Bun 1.5 `aot-smoke` job.
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 39 pass, 0 fail.
+- `bun test tests/integration/examples/` → 15 pass, 0 fail.
+- `bun run build && bun run typecheck` → exit 0 (root + type-performance).
+- `bun run verify:docs` and `git diff --check` → exit 0.
+- `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile /tmp/lugas-showcase-515.yYKLF1/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
+  and `bun run examples/showcase-rawroute/aot-smoke.ts /tmp/lugas-showcase-515.yYKLF1/lugas-showcase-rawroute`
+  → plain binary smoke PASS (loopback, routes, SSE, usage, 413, SIGTERM).
+  Bun 1.5 `--aot --trim` was not run locally.
 - `bun run examples/showcase-rawroute/bench.ts --rounds 5 --requests 1000`
-  (host=htch-runtime, linux x64, AMD EPYC 9D25 x4, bun=1.4.4, sequential
-  loopback, AB/BA; raw twin does the same digest auth, strict
-  validation, reservation/settle, hashing, and headers):
-  Current run (2026-12-27 13:20 WIB, host load 6.76/5.75/5.62 on
-  4 CPUs): `GET /v1/models` lugas median 9205 req/s p50 0.062ms vs
-  raw 11774 req/s p50 0.076ms (ratio 0.782);
-  `POST /v1/chat/completions` lugas 6119 req/s p50 0.084ms vs raw
-  12207 req/s p50 0.061ms (ratio 0.501). Historical runs under
-  different load gave ratios 0.587–0.886; absolute req/s swings with
-  shared-host load, p50 stays in the same band. Local overhead
-  indication only — not a performance claim.
-- `bun run verify` → exit 0 locally at round 1 (build, typecheck,
-  typecheck:type-performance, test 1372 pass / 0 fail across 169 files,
-  consumers 15 pass, docs, diff, agent-docs llms/full; perf-gate SKIP
-  development mode). Exact-head CI at round 3 confirmed 1377 passing
-  tests (showcase suite grew 10 → 16 across review rounds) with all
-  11 jobs green; CI re-runs the full gate at every head.
+  → `BENCH-OK`. Host `htch-runtime`, Linux x64, AMD EPYC 9D25 (4
+  visible CPUs), Bun 1.4.4; sequential loopback, alternating AB/BA.
+  New timings replace prior incomparable numbers:
+
+  | Route | Lugas median req/s; p50 / p95 | Raw median req/s; p50 / p95 | Lugas/raw req/s |
+  |---|---:|---:|---:|
+  | `GET /v1/models` | 12,158; 0.064 / 0.155 ms | 15,593; 0.054 / 0.127 ms | 0.780 |
+  | `POST /v1/chat/completions` | 6,596; 0.102 / 0.297 ms | 8,000; 0.079 / 0.247 ms | 0.825 |
+
+The full `bun run verify` and 11 green CI jobs reported in earlier rounds
+are historical, not verification of this follow-up.
 
 ## Security considerations
 
 Demo key is public by design and labelled as such everywhere; env
 override supported. No provider credentials exist in the example.
-Upstream errors are redacted to a generic 502 (test asserts internal
-detail absent). Stream accounting settles exactly once across
-flush/cancel/error paths. Reservation prevents concurrent requests
+Before commitment, upstream failures produce a generic 502 with no
+provider detail. After HTTP 200 starts, a parser or read failure closes
+the stream and settles observed content once; the parser drops the chunk
+that completes a detected error event, but cannot retract bytes already
+sent. Streaming observes complete events; accepted bytes are forwarded
+without re-encoding. The client signal and upstream timeout cover
+acquisition and stream reads. Reservation prevents concurrent requests
 from overdrawing a key's budget (single-process ledger).
 
 ## Known limitations / deferred
@@ -107,7 +126,11 @@ from overdrawing a key's budget (single-process ledger).
 - In-memory ledger/keys; no persistence, rate limiting, or key
   management — showcase scope, stated in README/app header.
 - Token counts are chars/4 estimates; mock usage is deterministic.
-- Bench is sequential loopback in one process; no concurrency sweep.
+- No provider-specific compatibility beyond the showcase's chat envelopes;
+  cancellation cannot stop work in an adapter that ignores its signal,
+  but the gateway stops waiting and discards late responses.
+- Bench is sequential loopback in one process; no concurrency sweep or
+  isolated framework-overhead measurement.
 - Real-provider upstream adapter is the documented swap point, not
   implemented (would need provider credentials — owner decision).
 
@@ -128,11 +151,12 @@ from overdrawing a key's budget (single-process ledger).
   stale in report/artifact, raw bench `messages:[null]` 500. Fixed:
   event-delimited commitment, evidence refreshed (current vs
   historical), null-message guard + parity case (16 pass).
-- Dot + Gemini mailbox briefs posted (full diff round 1, delta
-  round 2); verdicts pending at last check — posted is not a verdict.
+- Astra High @ `7726ea6`: **52/100 HOLD**. This follow-up addresses
+  all five findings plus counter saturation with local regressions.
+  No new independent review verdict or CI run on this local revision.
 
 ## Working-tree state
 
-Branch `agent/showcase-rawroute`; PR to ther12k/lugas `main`.
-Review gate: Dot + Gemini/Astra ≥95 at exact head + CI green before
-auto-merge; publish HOLD.
+Branch `agent/showcase-rawroute`; PR #515 targets ther12k/lugas `main`.
+Follow-up is local only; no push, merge, publish, tag, or deploy.
+Exact-head re-review and CI remain pending; publish/tag/deploy HOLD.

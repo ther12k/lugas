@@ -55,12 +55,25 @@ curl -s localhost:3000/v1/usage -H "authorization: Bearer $KEY"
 | `GET /v1/models` | `app.ts` | `lugas-mock-1` (×1) and `lugas-mock-1-mini` (×0.5 completion weighting) |
 | `POST /v1/chat/completions` | `app.ts` | Strict Zod body (unknown fields → 422); unknown model → 404 `model_not_found` |
 | Mock upstream | `app.ts` `mockUpstream` | Injectable `ShowcaseUpstream` port; swap in a real provider `fetch` proxy in a real deployment |
-| Budget/usage | `app.ts` ledger | Reserve `prompt + max_tokens×multiplier` before upstream, settle to actual usage after (partial on stream disconnect), refund on upstream failure; insufficient → 429 `insufficient_quota` before any upstream work |
+| Budget/usage | `app.ts` ledger | Reserve `prompt + ceil(max_tokens×multiplier)` before upstream; settle without exceeding the reservation; insufficient → 429 `insufficient_quota` before any upstream work |
 | Typed client | `client.ts` | `routeTree` over `AppContract<ShowcaseApp>`; SSE stays plain `fetch` (a byte stream is not a typed JSON response) |
 | Security defaults | `app.ts` | `secureHeaders: true`, 64 KiB body budget (413), no CORS policy (no `Access-Control-Allow-Origin`), `/health`, redacted errors |
 
 Responses carry `x-budget-limit-tokens` / `x-budget-remaining-tokens`;
-`GET /v1/usage` returns the full per-key ledger.
+`GET /v1/usage` returns the full per-key ledger (cumulative prompt and
+completion counts saturate at `Number.MAX_SAFE_INTEGER`).
+
+The client signal and upstream deadline are combined from the start of
+upstream work. Before committing a response, an unreadable body, provider
+error, or invalid completion returns a generic 502 and refunds the
+reservation. A disconnect before content also refunds, even if an
+adapter returns late. JSON requires a chat-completion envelope; if usage
+is absent, the reservation is charged. SSE waits for a complete content
+or terminal event; accounting joins `data:` fields across LF, CRLF, or
+CR without re-encoding forwarded bytes. On a clean end, valid reported
+usage wins; on disconnect or failure after commitment, only observed
+complete content is estimated (or the reservation is refunded if there
+was no content). An already-started SSE response cannot become a 502.
 
 ## Verify
 
@@ -97,8 +110,12 @@ bun run examples/showcase-rawroute/bench.ts   # [--rounds 5] [--requests 1000]
 ```
 
 Paired, same-process loopback bench: the showcase vs a hand-written
-raw `Bun.serve` handler doing the same work for the benched routes,
-alternating AB/BA round order, median req/s + p50/p95, host-labelled
-(hostname/platform/arch/CPU/Bun version). It is a local framework-
-overhead indication, **not a publishable performance claim** — shared
-host, loopback, sequential client, mock upstream.
+raw `Bun.serve` handler, with alternating AB/BA round order, median
+req/s + p50/p95, and host labels (hostname/platform/arch/CPU/Bun version).
+For JSON chat, both use the same body schema, upstream deadline, mock
+`Response` construction and consumption, completion/usage checks, and
+ledger. The raw arm handles routing, bearer auth, and HTTP framing
+separately (for example, it omits the showcase's body budget and dual
+credential checks). This compares the two implementations end to end
+under a sequential loopback workload. It **does not isolate framework
+overhead** and is not a publishable performance claim.

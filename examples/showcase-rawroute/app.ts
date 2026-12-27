@@ -33,6 +33,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { defineApp, guard, json, route } from "../../src/index";
+import { abortable, cancelBody, isCompletion, readUsage, relaySse, UpstreamInvalid } from "./upstream";
 
 /** One configured API key. `key` is the secret; `id` is safe to display. */
 export type ShowcaseKey = {
@@ -73,8 +74,6 @@ export const MODELS = [
   { id: "lugas-mock-1-mini", object: "model", owned_by: "showcase", multiplier: 0.5 },
 ] as const;
 
-type ModelId = (typeof MODELS)[number]["id"];
-
 const BODY_BUDGET_BYTES = 64 * 1024;
 const DEFAULT_MAX_TOKENS = 256;
 
@@ -83,7 +82,7 @@ const authHeadersSchema = z.object({
   "x-api-key": z.string().max(512).optional(),
 });
 
-const chatBodySchema = z.strictObject({
+export const chatBodySchema = z.strictObject({
   model: z.string().min(1).max(128),
   messages: z
     .array(
@@ -104,22 +103,22 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
-/** Upstream usage is untrusted: only non-negative safe integers count. */
-function validTokenCount(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 function promptTokens(messages: UpstreamRequest["messages"]): number {
   return messages.reduce((sum, m) => sum + estimateTokens(m.content) + 4, 0);
 }
 
-type Ledger = {
-  budgetTokens: number;
-  usedTokens: number;
-  requests: number;
-  promptTokens: number;
-  completionTokens: number;
-};
+export function createLedger(budgetTokens: number) {
+  return { budgetTokens, usedTokens: 0, requests: 0, promptTokens: 0, completionTokens: 0 };
+}
+
+type Ledger = ReturnType<typeof createLedger>;
+
+export function budgetHeaders(ledger: Ledger): Record<string, string> {
+  return {
+    "x-budget-limit-tokens": String(ledger.budgetTokens),
+    "x-budget-remaining-tokens": String(ledger.budgetTokens - ledger.usedTokens),
+  };
+}
 
 function errorBody(message: string, type: string, code: string) {
   return { error: { message, type, code } };
@@ -186,6 +185,103 @@ export const mockUpstream: ShowcaseUpstream = async (request) => {
   );
 };
 
+/** Application-owned chat pipeline, also used by the raw Bun bench. */
+export function createChatHandler({ upstream = mockUpstream, upstreamTimeoutMs = 10_000 }: ShowcaseOptions = {}) {
+  return async (body: z.infer<typeof chatBodySchema>, ledger: Ledger, requestSignal: AbortSignal): Promise<Response> => {
+    const model = MODELS.find((m) => m.id === body.model);
+    if (model === undefined) {
+      return json(
+        404,
+        errorBody(`Model '${body.model}' does not exist.`, "invalid_request_error", "model_not_found"),
+        { headers: budgetHeaders(ledger) },
+      );
+    }
+    const maxTokens = body.max_tokens ?? DEFAULT_MAX_TOKENS;
+    const prompt = promptTokens(body.messages);
+    const reserved = prompt + Math.ceil(maxTokens * model.multiplier);
+    if (reserved > ledger.budgetTokens - ledger.usedTokens) {
+      return json(
+        429,
+        errorBody(
+          "Insufficient token budget for this request (prompt + max_tokens reservation exceeds remaining budget).",
+          "insufficient_quota",
+          "insufficient_quota",
+        ),
+        { headers: budgetHeaders(ledger) },
+      );
+    }
+
+    ledger.usedTokens += reserved;
+    ledger.requests += 1;
+    let settled = false;
+    const settle = (actualPrompt: number, actualCompletion: number) => {
+      if (settled) return;
+      settled = true;
+      const actual = Math.min(reserved, actualPrompt + Math.ceil(actualCompletion * model.multiplier));
+      ledger.usedTokens += actual - reserved;
+      ledger.promptTokens = Math.min(Number.MAX_SAFE_INTEGER, ledger.promptTokens + actualPrompt);
+      ledger.completionTokens = Math.min(Number.MAX_SAFE_INTEGER, ledger.completionTokens + actualCompletion);
+    };
+    const refund = () => {
+      if (settled) return;
+      settled = true;
+      ledger.usedTokens -= reserved;
+      ledger.requests -= 1;
+    };
+
+    let upstreamResponse: Response | undefined;
+    const stream = body.stream === true;
+    try {
+      const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(upstreamTimeoutMs)]);
+      upstreamResponse = await abortable(signal, () => upstream({
+        model: model.id,
+        messages: body.messages,
+        stream,
+        maxTokens,
+        ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+        signal,
+      }), (lateResponse) => cancelBody(lateResponse.body));
+      signal.throwIfAborted();
+      const upstreamBody = upstreamResponse.body;
+      if (!upstreamResponse.ok || upstreamBody === null || upstreamResponse.bodyUsed || upstreamBody.locked) {
+        throw new UpstreamInvalid();
+      }
+
+      if (stream) {
+        const guarded = await relaySse(upstreamBody, signal, (contentChars, usage, clean) => {
+          if (!clean && contentChars === 0) refund();
+          else if (clean && usage !== undefined) settle(usage.prompt, usage.completion);
+          else settle(prompt, Math.ceil(contentChars / 4));
+        });
+        return new Response(guarded, {
+          headers: {
+            "content-type": "text/event-stream; charset=utf-8",
+            "cache-control": "no-store",
+            ...budgetHeaders(ledger),
+          },
+        });
+      }
+
+      const response = upstreamResponse;
+      const payload: unknown = await abortable(signal, () => response.json());
+      signal.throwIfAborted();
+      if (!isCompletion(payload)) throw new UpstreamInvalid();
+      const usage = readUsage(payload.usage);
+      if (payload.usage !== undefined && usage === undefined) throw new UpstreamInvalid();
+      settle(usage?.prompt ?? prompt, usage?.completion ?? maxTokens);
+      return json(200, payload, { headers: budgetHeaders(ledger) });
+    } catch {
+      refund();
+      if (upstreamResponse !== undefined) cancelBody(upstreamResponse.body);
+      return json(
+        502,
+        errorBody("Upstream request failed.", "upstream_error", "upstream_unavailable"),
+        { headers: budgetHeaders(ledger) },
+      );
+    }
+  };
+}
+
 /**
  * Build the showcase app. A factory (not only a singleton) so tests and
  * the bench can run isolated ledgers, tiny budgets, and failing
@@ -202,22 +298,9 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
       throw new Error(`showcase: budgetTokens for key '${entry.id}' must be a non-negative integer`);
     }
   }
-  const upstream = options.upstream ?? mockUpstream;
-  const upstreamTimeoutMs = options.upstreamTimeoutMs ?? 10_000;
-
+  const chat = createChatHandler(options);
   const keyDigests = keys.map((entry) => ({ entry, hash: digest(entry.key) }));
-  const ledgers = new Map<string, Ledger>(
-    keys.map((entry) => [
-      entry.id,
-      {
-        budgetTokens: entry.budgetTokens,
-        usedTokens: 0,
-        requests: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-      },
-    ]),
-  );
+  const ledgers = new Map(keys.map((entry) => [entry.id, createLedger(entry.budgetTokens)]));
 
   const requireApiKey = guard({
     name: "requireApiKey",
@@ -255,13 +338,6 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
     const ledger = typeof ctx.apiKeyId === "string" ? ledgers.get(ctx.apiKeyId) : undefined;
     if (ledger === undefined) throw new Error("showcase: authenticated key has no ledger");
     return ledger;
-  }
-
-  function budgetHeaders(ledger: Ledger): Record<string, string> {
-    return {
-      "x-budget-limit-tokens": String(ledger.budgetTokens),
-      "x-budget-remaining-tokens": String(Math.max(0, ledger.budgetTokens - ledger.usedTokens)),
-    };
   }
 
   return defineApp({
@@ -323,269 +399,7 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
           headers: authHeadersSchema,
           body: chatBodySchema,
           before: [requireApiKey],
-          handler: async (ctx) => {
-            const ledger = ledgerOf(ctx);
-            const model = MODELS.find((m) => m.id === ctx.body.model);
-            if (model === undefined) {
-              return json(
-                404,
-                errorBody(`Model '${ctx.body.model}' does not exist.`, "invalid_request_error", "model_not_found"),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-            const maxTokens = ctx.body.max_tokens ?? DEFAULT_MAX_TOKENS;
-            const prompt = promptTokens(ctx.body.messages);
-            const reserved = prompt + Math.ceil(maxTokens * model.multiplier);
-            if (ledger.usedTokens + reserved > ledger.budgetTokens) {
-              return json(
-                429,
-                errorBody(
-                  "Insufficient token budget for this request (prompt + max_tokens reservation exceeds remaining budget).",
-                  "insufficient_quota",
-                  "insufficient_quota",
-                ),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-
-            // Reserve before upstream work; settle to actual usage after.
-            ledger.usedTokens += reserved;
-            ledger.requests += 1;
-            let settled = false;
-            const settle = (rawPrompt: number, rawCompletion: number) => {
-              if (settled) return;
-              settled = true;
-              // Defense in depth: accounting never goes negative, even
-              // if a caller passes unvalidated upstream numbers.
-              const actualPrompt = validTokenCount(rawPrompt) ? rawPrompt : prompt;
-              const actualCompletion = validTokenCount(rawCompletion) ? rawCompletion : 0;
-              // The reservation is the maximum charge: a misbehaving
-              // upstream reporting usage beyond it cannot overdraw.
-              const actual = Math.min(
-                reserved,
-                actualPrompt + Math.ceil(actualCompletion * model.multiplier),
-              );
-              ledger.usedTokens += actual - reserved;
-              ledger.promptTokens += actualPrompt;
-              ledger.completionTokens += actualCompletion;
-            };
-            const refund = () => {
-              if (settled) return;
-              settled = true;
-              ledger.usedTokens -= reserved;
-              ledger.requests -= 1;
-            };
-
-            let upstreamResponse: Response;
-            try {
-              upstreamResponse = await upstream({
-                model: model.id satisfies ModelId,
-                messages: ctx.body.messages,
-                stream: ctx.body.stream === true,
-                maxTokens,
-                ...(ctx.body.temperature !== undefined ? { temperature: ctx.body.temperature } : {}),
-                signal: AbortSignal.timeout(upstreamTimeoutMs),
-              });
-            } catch {
-              refund();
-              return json(
-                502,
-                errorBody("Upstream request failed.", "upstream_error", "upstream_unavailable"),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-            if (!upstreamResponse.ok || upstreamResponse.body === null) {
-              refund();
-              await upstreamResponse.body?.cancel().catch(() => undefined);
-              return json(
-                502,
-                errorBody("Upstream request failed.", "upstream_error", "upstream_unavailable"),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-
-            if (ctx.body.stream !== true) {
-              const payload = (await upstreamResponse.json().catch(() => null)) as {
-                usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
-              } | null;
-              if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
-                refund();
-                return json(
-                  502,
-                  errorBody("Upstream returned an invalid response.", "upstream_error", "upstream_invalid"),
-                  { headers: budgetHeaders(ledger) },
-                );
-              }
-              if (
-                payload.usage !== undefined &&
-                (payload.usage === null ||
-                  typeof payload.usage !== "object" ||
-                  !validTokenCount(payload.usage.prompt_tokens) ||
-                  !validTokenCount(payload.usage.completion_tokens))
-              ) {
-                refund();
-                return json(
-                  502,
-                  errorBody("Upstream returned invalid usage.", "upstream_error", "upstream_invalid"),
-                  { headers: budgetHeaders(ledger) },
-                );
-              }
-              const actualPrompt = validTokenCount(payload.usage?.prompt_tokens) ? payload.usage.prompt_tokens : prompt;
-              const actualCompletion = validTokenCount(payload.usage?.completion_tokens) ? payload.usage.completion_tokens : maxTokens;
-              settle(actualPrompt, actualCompletion);
-              return json(200, payload, { headers: budgetHeaders(ledger) });
-            }
-
-            // Streaming: pass SSE bytes through untouched while observing
-            // complete events for settlement. Only blank-line-delimited
-            // events count — a lone data line (even valid JSON or
-            // [DONE]) followed by failure/EOF is an incomplete event,
-            // not delivery. Flush settles from the usage chunk when
-            // present; client disconnect (cancel) settles the partial
-            // content actually produced. Settle runs exactly once.
-            let buffered = "";
-            let contentChars = 0;
-            let usageSeen: { prompt: number; completion: number } | undefined;
-            let streamCommitted = false;
-            // Commitment requires a complete event carrying meaningful
-            // content or a valid terminal marker — heartbeat comments,
-            // role-only frames, and truncated/incomplete events do not
-            // count.
-            let streamMeaningful = false;
-            const observeEvent = (eventText: string) => {
-              for (const rawLine of eventText.split(/\r?\n/)) {
-                const line = rawLine.trim();
-                if (!line.startsWith("data:")) continue;
-                const data = line.slice(5).trim();
-                if (data === "[DONE]") {
-                  streamMeaningful = true;
-                  continue;
-                }
-                if (data === "") continue;
-                try {
-                  const chunk = JSON.parse(data) as {
-                    choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>;
-                    usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
-                  };
-                  const content = chunk.choices?.[0]?.delta?.content;
-                  if (typeof content === "string" && content.length > 0) {
-                    contentChars += content.length;
-                    streamMeaningful = true;
-                  }
-                  const finish = chunk.choices?.[0]?.finish_reason;
-                  if (typeof finish === "string" && finish.length > 0) streamMeaningful = true;
-                  if (
-                    validTokenCount(chunk.usage?.prompt_tokens) &&
-                    validTokenCount(chunk.usage?.completion_tokens)
-                  ) {
-                    usageSeen = {
-                      prompt: chunk.usage.prompt_tokens,
-                      completion: chunk.usage.completion_tokens,
-                    };
-                    streamMeaningful = true;
-                  }
-                } catch {
-                  // Non-JSON SSE data passes through; it just does not
-                  // contribute to usage accounting or commitment.
-                }
-              }
-            };
-            const observe = (text: string) => {
-              buffered += text;
-              for (;;) {
-                const delimiter = /\r?\n\r?\n/.exec(buffered);
-                if (delimiter === null) return;
-                const eventText = buffered.slice(0, delimiter.index);
-                buffered = buffered.slice(delimiter.index + delimiter[0].length);
-                observeEvent(eventText);
-              }
-            };
-            const settleStream = () => {
-              if (!streamCommitted) return;
-              if (usageSeen !== undefined) settle(usageSeen.prompt, usageSeen.completion);
-              else settle(prompt, contentChars === 0 ? 0 : estimateTokens("x".repeat(contentChars)));
-            };
-            const decoder = new TextDecoder();
-            const accounting = new TransformStream<Uint8Array, Uint8Array>({
-              transform(chunk, controller) {
-                observe(decoder.decode(chunk, { stream: true }));
-                controller.enqueue(chunk);
-              },
-              flush() {
-                observe(decoder.decode());
-                settleStream();
-              },
-            });
-            const body = upstreamResponse.body.pipeThrough(accounting);
-            const reader = body.getReader();
-            // Peek until meaningful content (or a valid terminal
-            // event) before committing to a 200: an upstream stream
-            // that fails/ends after only heartbeats, role frames, or
-            // truncated JSON is an upstream failure — refund and 502,
-            // exactly like the JSON path. Pre-commit bytes are
-            // buffered and replayed untouched once committed.
-            const preCommitChunks: Uint8Array[] = [];
-            let first: { done: boolean; value?: Uint8Array | undefined } = { done: false };
-            try {
-              while (!streamMeaningful) {
-                first = await reader.read();
-                if (first.done) break;
-                if (first.value !== undefined && first.value.byteLength > 0) {
-                  preCommitChunks.push(first.value);
-                }
-              }
-            } catch {
-              refund();
-              return json(
-                502,
-                errorBody("Upstream request failed.", "upstream_error", "upstream_unavailable"),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-            if (!streamMeaningful) {
-              refund();
-              await reader.cancel().catch(() => undefined);
-              return json(
-                502,
-                errorBody(
-                  "Upstream stream ended before any content.",
-                  "upstream_error",
-                  "upstream_invalid",
-                ),
-                { headers: budgetHeaders(ledger) },
-              );
-            }
-            streamCommitted = true;
-            const guarded = new ReadableStream<Uint8Array>({
-              async pull(controller) {
-                const bufferedChunk = preCommitChunks.shift();
-                if (bufferedChunk !== undefined) {
-                  controller.enqueue(bufferedChunk);
-                  return;
-                }
-                try {
-                  const { done, value } = await reader.read();
-                  if (done) controller.close();
-                  else controller.enqueue(value);
-                } catch {
-                  settleStream();
-                  controller.close();
-                }
-              },
-              async cancel(reason) {
-                settleStream();
-                await reader.cancel(reason).catch(() => undefined);
-              },
-            });
-            return new Response(guarded, {
-              status: 200,
-              headers: {
-                "content-type": "text/event-stream; charset=utf-8",
-                "cache-control": "no-store",
-                ...budgetHeaders(ledger),
-              },
-            });
-          },
+          handler: (ctx) => chat(ctx.body, ledgerOf(ctx), ctx.request.signal),
         }),
       },
     },

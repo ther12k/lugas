@@ -4,8 +4,8 @@
  * security defaults. Each test serves a fresh app instance on an
  * ephemeral loopback port so ledgers never leak between cases.
  */
-import { describe, expect, test } from "bun:test";
-import { createShowcaseApp, DEMO_KEY, type ShowcaseOptions } from "./app";
+import { describe, expect, spyOn, test } from "bun:test";
+import { createShowcaseApp, DEMO_KEY, mockUpstream, type ShowcaseOptions } from "./app";
 import { createShowcaseTree, runClientDemo } from "./client";
 import { startRaw } from "./bench";
 
@@ -21,11 +21,37 @@ function serve(options: ShowcaseOptions = {}) {
   return { base: String(server.url), stop: () => server.stop(true) };
 }
 
-function postChat(base: string, body: unknown, headers: Record<string, string> = AUTH) {
+const TIGHT_KEY = { ...DEMO_KEY, budgetTokens: 72 }; // exactly one CHAT reservation
+const DONE = "data: [DONE]\n\n";
+const CONTENT = 'data: {"choices":[{"delta":{"content":"abcdefgh"}}]}\n\n';
+const SSE_HEADERS = { "content-type": "text/event-stream" };
+
+function postChat(base: string, body: unknown, headers: Record<string, string> = AUTH, signal?: AbortSignal) {
   return fetch(`${base}v1/chat/completions`, {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
+  });
+}
+
+async function expectRefund(base: string) {
+  expect(await usageOf(base)).toEqual({
+    key_id: DEMO_KEY.id,
+    budget_tokens: TIGHT_KEY.budgetTokens,
+    remaining_tokens: TIGHT_KEY.budgetTokens,
+    used_tokens: 0,
+    requests: 0,
+    prompt_tokens: 0,
+    completion_tokens: 0,
+  });
+}
+
+async function expectRedacted502(response: Response) {
+  expect(response.status).toBe(502);
+  expect(response.headers.get("x-budget-remaining-tokens")).toBe("72");
+  expect(await response.json()).toEqual({
+    error: { message: "Upstream request failed.", type: "upstream_error", code: "upstream_unavailable" },
   });
 }
 
@@ -33,6 +59,7 @@ async function usageOf(base: string, headers: Record<string, string> = AUTH) {
   const res = await fetch(`${base}v1/usage`, { headers });
   expect(res.status).toBe(200);
   return (await res.json()) as {
+    key_id: string;
     budget_tokens: number;
     used_tokens: number;
     remaining_tokens: number;
@@ -107,6 +134,19 @@ describe("showcase-rawroute gateway", () => {
       expect(usage.used_tokens).toBe(payload.usage.total_tokens);
       expect(usage.used_tokens).toBeLessThan(64); // reservation was prompt + 64
       expect(usage.remaining_tokens).toBe(usage.budget_tokens - usage.used_tokens);
+    } finally {
+      stop();
+    }
+  });
+
+  test("a valid JSON completion without usage settles the full reservation", async () => {
+    const payload = { choices: [{ message: { role: "assistant", content: "hi" }, finish_reason: "stop" }] };
+    const { base, stop } = serve({ keys: [TIGHT_KEY], upstream: async () => Response.json(payload) });
+    try {
+      const response = await postChat(base, CHAT);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(payload);
+      expect(await usageOf(base)).toMatchObject({ used_tokens: 72, remaining_tokens: 0, requests: 1 });
     } finally {
       stop();
     }
@@ -424,7 +464,233 @@ describe("showcase-rawroute gateway", () => {
     }
   });
 
-  test("bench raw twin validates like the showcase (parity probe)", async () => {
+  test.each(["consumed", "locked"])("%s upstream SSE body refunds and allows a retry", async (mode) => {
+    let calls = 0;
+    let releaseLock: (() => void) | undefined;
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async (request) => {
+        if (++calls > 1) return mockUpstream(request);
+        const response = new Response(CONTENT + DONE, { headers: SSE_HEADERS });
+        if (mode === "consumed") await response.text();
+        else {
+          const reader = response.body!.getReader();
+          releaseLock = () => reader.releaseLock();
+        }
+        return response;
+      },
+    });
+    try {
+      await expectRedacted502(await postChat(base, { ...CHAT, stream: true }));
+      await expectRefund(base);
+      const retry = await postChat(base, { ...CHAT, stream: true });
+      expect(retry.status).toBe(200);
+      expect(await retry.text()).toEndWith(DONE);
+      expect((await usageOf(base)).requests).toBe(1);
+      expect(calls).toBe(2);
+    } finally {
+      releaseLock?.();
+      stop();
+    }
+  });
+
+  test.each([
+    ["empty JSON", false, "{}"],
+    ["invalid choices", false, '{"choices":[{"message":{},"finish_reason":"stop"}]}'],
+    ["JSON provider error", false, '{"error":{"message":"private provider detail"}}'],
+    ["JSON provider error with plausible choices", false, '{"error":{"message":"private provider detail"},"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}'],
+    ["SSE provider event", true, 'event: error\ndata: {"message":"private provider detail"}\n\n' + DONE],
+    ["SSE error envelope", true, 'data: {"error":{"message":"private provider detail"},"choices":[{"finish_reason":"stop"}]}\n\n' + DONE],
+    ["SSE invalid finish", true, 'data: {"choices":[{"finish_reason":"provider_error"}]}\n\n' + DONE],
+    ["SSE malformed multiline", true, CONTENT.slice(0, -1) + "data: not JSON\n\n" + DONE],
+    ["SSE usage-only prefix", true, 'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":5}}\n\n'],
+  ] as const)("%s before commit is a redacted 502 with refund", async (_label, stream, wire) => {
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => new Response(wire, { headers: stream ? SSE_HEADERS : { "content-type": "application/json" } }),
+    });
+    try {
+      await expectRedacted502(await postChat(base, { ...CHAT, stream }));
+      await expectRefund(base);
+    } finally {
+      stop();
+    }
+  });
+
+  test.each([
+    ["multiline content", 'data: {"choices":[\ndata: {"delta":{"content":"hé😊xyz"}}]}\n\n' + DONE, 10],
+    ["multiline usage", CONTENT + 'data: {"choices":[],\r\ndata: "usage":{"prompt_tokens":8,\r\ndata: "completion_tokens":5}}\r\n\r\n' + DONE, 13],
+    ["CR-only", (CONTENT + DONE).replaceAll("\n", "\r"), 10],
+    ["mixed endings", CONTENT.replace("\n\n", "\r\n\r") + DONE.replace("\n\n", "\r\r\n"), 10],
+  ] as const)("SSE %s accounts by event and forwards byte-for-byte", async (_label, wire, tokens) => {
+    const bytes = new TextEncoder().encode(wire);
+    const { base, stop } = serve({
+      upstream: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          // Split CRLF and UTF-8 code points across upstream reads.
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      }), { headers: SSE_HEADERS }),
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true });
+      expect(response.status).toBe(200);
+      expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      expect((await usageOf(base)).used_tokens).toBe(tokens);
+    } finally {
+      stop();
+    }
+  });
+
+  test("disconnect during upstream acquisition refunds before an ignoring adapter returns", async () => {
+    const started = Promise.withResolvers<AbortSignal>();
+    const release = Promise.withResolvers<Response>();
+    const discarded = Promise.withResolvers<void>();
+    const client = new AbortController();
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async ({ signal }) => {
+        started.resolve(signal);
+        return release.promise;
+      },
+    });
+    try {
+      const pending = postChat(base, { ...CHAT, stream: true }, AUTH, client.signal).catch(() => undefined);
+      const signal = await started.promise;
+      const aborted = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      expect((await usageOf(base)).used_tokens).toBe(72);
+      client.abort();
+      expect(await pending).toBeUndefined();
+      await aborted;
+      expect(signal.aborted).toBe(true);
+      await expectRefund(base);
+
+      // Even a late response already holding valid content must not charge.
+      release.resolve(new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode(CONTENT + DONE)); },
+        cancel() { discarded.resolve(); },
+      }), { headers: SSE_HEADERS }));
+      await discarded.promise;
+      await expectRefund(base);
+    } finally {
+      client.abort();
+      stop();
+    }
+  });
+
+  test.each(["disconnect", "timeout"])("%s while reading a role-only SSE prefix refunds and cancels the reader", async (mode) => {
+    const reading = Promise.withResolvers<AbortSignal>();
+    const cancelled = Promise.withResolvers<void>();
+    const client = new AbortController();
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstreamTimeoutMs: mode === "timeout" ? 100 : 10_000,
+      upstream: async ({ signal }) => {
+        let sentRole = false;
+        return new Response(new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sentRole) reading.resolve(signal);
+            else {
+              controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'));
+              sentRole = true;
+            }
+          },
+          cancel() { cancelled.resolve(); },
+        }, { highWaterMark: 0 }), { headers: SSE_HEADERS });
+      },
+    });
+    try {
+      const pending = postChat(base, { ...CHAT, stream: true }, AUTH, client.signal).catch(() => undefined);
+      const signal = await reading.promise;
+      if (mode === "disconnect") client.abort();
+      const response = await pending;
+      await cancelled.promise;
+      expect(signal.aborted).toBe(true);
+      if (mode === "disconnect") expect(response).toBeUndefined();
+      else {
+        if (response === undefined) throw new Error("Expected a gateway response on upstream timeout");
+        await expectRedacted502(response);
+      }
+      await expectRefund(base);
+    } finally {
+      client.abort();
+      stop();
+    }
+  });
+
+  test("post-commit disconnect settles partial content once, ignoring reported usage", async () => {
+    const cancelled = Promise.withResolvers<void>();
+    const client = new AbortController();
+    const prefix = CONTENT + 'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":64}}\n\n';
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode(prefix)); },
+        cancel() { cancelled.resolve(); },
+      }), { headers: SSE_HEADERS }),
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true }, AUTH, client.signal);
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      const { value } = await reader.read();
+      expect(new TextDecoder().decode(value)).toBe(prefix);
+      client.abort();
+      await cancelled.promise;
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 10, prompt_tokens: 8, completion_tokens: 2 });
+    } finally {
+      client.abort();
+      stop();
+    }
+  });
+
+  test("post-commit provider error closes SSE and drops the chunk that completes the error event", async () => {
+    const release = Promise.withResolvers<void>();
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => new Response(new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new TextEncoder().encode(CONTENT)); },
+        async pull(controller) {
+          await release.promise;
+          controller.enqueue(new TextEncoder().encode('event: error\ndata: private provider detail\n\n' + DONE));
+          controller.close();
+        },
+      }, { highWaterMark: 0 }), { headers: SSE_HEADERS }),
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true });
+      expect(response.status).toBe(200);
+      release.resolve();
+      expect(await response.text()).toBe(CONTENT);
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 10, prompt_tokens: 8, completion_tokens: 2 });
+    } finally {
+      release.resolve();
+      stop();
+    }
+  });
+
+  test("cumulative provider counts saturate at the safe integer limit", async () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const { base, stop } = serve({
+      upstream: async () => Response.json({
+        choices: [{ message: { role: "assistant", content: "hi" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: max, completion_tokens: max },
+      }),
+    });
+    try {
+      for (let i = 0; i < 3; i++) {
+        const res = await postChat(base, CHAT);
+        expect(res.status).toBe(200);
+        await res.text();
+      }
+      expect(await usageOf(base)).toMatchObject({ requests: 3, used_tokens: 216, prompt_tokens: max, completion_tokens: max });
+    } finally {
+      stop();
+    }
+  });
+
+  test("bench raw arm validates like the showcase (parity probe)", async () => {
     const raw = startRaw();
     const { base, stop } = serve();
     try {
@@ -446,6 +712,32 @@ describe("showcase-rawroute gateway", () => {
         await Promise.all([lugasRes.text(), rawRes.text()]);
       }
     } finally {
+      raw.stop(true);
+      stop();
+    }
+  });
+
+  test("both bench arms consume one upstream JSON Response and create one deadline per chat", async () => {
+    const raw = startRaw();
+    const { base, stop } = serve({ keys: [{ ...DEMO_KEY, budgetTokens: Number.MAX_SAFE_INTEGER }] });
+    const timeout = spyOn(AbortSignal, "timeout");
+    const responseJson = spyOn(Response.prototype, "json");
+    try {
+      const results: unknown[] = [];
+      for (const url of [base, String(raw.url)]) {
+        timeout.mockClear();
+        responseJson.mockClear();
+        const response = await postChat(url, CHAT);
+        expect(response.status).toBe(200);
+        const { created: _created, ...completion } = JSON.parse(await response.text());
+        expect(timeout).toHaveBeenCalledTimes(1);
+        expect(responseJson).toHaveBeenCalledTimes(1);
+        results.push([completion, response.headers.get("x-budget-remaining-tokens")]);
+      }
+      expect(results[0]).toEqual(results[1]);
+    } finally {
+      responseJson.mockRestore();
+      timeout.mockRestore();
       raw.stop(true);
       stop();
     }
