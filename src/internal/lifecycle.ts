@@ -239,10 +239,14 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
     track(task: Promise<unknown>): void {
       if (outcome !== undefined) return; // shutdown already finished; nothing new is accounted
       tracked.add(task);
-      void task.catch(() => undefined).then(() => {
+      // Direct settlement callback on the original promise: a derived
+      // .catch().then() chain would timestamp one microtask late, after
+      // another subscriber could block the loop past the deadline.
+      const settled = (): void => {
         tracked.delete(task);
         lastTrackedSettledAt = Math.max(lastTrackedSettledAt, Date.now());
-      });
+      };
+      void task.then(settled, settled);
     },
 
     shutdown(_reason?: string): Promise<ShutdownOutcome> {
@@ -294,10 +298,19 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         let drained = false;
         let sawWork = false;
         let sawRequests = false;
+        let requestsDoneAt = 0;
         for (;;) {
           const requestsDone = pendingRequestCount(input.serverRef.current) === 0;
           const tasksDone = tracked.size === 0;
-          if (!requestsDone) sawRequests = true;
+          if (!requestsDone) {
+            sawRequests = true;
+            requestsDoneAt = 0;
+          } else if (sawRequests && requestsDoneAt === 0) {
+            // Observed transition pending -> none: request completion is
+            // known by this time, even if final drain observation is
+            // stall-delayed past the deadline.
+            requestsDoneAt = Date.now();
+          }
           if (requestsDone && tasksDone) {
             // Work that only finished after the deadline is expiry, not
             // cooperation — unless there was never work to drain (the
@@ -306,7 +319,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
             // stall-delayed polling observation cannot falsely expire
             // timely work; request completion has no such timestamp and
             // is judged at observation.
-            const completedAt = sawRequests ? Date.now() : lastTrackedSettledAt;
+            const completedAt = Math.max(requestsDoneAt, lastTrackedSettledAt);
             drained = !sawWork || completedAt <= deadline;
             break;
           }

@@ -832,6 +832,63 @@ describe("#517 production lifecycle qualification", () => {
     ]);
     expect(events).toEqual([]);
   });
+
+  test("HTTP completion observed before the deadline is not invalidated by later stall-delayed observation", async () => {
+    const app = defineApp({
+      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      routes: {
+        "/slow": {
+          GET: route({
+            handler: async () => {
+              await Bun.sleep(30);
+              return json(200, { ok: true });
+            },
+          }),
+        },
+      },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 120 },
+    });
+    await server.lugasLifecycle.ready;
+    const response = fetch(`http://127.0.0.1:${server.port}/slow`).then((r) => r.status, () => -1);
+    await Bun.sleep(15); // request pending at shutdown start, completes ~15ms in
+    server.lugasLifecycle.track(Bun.sleep(62)); // settles inside the budget, after the 60ms poll
+    setTimeout(() => Bun.sleepSync(100), 68); // stall delays the 75ms poll past 120ms
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(await response).toBe(200);
+    expect(outcome.trackedWorkCompleted).toBe(true);
+    expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted by observation
+    expect(outcome.disposalFailures).toEqual([
+      { service: "svc", message: "dispose not attempted: shutdown deadline expired" },
+    ]);
+  });
+
+  test("tracked settlement timestamp is not delayed by another subscriber blocking the loop", async () => {
+    const app = defineApp({
+      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 60 },
+    });
+    await server.lugasLifecycle.ready;
+    let resolveTask!: () => void;
+    const task = new Promise<void>((resolve) => {
+      resolveTask = resolve;
+    });
+    server.lugasLifecycle.track(task);
+    void task.then(() => Bun.sleepSync(90)); // unrelated subscriber blocks after settlement
+    setTimeout(() => resolveTask(), 5); // settles ~5ms, inside the 60ms budget
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(outcome.trackedWorkCompleted).toBe(true);
+    expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted during the block
+    expect(outcome.disposalCompleted).toBe(false);
+  });
 });
 
 /**
