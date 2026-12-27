@@ -12,12 +12,16 @@
  *   version) and reports medians across rounds. It is a local
  *   overhead indication, NOT a publishable benchmark claim: shared
  *   hosts, loopback, and a mock upstream bound what it can mean.
- * - The raw handler deliberately does the same work (key compare,
- *   JSON parse/serialize, budget arithmetic) so the delta is
- *   framework overhead, not missing features.
+ * - The raw handler deliberately does the same work as the showcase
+ *   for the benched routes: SHA-256 digest key comparison, strict
+ *   body validation (unknown fields/types rejected), budget
+ *   reservation + settle against the same budget, mock reply + id
+ *   hashing, secure + budget headers, JSON parse/serialize. The delta
+ *   is framework overhead, not missing features.
  *
  *   bun run examples/showcase-rawroute/bench.ts [--rounds 5] [--requests 1000]
  */
+import { createHash, timingSafeEqual } from "node:crypto";
 import { cpus, hostname, platform, arch } from "node:os";
 import { createShowcaseApp, DEMO_KEY, MODELS } from "./app";
 
@@ -30,6 +34,7 @@ function flag(name: string, fallback: number): number {
 const ROUNDS = flag("--rounds", 5);
 const REQUESTS = flag("--requests", 1000);
 const AUTH = { authorization: `Bearer ${DEMO_KEY.key}` };
+const BENCH_BUDGET = Number.MAX_SAFE_INTEGER;
 const CHAT_BODY = JSON.stringify({
   model: "lugas-mock-1",
   messages: [{ role: "user", content: "halo showcase" }],
@@ -39,68 +44,101 @@ const CHAT_BODY = JSON.stringify({
 /** Raw Bun.serve twin: same routes/work, no framework. */
 function startRaw() {
   let used = 0;
+  const keyHash = createHash("sha256").update(DEMO_KEY.key, "utf8").digest();
+  const secure = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+  };
+  const budgetHeaders = () => ({
+    ...secure,
+    "x-budget-limit-tokens": String(BENCH_BUDGET),
+    "x-budget-remaining-tokens": String(BENCH_BUDGET - used),
+  });
   return Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
       const url = new URL(request.url);
-      if (request.headers.get("authorization") !== `Bearer ${DEMO_KEY.key}`) {
+      const presented = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+      const presentedHash = createHash("sha256").update(presented ?? "", "utf8").digest();
+      if (presented === undefined || !timingSafeEqual(presentedHash, keyHash)) {
         return Response.json(
           { error: { message: "Invalid API key.", type: "auth_error", code: "invalid_api_key" } },
-          { status: 401, headers: { "www-authenticate": "Bearer" } },
+          { status: 401, headers: { ...secure, "www-authenticate": "Bearer" } },
         );
       }
       if (url.pathname === "/v1/models" && request.method === "GET") {
         return Response.json(
           { object: "list", data: MODELS.map(({ id, object, owned_by }) => ({ id, object, owned_by })) },
-          {
-            headers: {
-              "x-content-type-options": "nosniff",
-              "x-frame-options": "DENY",
-              "referrer-policy": "strict-origin-when-cross-origin",
-              "x-budget-limit-tokens": String(DEMO_KEY.budgetTokens),
-              "x-budget-remaining-tokens": String(DEMO_KEY.budgetTokens - used),
-            },
-          },
+          { headers: budgetHeaders() },
         );
       }
       if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
-        const body = (await request.json()) as {
-          model?: string;
-          messages?: Array<{ role: string; content: string }>;
-          max_tokens?: number;
-        };
-        const lastUser = [...(body.messages ?? [])].reverse().find((m) => m.role === "user");
-        const reply = `Mock reply from ${body.model}: ${(lastUser?.content ?? "").slice(0, 80)}`;
-        const prompt = (body.messages ?? []).reduce(
+        const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        const allowed = new Set(["model", "messages", "stream", "max_tokens", "temperature"]);
+        const messages = body?.messages as Array<{ role: string; content: string }> | undefined;
+        const valid =
+          body !== null &&
+          Object.keys(body).every((k) => allowed.has(k)) &&
+          typeof body.model === "string" &&
+          Array.isArray(messages) &&
+          messages.length >= 1 &&
+          messages.length <= 32 &&
+          messages.every(
+            (m) =>
+              ["system", "user", "assistant"].includes(m.role) &&
+              typeof m.content === "string" &&
+              m.content.length >= 1 &&
+              m.content.length <= 8_000,
+          ) &&
+          (body.max_tokens === undefined ||
+            (Number.isInteger(body.max_tokens) && (body.max_tokens as number) >= 1 && (body.max_tokens as number) <= 1_024));
+        if (!valid || messages === undefined) {
+          return Response.json({ error: "validation failed" }, { status: 422, headers: secure });
+        }
+        const model = MODELS.find((m) => m.id === body.model);
+        if (model === undefined) {
+          return Response.json(
+            { error: { message: "model not found", type: "invalid_request_error", code: "model_not_found" } },
+            { status: 404, headers: budgetHeaders() },
+          );
+        }
+        const maxTokens = (body.max_tokens as number | undefined) ?? 256;
+        const prompt = messages.reduce(
           (sum, m) => sum + Math.max(1, Math.ceil(m.content.length / 4)) + 4,
           0,
         );
+        const reserved = prompt + Math.ceil(maxTokens * model.multiplier);
+        if (used + reserved > BENCH_BUDGET) {
+          return Response.json(
+            { error: { message: "insufficient quota", type: "insufficient_quota", code: "insufficient_quota" } },
+            { status: 429, headers: budgetHeaders() },
+          );
+        }
+        used += reserved;
+        const lastUser = [...messages].reverse().find((m) => m.role === "user");
+        const fullReply = `Mock reply from ${model.id}: ${(lastUser?.content ?? "").slice(0, 80)}`;
+        const reply = fullReply.slice(0, Math.max(4, maxTokens * 4));
         const completion = Math.max(1, Math.ceil(reply.length / 4));
-        used += prompt + completion;
+        const id = `chatcmpl-mock-${createHash("sha256").update(reply, "utf8").digest("hex").slice(0, 12)}`;
+        const actual = Math.min(reserved, prompt + Math.ceil(completion * model.multiplier));
+        used += actual - reserved;
         return Response.json(
           {
-            id: "chatcmpl-mock-raw",
+            id,
             object: "chat.completion",
             created: Math.floor(Date.now() / 1000),
-            model: body.model,
+            model: model.id,
             choices: [
               { index: 0, message: { role: "assistant", content: reply }, finish_reason: "stop" },
             ],
             usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion },
           },
-          {
-            headers: {
-              "x-content-type-options": "nosniff",
-              "x-frame-options": "DENY",
-              "referrer-policy": "strict-origin-when-cross-origin",
-              "x-budget-limit-tokens": String(DEMO_KEY.budgetTokens),
-              "x-budget-remaining-tokens": String(DEMO_KEY.budgetTokens - used),
-            },
-          },
+          { headers: budgetHeaders() },
         );
       }
-      return Response.json({ error: "not found" }, { status: 404 });
+      return Response.json({ error: "not found" }, { status: 404, headers: secure });
     },
   });
 }
@@ -136,7 +174,7 @@ function median(values: number[]): number {
 }
 
 const lugasServer = createShowcaseApp({
-  keys: [{ ...DEMO_KEY, budgetTokens: Number.MAX_SAFE_INTEGER }],
+  keys: [{ ...DEMO_KEY, budgetTokens: BENCH_BUDGET }],
 }).serve({ port: 0, hostname: "127.0.0.1", development: false });
 const rawServer = startRaw();
 const lugasBase = String(lugasServer.url);

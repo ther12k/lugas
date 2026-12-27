@@ -262,6 +262,90 @@ describe("showcase-rawroute gateway", () => {
     }
   });
 
+  test("invalid upstream usage cannot corrupt accounting (JSON 502 refund, SSE ignored)", async () => {
+    const jsonBad = serve({
+      upstream: async () =>
+        Response.json({
+          id: "chatcmpl-bad",
+          object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: "x" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: -100, completion_tokens: -5, total_tokens: -105 },
+        }),
+    });
+    try {
+      const res = await postChat(jsonBad.base, CHAT);
+      expect(res.status).toBe(502);
+      await res.text();
+      const usage = await usageOf(jsonBad.base);
+      expect(usage.used_tokens).toBe(0);
+      expect(usage.remaining_tokens).toBe(usage.budget_tokens);
+      expect(usage.requests).toBe(0);
+    } finally {
+      jsonBad.stop();
+    }
+
+    const sseBad = serve({
+      upstream: async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"content":"halo"}}]}\n\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":-100,"completion_tokens":-5}}\n\n' +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    });
+    try {
+      const res = await postChat(sseBad.base, { ...CHAT, stream: true });
+      expect(res.status).toBe(200);
+      await res.text();
+      const usage = await usageOf(sseBad.base);
+      expect(usage.used_tokens).toBeGreaterThanOrEqual(0);
+      expect(usage.remaining_tokens).toBeLessThanOrEqual(usage.budget_tokens);
+    } finally {
+      sseBad.stop();
+    }
+  });
+
+  test("stream failing or ending before first content is 502 with refund", async () => {
+    const failing = serve({
+      upstream: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new Error("upstream died"));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    });
+    try {
+      const res = await postChat(failing.base, { ...CHAT, stream: true });
+      expect(res.status).toBe(502);
+      await res.text();
+      const usage = await usageOf(failing.base);
+      expect(usage.used_tokens).toBe(0);
+      expect(usage.requests).toBe(0);
+    } finally {
+      failing.stop();
+    }
+
+    const empty = serve({
+      upstream: async () =>
+        new Response(new ReadableStream<Uint8Array>({ start: (c) => c.close() }), {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    });
+    try {
+      const res = await postChat(empty.base, { ...CHAT, stream: true });
+      expect(res.status).toBe(502);
+      await res.text();
+      const usage = await usageOf(empty.base);
+      expect(usage.used_tokens).toBe(0);
+      expect(usage.requests).toBe(0);
+    } finally {
+      empty.stop();
+    }
+  });
+
   test("typed routeTree client: models -> chat -> usage", async () => {
     const { base, stop } = serve();
     try {

@@ -73,7 +73,7 @@ async function main(): Promise<void> {
   }
 
   const proc = Bun.spawn([binary], {
-    env: { ...process.env, PORT: "0", HOST: undefined, SHOWCASE_API_KEY: undefined },
+    env: { ...process.env, PORT: "0", HOST: undefined, SHOWCASE_API_KEY: undefined, SHOWCASE_BUDGET_TOKENS: undefined },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

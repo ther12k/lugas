@@ -104,6 +104,11 @@ export function estimateTokens(text: string): number {
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
+/** Upstream usage is untrusted: only non-negative safe integers count. */
+function validTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 function promptTokens(messages: UpstreamRequest["messages"]): number {
   return messages.reduce((sum, m) => sum + estimateTokens(m.content) + 4, 0);
 }
@@ -347,9 +352,13 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
             ledger.usedTokens += reserved;
             ledger.requests += 1;
             let settled = false;
-            const settle = (actualPrompt: number, actualCompletion: number) => {
+            const settle = (rawPrompt: number, rawCompletion: number) => {
               if (settled) return;
               settled = true;
+              // Defense in depth: accounting never goes negative, even
+              // if a caller passes unvalidated upstream numbers.
+              const actualPrompt = validTokenCount(rawPrompt) ? rawPrompt : prompt;
+              const actualCompletion = validTokenCount(rawCompletion) ? rawCompletion : 0;
               // The reservation is the maximum charge: a misbehaving
               // upstream reporting usage beyond it cannot overdraw.
               const actual = Math.min(
@@ -407,12 +416,20 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                   { headers: budgetHeaders(ledger) },
                 );
               }
-              const actualPrompt =
-                typeof payload.usage?.prompt_tokens === "number" ? payload.usage.prompt_tokens : prompt;
-              const actualCompletion =
-                typeof payload.usage?.completion_tokens === "number"
-                  ? payload.usage.completion_tokens
-                  : maxTokens;
+              if (
+                payload.usage !== undefined &&
+                (!validTokenCount(payload.usage.prompt_tokens) ||
+                  !validTokenCount(payload.usage.completion_tokens))
+              ) {
+                refund();
+                return json(
+                  502,
+                  errorBody("Upstream returned invalid usage.", "upstream_error", "upstream_invalid"),
+                  { headers: budgetHeaders(ledger) },
+                );
+              }
+              const actualPrompt = validTokenCount(payload.usage?.prompt_tokens) ? payload.usage.prompt_tokens : prompt;
+              const actualCompletion = validTokenCount(payload.usage?.completion_tokens) ? payload.usage.completion_tokens : maxTokens;
               settle(actualPrompt, actualCompletion);
               return json(200, payload, { headers: budgetHeaders(ledger) });
             }
@@ -442,8 +459,8 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                   const content = chunk.choices?.[0]?.delta?.content;
                   if (typeof content === "string") contentChars += content.length;
                   if (
-                    typeof chunk.usage?.prompt_tokens === "number" &&
-                    typeof chunk.usage?.completion_tokens === "number"
+                    validTokenCount(chunk.usage?.prompt_tokens) &&
+                    validTokenCount(chunk.usage?.completion_tokens)
                   ) {
                     usageSeen = {
                       prompt: chunk.usage.prompt_tokens,
@@ -456,7 +473,9 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                 }
               }
             };
+            let streamCommitted = false;
             const settleStream = () => {
+              if (!streamCommitted) return;
               if (usageSeen !== undefined) settle(usageSeen.prompt, usageSeen.completion);
               else settle(prompt, contentChars === 0 ? 0 : estimateTokens("x".repeat(contentChars)));
             };
@@ -472,11 +491,43 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
               },
             });
             const body = upstreamResponse.body.pipeThrough(accounting);
-            // pipeThrough propagates client disconnect as a rejection on
-            // the readable side; settle partial usage on that path too.
             const reader = body.getReader();
+            // Peek the first chunk before committing to a 200: an
+            // upstream stream that fails (or ends) before any content
+            // is an upstream failure — refund and 502, exactly like
+            // the JSON path. Only partial delivery settles as usage.
+            let first: { done: boolean; value?: Uint8Array | undefined };
+            try {
+              do {
+                first = await reader.read();
+              } while (!first.done && (first.value === undefined || first.value.byteLength === 0));
+            } catch {
+              refund();
+              return json(
+                502,
+                errorBody("Upstream request failed.", "upstream_error", "upstream_unavailable"),
+                { headers: budgetHeaders(ledger) },
+              );
+            }
+            if (first.done || first.value === undefined) {
+              refund();
+              await reader.cancel().catch(() => undefined);
+              return json(
+                502,
+                errorBody("Upstream returned an empty stream.", "upstream_error", "upstream_invalid"),
+                { headers: budgetHeaders(ledger) },
+              );
+            }
+            streamCommitted = true;
+            const firstChunk = first.value;
+            let firstPending = true;
             const guarded = new ReadableStream<Uint8Array>({
               async pull(controller) {
+                if (firstPending) {
+                  firstPending = false;
+                  controller.enqueue(firstChunk);
+                  return;
+                }
                 try {
                   const { done, value } = await reader.read();
                   if (done) controller.close();

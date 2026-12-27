@@ -1,16 +1,20 @@
 /**
  * Typed client for the showcase gateway: `routeTree` over
- * `AppContract<ShowcaseApp>` — routes, headers, body, and JSON
- * responses are checked at compile time with zero code generation.
+ * `AppContract<ShowcaseApp>` — routes, headers, request bodies, and
+ * the models/usage JSON responses are checked at compile time with
+ * zero code generation.
  *
- * The streaming chat path is intentionally exercised with plain
- * `fetch` in the smoke/tests: SSE is a byte stream, not a typed JSON
- * response, and pretending otherwise would be dishonest typing.
+ * Honest boundary: the chat route answers JSON *or* an SSE byte
+ * stream from one handler, so its success payload is `unknown` at
+ * compile time. The walkthrough therefore validates the JSON payload
+ * at runtime with a Zod schema instead of casting — and the streaming
+ * path is exercised with plain `fetch` in the smoke/tests.
  *
  * Usage against a running server:
  *   bun run examples/showcase-rawroute/server.ts
  *   bun run examples/showcase-rawroute/client.ts
  */
+import { z } from "zod";
 import { createClient, routeTree, type ClientFetch } from "../../src/client/index";
 import type { AppContract } from "../../src/index";
 import { DEMO_KEY, type ShowcaseApp } from "./app";
@@ -34,6 +38,17 @@ export function createShowcaseTree(baseUrl: string, apiKey: string, customFetch?
     usage: () => tree.v1.usage.get({ headers }),
   };
 }
+
+const chatCompletionSchema = z.object({
+  choices: z
+    .array(z.object({ message: z.object({ content: z.string() }) }))
+    .min(1),
+  usage: z.object({
+    prompt_tokens: z.number().int().nonnegative(),
+    completion_tokens: z.number().int().nonnegative(),
+    total_tokens: z.number().int().nonnegative(),
+  }),
+});
 
 export type ShowcaseDemoSummary = {
   readonly models: string[];
@@ -67,9 +82,11 @@ export async function runClientDemo(
   });
   assertCondition(chat.ok && chat.status === 200, "POST /v1/chat/completions should return 200");
   if (!chat.ok) throw new Error("unreachable");
-  const reply = (chat.data as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]
-    ?.message?.content;
-  assertCondition(typeof reply === "string" && reply.includes("halo dari typed client"), "reply echoes prompt");
+  const parsed = chatCompletionSchema.safeParse(chat.data);
+  assertCondition(parsed.success, "chat JSON payload matches the completion schema");
+  if (!parsed.success) throw new Error("unreachable");
+  const reply = parsed.data.choices[0]?.message.content ?? "";
+  assertCondition(reply.includes("halo dari typed client"), "reply echoes prompt");
 
   const usage = await api.usage();
   assertCondition(usage.ok && (usage.data.used_tokens ?? 0) > 0, "GET /v1/usage should show debited tokens");
@@ -77,7 +94,7 @@ export async function runClientDemo(
 
   return {
     models: models.data.data.map((m) => m.id),
-    reply: reply as string,
+    reply,
     usedTokens: usage.data.used_tokens ?? 0,
     remainingTokens: usage.data.remaining_tokens ?? 0,
   };

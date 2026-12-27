@@ -67,7 +67,7 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
 ## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
 
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
-- `bun test examples/showcase-rawroute/showcase.test.ts` → 10 pass, 0 fail
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 12 pass, 0 fail
 - `bun run build && bun run typecheck` → exit 0 (root + type-performance)
 - `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig
   --outfile /tmp/showcase-aot/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
@@ -76,10 +76,12 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
   Bun 1.4.4; the real AOT build is CI's Bun 1.5 `aot-smoke` job.
 - `bun run examples/showcase-rawroute/bench.ts --rounds 5 --requests 1000`
   (host=htch-runtime, linux x64, AMD EPYC 9D25 x4, bun=1.4.4, sequential
-  loopback, AB/BA): `GET /v1/models` lugas median 10131 req/s p50
-  0.061ms vs raw 12950 req/s p50 0.051ms (ratio 0.782);
-  `POST /v1/chat/completions` lugas 6428 req/s p50 0.086ms vs raw
-  10403 req/s p50 0.054ms (ratio 0.618). Local overhead indication on a
+  loopback, AB/BA; raw twin does the same digest auth, strict
+  validation, reservation/settle, hashing, and headers):
+  `GET /v1/models` lugas median 10699 req/s p50 0.065ms vs raw
+  13313 req/s p50 0.054ms (ratio 0.804);
+  `POST /v1/chat/completions` lugas 5000 req/s p50 0.095ms vs raw
+  8514 req/s p50 0.074ms (ratio 0.587). Local overhead indication on a
   shared host — not a performance claim.
 - `bun run verify` → exit 0 locally (build, typecheck,
   typecheck:type-performance, test 1372 pass / 0 fail across 169 files,
@@ -103,6 +105,17 @@ from overdrawing a key's budget (single-process ledger).
 - Bench is sequential loopback in one process; no concurrency sweep.
 - Real-provider upstream adapter is the documented swap point, not
   implemented (would need provider credentials — owner decision).
+
+## Review rounds
+
+- Round 1 Astra High (Pi ACP, verified ccs/gpt-6.3-astra high) @
+  `a5f8af9`: **74/100 FAIL** — invalid upstream usage corrupting
+  accounting, pre-content stream failure billed as success, bench
+  workload inequivalence, typed-client claim overstated, aot-smoke env
+  inheritance. All fixed with regression tests (12 pass) and bench
+  rerun; delta re-review at the new head.
+- Dot + Gemini mailbox briefs posted (full diff) round 1; verdicts
+  pending at last check — posted is not a verdict.
 
 ## Working-tree state
 
