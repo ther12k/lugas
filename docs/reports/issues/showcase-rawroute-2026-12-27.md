@@ -67,7 +67,7 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
 ## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
 
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
-- `bun test examples/showcase-rawroute/showcase.test.ts` → 15 pass, 0 fail
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 16 pass, 0 fail
 - `bun run build && bun run typecheck` → exit 0 (root + type-performance)
 - `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig
   --outfile /tmp/showcase-aot/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
@@ -78,15 +78,20 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
   (host=htch-runtime, linux x64, AMD EPYC 9D25 x4, bun=1.4.4, sequential
   loopback, AB/BA; raw twin does the same digest auth, strict
   validation, reservation/settle, hashing, and headers):
-  `GET /v1/models` lugas median 10699 req/s p50 0.065ms vs raw
-  13313 req/s p50 0.054ms (ratio 0.804);
-  `POST /v1/chat/completions` lugas 5000 req/s p50 0.095ms vs raw
-  8514 req/s p50 0.074ms (ratio 0.587). Local overhead indication on a
-  shared host — not a performance claim.
-- `bun run verify` → exit 0 locally (build, typecheck,
+  Current run (2026-12-27 13:20 WIB, host load 6.76/5.75/5.62 on
+  4 CPUs): `GET /v1/models` lugas median 9205 req/s p50 0.062ms vs
+  raw 11774 req/s p50 0.076ms (ratio 0.782);
+  `POST /v1/chat/completions` lugas 6119 req/s p50 0.084ms vs raw
+  12207 req/s p50 0.061ms (ratio 0.501). Historical runs under
+  different load gave ratios 0.587–0.886; absolute req/s swings with
+  shared-host load, p50 stays in the same band. Local overhead
+  indication only — not a performance claim.
+- `bun run verify` → exit 0 locally at round 1 (build, typecheck,
   typecheck:type-performance, test 1372 pass / 0 fail across 169 files,
   consumers 15 pass, docs, diff, agent-docs llms/full; perf-gate SKIP
-  development mode). PR CI re-runs the same gate at the exact head.
+  development mode). Exact-head CI at round 3 confirmed 1377 passing
+  tests (showcase suite grew 10 → 16 across review rounds) with all
+  11 jobs green; CI re-runs the full gate at every head.
 
 ## Security considerations
 
@@ -117,7 +122,12 @@ from overdrawing a key's budget (single-process ledger).
 - Round 2 Astra High @ `abcc85c`: **82/100 FAIL** — `usage: null`
   leaked reservation, heartbeat/role-only frames committed the
   stream, bench validation parity incomplete. All fixed with
-  regression + parity tests (15 pass); delta re-review at new head.
+  regression + parity tests; delta re-review at new head.
+- Round 3 Astra High @ `d68d10e`: **86/100 FAIL** — incomplete SSE
+  events (no blank-line delimiter) still committed, bench evidence
+  stale in report/artifact, raw bench `messages:[null]` 500. Fixed:
+  event-delimited commitment, evidence refreshed (current vs
+  historical), null-message guard + parity case (16 pass).
 - Dot + Gemini mailbox briefs posted (full diff round 1, delta
   round 2); verdicts pending at last check — posted is not a verdict.
 

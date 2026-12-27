@@ -96,6 +96,8 @@ export function startRaw() {
           messages.length <= 32 &&
           messages.every(
             (m) =>
+              m !== null &&
+              typeof m === "object" &&
               Object.keys(m).every((k) => k === "role" || k === "content") &&
               ["system", "user", "assistant"].includes(m.role) &&
               typeof m.content === "string" &&

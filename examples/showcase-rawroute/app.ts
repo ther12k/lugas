@@ -437,19 +437,24 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
             }
 
             // Streaming: pass SSE bytes through untouched while observing
-            // usage/content for settlement. Flush settles from the usage
-            // chunk when present; client disconnect (cancel) settles the
-            // partial content actually produced. Settle runs exactly once.
+            // complete events for settlement. Only blank-line-delimited
+            // events count — a lone data line (even valid JSON or
+            // [DONE]) followed by failure/EOF is an incomplete event,
+            // not delivery. Flush settles from the usage chunk when
+            // present; client disconnect (cancel) settles the partial
+            // content actually produced. Settle runs exactly once.
             let buffered = "";
             let contentChars = 0;
             let usageSeen: { prompt: number; completion: number } | undefined;
-            const observe = (text: string) => {
-              buffered += text;
-              let newline = buffered.indexOf("\n");
-              while (newline >= 0) {
-                const line = buffered.slice(0, newline).trim();
-                buffered = buffered.slice(newline + 1);
-                newline = buffered.indexOf("\n");
+            let streamCommitted = false;
+            // Commitment requires a complete event carrying meaningful
+            // content or a valid terminal marker — heartbeat comments,
+            // role-only frames, and truncated/incomplete events do not
+            // count.
+            let streamMeaningful = false;
+            const observeEvent = (eventText: string) => {
+              for (const rawLine of eventText.split(/\r?\n/)) {
+                const line = rawLine.trim();
                 if (!line.startsWith("data:")) continue;
                 const data = line.slice(5).trim();
                 if (data === "[DONE]") {
@@ -459,7 +464,7 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                 if (data === "") continue;
                 try {
                   const chunk = JSON.parse(data) as {
-                    choices?: Array<{ delta?: { content?: unknown } }>;
+                    choices?: Array<{ delta?: { content?: unknown }; finish_reason?: unknown }>;
                     usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
                   };
                   const content = chunk.choices?.[0]?.delta?.content;
@@ -467,8 +472,7 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                     contentChars += content.length;
                     streamMeaningful = true;
                   }
-                  const finish = (chunk.choices?.[0] as { finish_reason?: unknown } | undefined)
-                    ?.finish_reason;
+                  const finish = chunk.choices?.[0]?.finish_reason;
                   if (typeof finish === "string" && finish.length > 0) streamMeaningful = true;
                   if (
                     validTokenCount(chunk.usage?.prompt_tokens) &&
@@ -481,16 +485,21 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                     streamMeaningful = true;
                   }
                 } catch {
-                  // Non-JSON SSE data lines pass through; they just do
-                  // not contribute to usage accounting.
+                  // Non-JSON SSE data passes through; it just does not
+                  // contribute to usage accounting or commitment.
                 }
               }
             };
-            let streamCommitted = false;
-            // Commitment requires meaningful content or a valid
-            // terminal event — heartbeat comments, role-only frames,
-            // and truncated JSON do not count.
-            let streamMeaningful = false;
+            const observe = (text: string) => {
+              buffered += text;
+              for (;;) {
+                const delimiter = /\r?\n\r?\n/.exec(buffered);
+                if (delimiter === null) return;
+                const eventText = buffered.slice(0, delimiter.index);
+                buffered = buffered.slice(delimiter.index + delimiter[0].length);
+                observeEvent(eventText);
+              }
+            };
             const settleStream = () => {
               if (!streamCommitted) return;
               if (usageSeen !== undefined) settle(usageSeen.prompt, usageSeen.completion);

@@ -376,6 +376,8 @@ describe("showcase-rawroute gateway", () => {
       ": heartbeat\n\n",
       'data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
       'data: {"choices":[{"delta":{"content":"trunc',
+      // Complete JSON line but no blank-line delimiter: incomplete event.
+      'data: {"choices":[{"delta":{"content":"halo"},"finish_reason":null}]}\n',
     ];
     for (const prefix of prefixes) {
       const { base, stop } = serve({
@@ -405,6 +407,23 @@ describe("showcase-rawroute gateway", () => {
     }
   });
 
+  test("[DONE] without blank-line delimiter then EOF: 502 refund", async () => {
+    const { base, stop } = serve({
+      upstream: async () =>
+        new Response("data: [DONE]\n", { headers: { "content-type": "text/event-stream" } }),
+    });
+    try {
+      const res = await postChat(base, { ...CHAT, stream: true });
+      expect(res.status).toBe(502);
+      await res.text();
+      const usage = await usageOf(base);
+      expect(usage.used_tokens).toBe(0);
+      expect(usage.requests).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
   test("bench raw twin validates like the showcase (parity probe)", async () => {
     const raw = startRaw();
     const { base, stop } = serve();
@@ -415,6 +434,7 @@ describe("showcase-rawroute gateway", () => {
         { ...CHAT, temperature: 9 },
         { ...CHAT, stream: "yes" },
         { ...CHAT, extra: 1 },
+        { ...CHAT, messages: [null] },
         CHAT,
       ];
       for (const body of cases) {
