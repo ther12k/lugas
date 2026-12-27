@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lugas Fullstack Executable</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; padding: 1rem; }
+      main { max-width: 42rem; margin: 0 auto; }
+      form { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+      input { flex: 1 1 12rem; min-height: 2.75rem; padding: 0 0.75rem; }
+      button { min-height: 2.75rem; padding: 0 1rem; }
+      #note-list { white-space: pre-wrap; }
+      @media (max-width: 40rem) {
+        body { padding: 0.75rem; }
+        form { flex-direction: column; }
+        button { width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Lugas Fullstack Executable</h1>
+      <p>
+        One executable serves this SPA shell, the content-hashed
+        <code>routeTree</code> browser bundle, and the SQLite-backed
+        <code>/api/notes</code> API. Notes survive an executable restart.
+      </p>
+      <form id="note-form">
+        <label>
+          Note title
+          <input id="note-title" name="title" maxlength="120" required />
+        </label>
+        <button type="submit">Save note</button>
+      </form>
+      <p id="note-output" role="status"></p>
+      <pre id="note-list" aria-label="Saved notes"></pre>
+    </main>
+    <script type="module" src="__LUGAS_ASSET_PATH__"></script>
+  </body>
+</html>

@@ -35,6 +35,11 @@ jobs:
       - run: bun run example:reference:aot:smoke
       - run: bun run scripts/build-aot-example.ts showcase-rawroute
       - run: bun run examples/showcase-rawroute/aot-smoke.ts
+      # #518: fullstack single executable — embedded hashed SPA assets,
+      # SQLite restart persistence, deploy/rollback swap, size/startup
+      # metrics, all from a binary-only clean directory.
+      - run: bun run scripts/build-aot-example.ts fullstack-executable
+      - run: bun run examples/fullstack-executable/aot-smoke.ts
       - run: ls -la dist-aot/
 
   # Bun 1.5 `bun check` typecheck parity + paired timing evidence.
