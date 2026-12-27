@@ -278,7 +278,9 @@ export async function relaySse(
         const { done, value } = await reader.read();
         if (closed) return;
         if (done) {
-          finish(true);
+          // EOF without [DONE] is a truncated stream, not a clean end:
+          // reported usage must not settle the full reservation.
+          finish(false);
           controller.close();
         } else {
           controller.enqueue(observeBytes(value));

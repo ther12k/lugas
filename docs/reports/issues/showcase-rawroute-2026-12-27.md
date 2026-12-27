@@ -93,10 +93,11 @@ README, and this report.
 | JSON choice-level provider error | HTTP 200 upstream envelope with `error`, null assistant content and `finish_reason: "stop"` becomes a redacted 502; zero tokens charged, 72 remaining |
 | SSE `[DONE]` finality | The 8+1 report settles at 9 tokens (63 remaining); the trailing 8+64 report is not forwarded or counted, including in the same chunk. An 8+5 report settles at 13 (59 remaining) when the transport stays open, without aborting on the deadline |
 | JSON cancellation | At a 50 ms deadline the gateway cancels its owned reader and returns the redacted 502 with all 72 tokens restored without waiting for adapter cleanup. Pull count is unchanged after 150 ms; split UTF-8 still decodes correctly |
+| Truncated SSE EOF | Content + 8+64 usage report then EOF without `[DONE]` settles partial content at 10 tokens, not the reported 72; EOF is not a clean terminal |
 
 ## Fix round 2 verification (local, Bun 1.4.4)
 
-- `bun test examples/showcase-rawroute/showcase.test.ts` → 47 pass, 0 fail, 281 assertions.
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 48 pass, 0 fail, 285 assertions.
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`.
 - `bun run typecheck` → exit 0 (root and type-performance).
 - `bun run verify:docs` → 0 errors, 0 warnings; `git diff --check` → exit 0.

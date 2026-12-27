@@ -812,6 +812,24 @@ describe("showcase-rawroute gateway", () => {
     }
   });
 
+  test("truncated SSE EOF without [DONE] settles partial content, ignoring reported usage", async () => {
+    const wire = CONTENT + 'data: {"choices":[],"usage":{"prompt_tokens":8,"completion_tokens":64}}\n\n';
+    const { base, stop } = serve({
+      keys: [TIGHT_KEY],
+      upstream: async () => new Response(wire, { headers: SSE_HEADERS }),
+    });
+    try {
+      const response = await postChat(base, { ...CHAT, stream: true });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(wire);
+      // Not the reported 8+64=72: EOF before [DONE] is truncation, so
+      // settle prompt + ceil(8 content chars / 4) = 10 like disconnect.
+      expect(await usageOf(base)).toMatchObject({ requests: 1, used_tokens: 10, prompt_tokens: 8, completion_tokens: 2 });
+    } finally {
+      stop();
+    }
+  });
+
   test("cumulative provider counts saturate at the safe integer limit", async () => {
     const max = Number.MAX_SAFE_INTEGER;
     const { base, stop } = serve({
