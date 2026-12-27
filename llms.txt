@@ -57,15 +57,15 @@ guard short-circuits (401/403, 429).
 
 ## Unreleased (not in published beta)
 
-brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (`lugas/client`);
+brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (`lugas/client`) + lugas client-tree generated descriptor (ADR-0041);
 bunFetchSession() (`lugas/client/bun`).
 
 ## Agent surfaces
 
 - Machine-readable route surface: `bunx lugas inspect ./app.ts` (lugas-manifest-v1) or `app.manifest`.
-- Tool-schema surface: enable `defineApp({ openapi })` and consume `GET /openapi.json` (OpenAPI 3.1, Standard JSON Schema when the validator exposes it).
+- Tool-schema surface: `defineApp({ openapi })` → `GET /openapi.json` (OpenAPI 3.1).
 - LLM token streaming: `sse()` routes forward model deltas; recipe in docs/ai-agents.md.
-- Optional MCP adapter: proposed (ADR-0031), parked for 0.1.0 — integrate via openapi.json until accepted.
+- MCP adapter: proposed (ADR-0031), parked; use openapi.json.
 
 ## Diagnostic codes
 

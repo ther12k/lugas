@@ -2,7 +2,7 @@
 
 ## Trust boundary
 
-`lugas routes` / `lugas inspect <entry>` execute arbitrary application code
+`lugas routes` / `lugas inspect <entry>` / `lugas client-tree <entry>` execute arbitrary application code
 in a subprocess. The CLI process itself is never exposed to that code —
 isolation is enforced via `Bun.spawnSync` with a bounded timeout.
 

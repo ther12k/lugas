@@ -151,6 +151,7 @@ The routing graph is frozen at `defineApp()` time. Read it without starting a se
 ```bash
 bunx lugas routes ./app.ts    # human-readable route table
 bunx lugas inspect ./app.ts   # full lugas-manifest-v1 JSON
+bunx lugas client-tree ./app.ts --out ./route-tree.generated.ts  # routeTree descriptor (unreleased)
 ```
 
 Or in-process: `app.manifest` is the frozen `lugas-manifest-v1` document. See [manifest-v1](./manifest-v1.md).

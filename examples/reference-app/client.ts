@@ -3,7 +3,12 @@
  *
  * Uses Lugas's own `createClient` from `src/client/index` parameterized by
  * `AppContract<ReferenceApp>` — full end-to-end route, input, and response
- * typing with zero code generation.
+ * typing. The routeTree descriptor is generated from the app manifest
+ * (ADR-0041), not declared a second time by hand:
+ *
+ *   lugas client-tree examples/reference-app/app.ts \
+ *     --only /health --only /auth/register --only /notes --only /notes/:id \
+ *     --out examples/reference-app/route-tree.generated.ts
  *
  * Usage against a running server:
  *   bun run examples/reference-app/server.ts
@@ -15,6 +20,7 @@
 import { createClient, routeTree, type ClientFetch } from "../../src/client/index";
 import type { AppContract } from "../../src/index";
 import type { ReferenceApp } from "./app";
+import { generatedRouteTreeDescriptor } from "./route-tree.generated";
 
 export type ReferenceApi = AppContract<ReferenceApp>;
 
@@ -25,12 +31,7 @@ export function createReferenceClient(baseUrl: string, customFetch?: ClientFetch
 }
 
 export function createReferenceTree(baseUrl: string, customFetch?: ClientFetch) {
-  return routeTree(createReferenceClient(baseUrl, customFetch), {
-    "/health": ["get"],
-    "/auth/register": ["post"],
-    "/notes": ["post"],
-    "/notes/:id": ["get", "patch"],
-  } as const);
+  return routeTree(createReferenceClient(baseUrl, customFetch), generatedRouteTreeDescriptor);
 }
 
 export function bearerHeaders(token: string) {
