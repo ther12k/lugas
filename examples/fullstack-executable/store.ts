@@ -195,17 +195,24 @@ export class NoteStore {
     // that breaks on DELETE. Surface pending violations after every
     // probe write, database-wide, beyond any pre-existing baseline
     // unrelated to this store (Astra P2 #528).
-    const fkViolations = (): Set<string> =>
-      new Set(
-        (this.#db.query("PRAGMA foreign_key_check").all() as Array<Record<string, unknown>>).map(
-          (row) => JSON.stringify(row),
-        ),
-      );
+    // Counted, not a set: WITHOUT ROWID tables report rowid null for
+    // every violating row, so identical records must still register
+    // an increase over baseline (Astra P2 #528).
+    const fkViolations = (): Map<string, number> => {
+      const counts = new Map<string, number>();
+      for (const row of this.#db.query("PRAGMA foreign_key_check").all() as Array<
+        Record<string, unknown>
+      >) {
+        const key = JSON.stringify(row);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return counts;
+    };
     const fkBaseline = fkViolations();
     const expectNoFkViolation = (): void => {
       if (problem !== null) return;
-      for (const violation of fkViolations()) {
-        if (!fkBaseline.has(violation)) {
+      for (const [violation, count] of fkViolations()) {
+        if (count > (fkBaseline.get(violation) ?? 0)) {
           problem = "probe write leaves a deferred foreign-key violation";
           return;
         }
@@ -353,15 +360,19 @@ export class NoteStore {
       done: false,
       createdAt: new Date().toISOString(),
     };
-    const inserted = this.#db.run(
-      "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
-      [note.id, note.title, note.createdAt],
-    );
-    // Never report success for a write the schema silently ignored
-    // or rewrote after the startup probe.
-    if (inserted.changes !== 1 || JSON.stringify(this.get(note.id)) !== JSON.stringify(note)) {
-      throw new Error("notes insert did not persist as written");
-    }
+    // Mutation + read-back verification in one transaction: a schema
+    // that silently ignores/rewrites the write (or a title SQLite
+    // cannot store byte-identical, e.g. an unpaired surrogate) rolls
+    // back instead of committing behind a 500 (Astra P2 #528).
+    this.#db.transaction(() => {
+      const inserted = this.#db.run(
+        "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
+        [note.id, note.title, note.createdAt],
+      );
+      if (inserted.changes !== 1 || JSON.stringify(this.get(note.id)) !== JSON.stringify(note)) {
+        throw new Error("notes insert did not persist as written");
+      }
+    })();
     return note;
   }
 
@@ -376,20 +387,25 @@ export class NoteStore {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.done !== undefined ? { done: patch.done } : {}),
     };
-    const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
-      next.title,
-      next.done ? 1 : 0,
-      id,
-    ]);
-    if (updated.changes !== 1 || JSON.stringify(this.get(id)) !== JSON.stringify(next)) {
-      throw new Error("notes update did not persist as written");
-    }
+    this.#db.transaction(() => {
+      const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
+        next.title,
+        next.done ? 1 : 0,
+        id,
+      ]);
+      if (updated.changes !== 1 || JSON.stringify(this.get(id)) !== JSON.stringify(next)) {
+        throw new Error("notes update did not persist as written");
+      }
+    })();
     return next;
   }
 
   delete(id: string): boolean {
-    const result = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
-    return result.changes > 0;
+    return this.#db.transaction(() => {
+      const result = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
+      if (result.changes > 1) throw new Error("notes delete removed more than one row");
+      return result.changes > 0;
+    })();
   }
 
   /** Idempotent; safe from both lifecycle dispose and explicit test cleanup. */

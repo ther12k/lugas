@@ -303,6 +303,16 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
         ],
       ],
       [
+        "deferred-fk-without-rowid-orphan",
+        [
+          base,
+          `CREATE TABLE history (note_id TEXT PRIMARY KEY
+             REFERENCES notes(id) DEFERRABLE INITIALLY DEFERRED) WITHOUT ROWID`,
+          "INSERT INTO history VALUES ('ghost')",
+          "CREATE TRIGGER log_insert AFTER INSERT ON notes BEGIN INSERT INTO history VALUES (NEW.id); END",
+        ],
+      ],
+      [
         "trigger-title-only-ignore",
         [
           base,
@@ -359,6 +369,31 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     external.run("DROP TRIGGER no_insert");
     external.close();
     expect(store.ping()).toBe(true);
+    store.close();
+  });
+
+  test("runtime write mismatch rolls back, never commits behind the error (Astra P2 #528)", () => {
+    const path = join(workDir, "runtime-rollback.db");
+    const store = new NoteStore(path);
+    const kept = store.create("Kept Title");
+    // Unpaired surrogate cannot round-trip through SQLite TEXT.
+    expect(() => store.create("\uD800")).toThrow(/did not persist/);
+    expect(store.list(undefined)).toEqual([kept]);
+    // Schema mutated after startup: trigger rewrites titles lowercase.
+    const external = new Database(path);
+    external.run(
+      `CREATE TRIGGER lower_title AFTER UPDATE ON notes
+         BEGIN UPDATE notes SET title = lower(title) WHERE id = NEW.id; END`,
+    );
+    external.run(
+      `CREATE TRIGGER lower_insert AFTER INSERT ON notes
+         BEGIN UPDATE notes SET title = lower(title) WHERE id = NEW.id; END`,
+    );
+    external.close();
+    expect(() => store.update(kept.id, { title: "SHOUT" })).toThrow(/did not persist/);
+    expect(store.get(kept.id)).toEqual(kept);
+    expect(() => store.create("LOUD")).toThrow(/did not persist/);
+    expect(store.list(undefined)).toEqual([kept]);
     store.close();
   });
 
