@@ -426,18 +426,21 @@ export class NoteStore {
 
   delete(id: string): boolean {
     return this.#db.transaction(() => {
+      // Existence first: RAISE(IGNORE) does not undo preceding
+      // trigger mutations, so an ignored DELETE of an existing note
+      // must throw and roll back, never commit behind a 404
+      // (Astra P2 #528). False only when initially absent.
+      const existing = this.#db.query("SELECT id FROM notes WHERE id = ?").get(id);
+      if (existing === null) return false;
       const before = this.#count();
       const result = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
-      if (result.changes > 1) throw new Error("notes delete removed more than one row");
-      if (result.changes === 1) {
-        // An AFTER DELETE trigger reinserting the row must not fake
-        // a 204 (Astra P2 #528); count guards other-row deletions.
-        const row = this.#db.query("SELECT id FROM notes WHERE id = ?").get(id);
-        if (row !== null || this.#count() !== before - 1) {
-          throw new Error("notes delete did not persist as written");
-        }
+      // An AFTER DELETE trigger reinserting the row must not fake a
+      // 204; count guards other-row deletions.
+      const row = this.#db.query("SELECT id FROM notes WHERE id = ?").get(id);
+      if (result.changes !== 1 || row !== null || this.#count() !== before - 1) {
+        throw new Error("notes delete did not persist as written");
       }
-      return result.changes > 0;
+      return true;
     })();
   }
 

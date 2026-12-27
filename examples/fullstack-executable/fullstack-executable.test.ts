@@ -424,6 +424,26 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     expect(() => store2.delete(flip.id)).toThrow(/did not persist/);
     expect(store2.get(flip.id)).toEqual(flip);
     store2.close();
+
+    // Ignored DELETE with a preceding trigger mutation must roll
+    // back, not commit behind a 404; absent id still returns false.
+    const path3 = join(workDir, "runtime-rollback-3.db");
+    const store3 = new NoteStore(path3);
+    const protectedNote = store3.create("protected");
+    const external3 = new Database(path3);
+    external3.run(
+      `CREATE TRIGGER guard_delete BEFORE DELETE ON notes
+         WHEN OLD.title = 'protected'
+         BEGIN
+           UPDATE notes SET done = 1 WHERE id = OLD.id;
+           SELECT RAISE(IGNORE);
+         END`,
+    );
+    external3.close();
+    expect(store3.delete("note_missing")).toBe(false);
+    expect(() => store3.delete(protectedNote.id)).toThrow(/did not persist/);
+    expect(store3.get(protectedNote.id)).toEqual(protectedNote);
+    store3.close();
   });
 
   test("compatible pre-existing notes table with data is adopted, not recreated", () => {
