@@ -141,7 +141,7 @@ guard short-circuits (401/403, 429).
 
 ## Unreleased (not in published beta)
 
-brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (\`lugas/client\`);
+brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (\`lugas/client\`) + lugas client-tree generated descriptor (ADR-0041);
 bunFetchSession() (\`lugas/client/bun\`).
 
 ## Agent surfaces

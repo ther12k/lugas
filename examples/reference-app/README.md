@@ -94,7 +94,7 @@ of the guarded AOT script.
 
 ## Typed `routeTree` client
 
-`createReferenceTree(baseUrl)` builds a typed tree over a subset of the Notes API using an explicit route descriptor. It uses the default global `fetch` when no transport is supplied. For example, with `tree = createReferenceTree(baseUrl)`, call `tree.health.get()` or `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over a loopback HTTP socket without injecting `fetch`.
+`createReferenceTree(baseUrl)` builds a typed tree over a subset of the Notes API using a route descriptor generated from the app manifest (`route-tree.generated.ts`, ADR-0041; regenerate with `lugas client-tree examples/reference-app/app.ts --only /health --only /auth/register --only /notes --only /notes/:id --out examples/reference-app/route-tree.generated.ts`, drift-check with `--check`). It uses the default global `fetch` when no transport is supplied. For example, with `tree = createReferenceTree(baseUrl)`, call `tree.health.get()` or `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over a loopback HTTP socket without injecting `fetch`.
 
 ## Endpoints
 

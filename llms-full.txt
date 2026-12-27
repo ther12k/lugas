@@ -136,7 +136,7 @@ if (res.ok) console.log(res.data);
 else console.log(res.status, res.error);
 ```
 
-Opt-in (Unreleased, not in published beta) `routeTree(client, {...})` from `lugas/client` binds selected path/verb pairs for dot autocomplete over the same client. Bun-only `bunFetchSession()` from `lugas/client/bun` opts into keep-alive/TLS session options (throws rather than silently falling back).
+Opt-in (Unreleased, not in published beta) `routeTree(client, {...})` from `lugas/client` binds selected path/verb pairs for dot autocomplete over the same client; `lugas client-tree <entry> --only <path> --out <file>` generates that descriptor from the manifest (declare routes once; `--check <file>` is the CI drift gate, ADR-0041). Bun-only `bunFetchSession()` from `lugas/client/bun` opts into keep-alive/TLS session options (throws rather than silently falling back).
 
 ## Test server helper
 
@@ -160,6 +160,7 @@ console.log(manifest.routes.length, manifest.modules);
 ```bash
 bun run src/cli/main.ts routes ./src/app.ts       # human-readable table
 bun run src/cli/main.ts inspect ./src/app.ts      # JSON manifest to stdout
+bun run src/cli/main.ts client-tree ./src/app.ts --out ./route-tree.generated.ts  # generated routeTree descriptor
 ```
 
 ## Worktree workflow

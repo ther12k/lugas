@@ -1,0 +1,202 @@
+/**
+ * client-tree descriptor generation (ADR-0041, issue #524): manifest is the
+ * single declaration; the generated descriptor is checked-in bytes with a
+ * --check drift gate. Any-method rows are never expanded by guessing.
+ */
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { generateClientTreeDescriptor } from "../../src/cli/client-tree";
+import { app as referenceApp } from "../../examples/reference-app/app";
+
+const ROOT = resolve(import.meta.dir, "../..");
+
+function manifest(routes: Array<{ method: string; path: string }>): string {
+  return JSON.stringify({
+    format: "lugas-manifest-v1",
+    frameworkVersion: "0.0.0",
+    bunCompatibility: "bun@1.5.0",
+    modules: [],
+    routes: routes.map((route) => ({ ...route, module: null, kind: "lugas", validates: [], guards: [] })),
+  });
+}
+
+describe("generateClientTreeDescriptor()", () => {
+  test("deterministic: paths sorted, verbs canonical, duplicates deduped", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "PATCH", path: "/notes/:id" },
+        { method: "POST", path: "/notes" },
+        { method: "GET", path: "/notes" },
+        { method: "GET", path: "/health" },
+        { method: "GET", path: "/notes" },
+        { method: "DELETE", path: "/notes/:id" },
+        { method: "GET", path: "/notes/:id" },
+      ]),
+    );
+    expect(generation.descriptor).toEqual({
+      "/health": ["get"],
+      "/notes": ["get", "post"],
+      "/notes/:id": ["get", "patch", "delete"],
+    });
+    expect(generation.skipped).toEqual([]);
+    expect(generation.source).toContain("export const generatedRouteTreeDescriptor = {");
+    expect(generation.source).toContain('"/notes": ["get", "post"],');
+    expect(generation.source.endsWith("} as const;\n\nexport type GeneratedRouteTreeDescriptor = typeof generatedRouteTreeDescriptor;\n")).toBe(true);
+  });
+
+  test("--only selects a subset and ignores unselected unrepresentable rows", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "GET", path: "/health" },
+        { method: "*", path: "/files/*" },
+        { method: "GET", path: "/get" },
+      ]),
+      { only: ["/health"], strict: true },
+    );
+    expect(generation.descriptor).toEqual({ "/health": ["get"] });
+    expect(generation.skipped).toEqual([]);
+  });
+
+  test("any-method, wildcard, reserved, then-param and bad-param rows skip with reasons", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "GET", path: "/health" },
+        { method: "*", path: "/bare" },
+        { method: "GET", path: "/files/*" },
+        { method: "GET", path: "/get" },
+        { method: "GET", path: "/then/:id" },
+        { method: "GET", path: "/x/:not-a-name" },
+        { method: "TRACE", path: "/trace" },
+      ]),
+    );
+    expect(generation.descriptor).toEqual({ "/health": ["get"] });
+    expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual([
+      "* /bare",
+      "GET /files/*",
+      "GET /get",
+      "GET /then/:id",
+      "TRACE /trace",
+      "GET /x/:not-a-name",
+    ]);
+    // Skipped identity is part of the checked bytes: adding one is drift.
+    expect(generation.source).toContain("Skipped unrepresentable routes:");
+    expect(generation.source).toContain("/bare");
+  });
+
+  test("--strict fails on any skipped row in scope", () => {
+    expect(() =>
+      generateClientTreeDescriptor(
+        manifest([
+          { method: "GET", path: "/health" },
+          { method: "*", path: "/bare" },
+        ]),
+        { strict: true },
+      ),
+    ).toThrow(/--strict: 1 unrepresentable/);
+  });
+
+  test("--only unknown path and --only unrepresentable path fail closed", () => {
+    const json = manifest([
+      { method: "GET", path: "/health" },
+      { method: "*", path: "/bare" },
+    ]);
+    expect(() => generateClientTreeDescriptor(json, { only: ["/nope"] })).toThrow(/not in the manifest/);
+    expect(() => generateClientTreeDescriptor(json, { only: ["/bare"] })).toThrow(/no representable/);
+    expect(() => generateClientTreeDescriptor(json, { only: [] })).toThrow(/at least one path/);
+  });
+
+  test("conflicting param siblings fail naming both paths", () => {
+    expect(() =>
+      generateClientTreeDescriptor(
+        manifest([
+          { method: "GET", path: "/a/:id" },
+          { method: "GET", path: "/a/:slug/b" },
+        ]),
+      ),
+    ).toThrow(/conflicting param siblings ':id' \(\/a\/:id\) and ':slug' \(\/a\/:slug\/b\)/);
+  });
+
+  test("invalid manifests and empty results fail closed", () => {
+    expect(() => generateClientTreeDescriptor("not json")).toThrow(/not valid JSON/);
+    expect(() => generateClientTreeDescriptor("{}")).toThrow(/lugas-manifest-v1/);
+    expect(() => generateClientTreeDescriptor(manifest([{ method: "*", path: "/bare" }]))).toThrow(
+      /no representable/,
+    );
+  });
+
+  test("reference-app generated file matches its manifest subset (drift gate)", () => {
+    const generation = generateClientTreeDescriptor(JSON.stringify(referenceApp.manifest), {
+      only: ["/health", "/auth/register", "/notes", "/notes/:id"],
+    });
+    const committed = readFileSync(join(ROOT, "examples/reference-app/route-tree.generated.ts"), "utf8");
+    expect(committed).toBe(generation.source);
+  });
+});
+
+describe("lugas client-tree CLI", () => {
+  function fixture(routes: string): { dir: string; entry: string } {
+    const dir = mkdtempSync(join(tmpdir(), "lugas-client-tree-"));
+    const entry = join(dir, "app.ts");
+    writeFileSync(
+      entry,
+      `import { defineApp } from ${JSON.stringify(resolve(ROOT, "src/index"))};\n` +
+        `export default defineApp({ routes: { ${routes} } });\n`,
+    );
+    return { dir, entry };
+  }
+
+  function cli(args: string[]) {
+    const proc = Bun.spawnSync([process.execPath, "run", join(ROOT, "src/cli/main.ts"), ...args], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      exitCode: proc.exitCode,
+      stdout: new TextDecoder().decode(proc.stdout),
+      stderr: new TextDecoder().decode(proc.stderr),
+    };
+  }
+
+  test("stdout, --out, --check pass, route added -> --check fails, regenerate -> pass", () => {
+    const { dir, entry } = fixture(`"/health": { GET: () => new Response("ok") }`);
+    const out = join(dir, "route-tree.generated.ts");
+    try {
+      const stdout = cli(["client-tree", entry]);
+      expect(stdout.exitCode).toBe(0);
+      expect(stdout.stdout).toContain('"/health": ["get"],');
+
+      expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
+      expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);
+
+      writeFileSync(
+        entry,
+        `import { defineApp } from ${JSON.stringify(resolve(ROOT, "src/index"))};\n` +
+          `export default defineApp({ routes: { "/health": { GET: () => new Response("ok") }, "/notes": { POST: () => new Response("ok") } } });\n`,
+      );
+      const stale = cli(["client-tree", entry, "--check", out]);
+      expect(stale.exitCode).toBe(1);
+      expect(stale.stderr).toContain("is stale");
+
+      expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
+      expect(readFileSync(out, "utf8")).toContain('"/notes": ["post"],');
+      expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("usage errors exit 3; missing check file exits 1", () => {
+    const { dir, entry } = fixture(`"/health": { GET: () => new Response("ok") }`);
+    try {
+      expect(cli(["client-tree", entry, "--bogus"]).exitCode).toBe(3);
+      expect(cli(["client-tree", entry, "--out", join(dir, "a.ts"), "--check", join(dir, "a.ts")]).exitCode).toBe(3);
+      expect(cli(["client-tree", entry, "--check", join(dir, "missing.ts")]).exitCode).toBe(1);
+      expect(cli(["client-tree"]).exitCode).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

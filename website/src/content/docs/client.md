@@ -2,7 +2,7 @@
 title: "Typed client"
 description: "Browser-safe end-to-end typed calls with per-status results."
 ---
-`lugas/client` turns your **application type** into a browser-safe HTTP client without code generation or a runtime `Proxy`. Explicit method calls with path strings are the canonical API. For dot autocomplete, an opt-in `routeTree()` façade binds selected path/verb pairs to that same client.
+`lugas/client` turns your **application type** into a browser-safe HTTP client without a runtime `Proxy`. Explicit method calls with path strings are the canonical API and need no code generation. For dot autocomplete, an opt-in `routeTree()` façade binds selected path/verb pairs to that same client; its descriptor can be written by hand or generated from the app manifest (unreleased, below).
 
 > **Availability:** `routeTree()` is in the unpublished beta.9 candidate and `main`, not in beta.8. `bunFetchSession()` is unreleased (`main` only). See [version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md).
 
@@ -83,7 +83,35 @@ A static segment is an enumerable property. A `:param` makes its parent callable
 
 Construction throws a `routeTree():` error for malformed descriptors, including wildcard paths, empty segments, trailing slashes (except `"/"`), and two differently named parameter siblings (such as `/a/:id` and `/a/:slug`). The seven lowercase verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`) are reserved as method names and cannot be static segments. A static `then` segment is allowed unless it becomes callable (e.g. `/then/:id`), which would make its parent look like a Promise. Use the explicit client for routes the façade cannot represent.
 
-Eden Treaty builds a Proxy tree from Elysia's app type without requiring a route list. Lugas offers similarly short call sites but requires a path **and verb** list in exchange for plain, enumerable nodes with no Proxy or runtime discovery. Both Lugas client styles use the same validator-agnostic Standard Schema contract and return the same status-discriminated results. Use the tree for selected groups of routes, not as a default for large APIs: registering all routes in the 1,000-route fixture took 1.52× as many TypeScript instantiations as explicit calls for the same pairs, while measured stratified subsets of about a tenth of the contract were near or below explicit cost for the selected pairs (0.79–1.00× across 25–1,000-route fixtures, one sample per cell) ([ADR-0039 measurements](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0039-explicit-route-tree-facade.md#type-cost)). Coverage share alone does not bound the cost — selection composition matters — so measure a large descriptor before adopting it. Prefer the explicit client for broad coverage.
+### Generate the descriptor instead of declaring routes twice
+
+**Availability:** unreleased (`main` only, ADR-0041); not in the beta.9 candidate or beta.8.
+
+The descriptor does not have to be authored by hand. `lugas client-tree` derives it from the app manifest — the runtime route truth captured by `defineApp()` — so each route is declared once, on the server:
+
+```bash
+# Select a subset by exact path (repeatable); each path gets every
+# explicit-method verb declared for it.
+bunx lugas client-tree ./app.ts \
+  --only /health --only /notes --only /notes/:id \
+  --out ./route-tree.generated.ts
+
+# CI drift gate: same flags, --check instead of --out. A route added on
+# the server fails this until the descriptor is regenerated.
+bunx lugas client-tree ./app.ts \
+  --only /health --only /notes --only /notes/:id \
+  --check ./route-tree.generated.ts
+```
+
+```ts
+import { generatedRouteTreeDescriptor } from "./route-tree.generated";
+
+const api = routeTree(client, generatedRouteTreeDescriptor);
+```
+
+Without `--only`, every representable explicit-method route is emitted — measure type cost before adopting that for a large API (below). Only explicit method rows are generated: any-method routes (a bare `route()` descriptor, native `Response`, websocket upgrade) are reported as skipped, never expanded by guessing verbs, because the manifest cannot distinguish contract `ALL` from `GET`-only. Wildcard, reserved-segment, and other unrepresentable paths skip the same way; `--strict` turns any skip into a failure. The generated file is ordinary checked-in code: the descriptor is still type-checked against `API` at the call site, so a stale file naming a removed route is a compile error even before `--check` runs. See `examples/reference-app/` for a committed generated descriptor.
+
+Eden Treaty builds a Proxy tree from Elysia's app type without requiring a route list. Lugas offers similarly short call sites with plain, enumerable nodes and no Proxy or runtime discovery; the path/verb list it needs is generated from the manifest instead of declared twice. Both Lugas client styles use the same validator-agnostic Standard Schema contract and return the same status-discriminated results. Use the tree for selected groups of routes, not as a default for large APIs: registering all routes in the 1,000-route fixture took 1.52× as many TypeScript instantiations as explicit calls for the same pairs, while measured stratified subsets of about a tenth of the contract were near or below explicit cost for the selected pairs (0.79–1.00× across 25–1,000-route fixtures, one sample per cell) ([ADR-0039 measurements](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0039-explicit-route-tree-facade.md#type-cost)). Coverage share alone does not bound the cost — selection composition matters — so measure a large descriptor before adopting it. Prefer the explicit client for broad coverage.
 
 ## Headers: the declared schema is the only channel
 

@@ -40,3 +40,4 @@
 38. [ADR-0038 — Fail-Closed Browser Origin Guards](0038-browser-origin-guards.md)
 39. [ADR-0039 — Explicit Route Tree Façade](0039-explicit-route-tree-facade.md)
 40. [ADR-0040 — Bun Runtime Support](0040-bun-runtime-support.md)
+41. [ADR-0041 — Generated Route Tree Descriptor From the Manifest](0041-generated-route-tree-descriptor.md)

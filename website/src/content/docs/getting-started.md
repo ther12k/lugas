@@ -301,6 +301,7 @@ Inspect an application without manually tracing route composition:
 ```bash
 bunx lugas routes ./app.ts    # human-readable route table
 bunx lugas inspect ./app.ts   # full lugas-manifest-v1 JSON
+bunx lugas client-tree ./app.ts --out ./route-tree.generated.ts  # routeTree descriptor (unreleased)
 ```
 
 The manifest uses the versioned `lugas-manifest-v1` format and is intended for humans, CI checks, coding agents, documentation generators, and future OpenAPI tooling. See [`manifest-v1.md`](/lugas/manifest-v1/).
