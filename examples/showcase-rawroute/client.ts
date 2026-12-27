@@ -1,0 +1,92 @@
+/**
+ * Typed client for the showcase gateway: `routeTree` over
+ * `AppContract<ShowcaseApp>` — routes, headers, body, and JSON
+ * responses are checked at compile time with zero code generation.
+ *
+ * The streaming chat path is intentionally exercised with plain
+ * `fetch` in the smoke/tests: SSE is a byte stream, not a typed JSON
+ * response, and pretending otherwise would be dishonest typing.
+ *
+ * Usage against a running server:
+ *   bun run examples/showcase-rawroute/server.ts
+ *   bun run examples/showcase-rawroute/client.ts
+ */
+import { createClient, routeTree, type ClientFetch } from "../../src/client/index";
+import type { AppContract } from "../../src/index";
+import { DEMO_KEY, type ShowcaseApp } from "./app";
+
+export type ShowcaseApi = AppContract<ShowcaseApp>;
+
+export function createShowcaseTree(baseUrl: string, apiKey: string, customFetch?: ClientFetch) {
+  const client = createClient<ShowcaseApi>(
+    customFetch !== undefined ? { baseUrl, fetch: customFetch } : { baseUrl },
+  );
+  const tree = routeTree(client, {
+    "/v1/models": ["get"],
+    "/v1/chat/completions": ["post"],
+    "/v1/usage": ["get"],
+  } as const);
+  const headers = { authorization: `Bearer ${apiKey}` } as const;
+  return {
+    models: () => tree.v1.models.get({ headers }),
+    chat: (body: { model: string; messages: Array<{ role: "user"; content: string }>; max_tokens?: number }) =>
+      tree.v1.chat.completions.post({ headers, body }),
+    usage: () => tree.v1.usage.get({ headers }),
+  };
+}
+
+export type ShowcaseDemoSummary = {
+  readonly models: string[];
+  readonly reply: string;
+  readonly usedTokens: number;
+  readonly remainingTokens: number;
+};
+
+function assertCondition(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`Showcase client assertion failed: ${message}`);
+}
+
+/** End-to-end typed walkthrough: models -> chat (JSON) -> usage. */
+export async function runClientDemo(
+  baseUrl: string,
+  apiKey: string = DEMO_KEY.key,
+  customFetch?: ClientFetch,
+): Promise<ShowcaseDemoSummary> {
+  const api = createShowcaseTree(baseUrl, apiKey, customFetch);
+
+  const models = await api.models();
+  assertCondition(models.ok && models.data.data.length > 0, "GET /v1/models should list models");
+  if (!models.ok) throw new Error("unreachable");
+  const modelId = models.data.data[0]?.id;
+  assertCondition(typeof modelId === "string", "first model should have an id");
+
+  const chat = await api.chat({
+    model: modelId as string,
+    messages: [{ role: "user", content: "halo dari typed client" }],
+    max_tokens: 64,
+  });
+  assertCondition(chat.ok && chat.status === 200, "POST /v1/chat/completions should return 200");
+  if (!chat.ok) throw new Error("unreachable");
+  const reply = (chat.data as { choices?: Array<{ message?: { content?: unknown } }> }).choices?.[0]
+    ?.message?.content;
+  assertCondition(typeof reply === "string" && reply.includes("halo dari typed client"), "reply echoes prompt");
+
+  const usage = await api.usage();
+  assertCondition(usage.ok && (usage.data.used_tokens ?? 0) > 0, "GET /v1/usage should show debited tokens");
+  if (!usage.ok) throw new Error("unreachable");
+
+  return {
+    models: models.data.data.map((m) => m.id),
+    reply: reply as string,
+    usedTokens: usage.data.used_tokens ?? 0,
+    remainingTokens: usage.data.remaining_tokens ?? 0,
+  };
+}
+
+if (import.meta.main) {
+  const baseUrl =
+    process.env.BASE_URL ??
+    (process.env.PORT ? `http://localhost:${process.env.PORT}` : "http://localhost:3000");
+  const summary = await runClientDemo(baseUrl, process.env.SHOWCASE_API_KEY ?? DEMO_KEY.key);
+  console.log("Showcase typed client walkthrough succeeded:", JSON.stringify(summary, null, 2));
+}

@@ -1,0 +1,111 @@
+# Showcase: mini AI gateway (`examples/showcase-rawroute`)
+
+Date: 2026-12-27. Branch: `agent/showcase-rawroute` from `upstream/main`
+`2cb205e` (ther12k/lugas). Owner approval: Rizky 2026-12-26 "Go, proses
+checkout Lugas untuk slice ini" + 2026-12-27 "I think we need to use as
+rawroute bun for showcase". Publish: HOLD (example only, no release).
+
+## Baseline
+
+No AI-gateway-shaped example existed; the catalog covered basic,
+validation, auth, client, production, realworld, reference-app, etc.
+RawRoute (the production gateway) is a separate service; this slice is
+a showcase of that shape on Lugas, explicitly not RawRoute production
+and not a framework feature. PR #514 files (root README, CHANGELOG,
+llms\*, generate scripts, tests/docs/llms) were not touched.
+
+## Outcome
+
+`examples/showcase-rawroute/` composing only public exports:
+
+- API-key auth guard: `Authorization: Bearer` or `x-api-key`,
+  conflicting pair → 401, constant-time SHA-256 digest comparison,
+  keys never echoed/logged.
+- `GET /v1/models`, `POST /v1/chat/completions` proxied to an
+  injectable upstream port; default is a deterministic in-process mock
+  (JSON, or SSE chunks + usage chunk + `[DONE]` with `stream: true`).
+  No real provider is contacted.
+- `GET /v1/usage` per-key ledger; budget reserve
+  (`prompt + max_tokens × model multiplier`) before upstream, settle to
+  actual usage after (partial on stream disconnect), refund on upstream
+  failure; insufficient budget → 429 `insufficient_quota` before any
+  upstream work.
+- Typed `routeTree` client over `AppContract<ShowcaseApp>`
+  (`client.ts`); SSE deliberately plain `fetch`.
+- Security defaults: `secureHeaders: true`, 64 KiB body budget,
+  strict Zod body (unknown fields 422), no CORS policy, `/health`,
+  loopback bind default in `server.ts`.
+- AOT single binary: `aot-smoke.ts` + two steps added to CI's existing
+  Bun 1.5 `aot-smoke` job (direct `bun build --compile --aot --trim`,
+  no package.json change).
+- Paired bench vs raw `Bun.serve` (`bench.ts`), host-labelled,
+  AB/BA alternating, median req/s + p50/p95; local indication only.
+
+## Files changed
+
+Owned: `examples/showcase-rawroute/{app,client,server,smoke,showcase.test,aot-smoke,bench}.ts`,
+`examples/showcase-rawroute/README.md`, this report.
+Adjacent (wiring only): `examples/README.md` (catalog row + smoke
+count), `tests/integration/examples/smoke-all.test.ts` (gate entry),
+`.github/workflows/ci.yml` (two steps in the existing `aot-smoke` job;
+protected-file edit owned by this slice, no new job/permissions).
+No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
+
+## Acceptance mapping
+
+| Requirement | Evidence |
+|---|---|
+| Auth key | test: missing/wrong/conflicting 401, `x-api-key` 200, key not echoed |
+| `/v1/models` | test + smoke catalog + budget headers |
+| Chat proxy mock upstream SSE | test: frames, content, usage chunk, `[DONE]`, settle; JSON path too |
+| Budget/usage | test: settle-to-actual, 429 before upstream (0 upstream calls), refund on 502, mini ×0.5 |
+| routeTree typed client | `client.ts` + test walkthrough; typecheck green |
+| Security defaults test | test: nosniff/DENY/referrer, no ACAO, strict 422, 413, 404 no leak, health |
+| AOT compile smoke | local plain `--compile` binary smoke PASS; `--aot --trim` gated in CI Bun 1.5 job |
+| Bench paired vs raw, host-labelled | `bench.ts` output below |
+
+## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
+
+- `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 10 pass, 0 fail
+- `bun run build && bun run typecheck` → exit 0 (root + type-performance)
+- `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig
+  --outfile /tmp/showcase-aot/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
+  → 105 MB binary; `aot-smoke.ts` against it → PASS (loopback, routes,
+  SSE, usage, 413, SIGTERM exit 0). `--aot/--trim` do not exist in
+  Bun 1.4.4; the real AOT build is CI's Bun 1.5 `aot-smoke` job.
+- `bun run examples/showcase-rawroute/bench.ts --rounds 5 --requests 1000`
+  (host=htch-runtime, linux x64, AMD EPYC 9D25 x4, bun=1.4.4, sequential
+  loopback, AB/BA): `GET /v1/models` lugas median 10131 req/s p50
+  0.061ms vs raw 12950 req/s p50 0.051ms (ratio 0.782);
+  `POST /v1/chat/completions` lugas 6428 req/s p50 0.086ms vs raw
+  10403 req/s p50 0.054ms (ratio 0.618). Local overhead indication on a
+  shared host — not a performance claim.
+- `bun run verify` → exit 0 locally (build, typecheck,
+  typecheck:type-performance, test 1372 pass / 0 fail across 169 files,
+  consumers 15 pass, docs, diff, agent-docs llms/full; perf-gate SKIP
+  development mode). PR CI re-runs the same gate at the exact head.
+
+## Security considerations
+
+Demo key is public by design and labelled as such everywhere; env
+override supported. No provider credentials exist in the example.
+Upstream errors are redacted to a generic 502 (test asserts internal
+detail absent). Stream accounting settles exactly once across
+flush/cancel/error paths. Reservation prevents concurrent requests
+from overdrawing a key's budget (single-process ledger).
+
+## Known limitations / deferred
+
+- In-memory ledger/keys; no persistence, rate limiting, or key
+  management — showcase scope, stated in README/app header.
+- Token counts are chars/4 estimates; mock usage is deterministic.
+- Bench is sequential loopback in one process; no concurrency sweep.
+- Real-provider upstream adapter is the documented swap point, not
+  implemented (would need provider credentials — owner decision).
+
+## Working-tree state
+
+Branch `agent/showcase-rawroute`; PR to ther12k/lugas `main`.
+Review gate: Dot + Gemini/Astra ≥95 at exact head + CI green before
+auto-merge; publish HOLD.

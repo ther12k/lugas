@@ -25,6 +25,7 @@ const SMOKES = [
   "websockets",
   "drizzle",
   "static",
+  "showcase-rawroute",
 ] as const;
 
 describe("examples smoke suite (CA-25)", () => {
