@@ -85,6 +85,11 @@ describe("interpolatePath() parameter substitution", () => {
     expect(() => interpolatePath("/x/:not-a-name", {})).toThrow(/^LUGAS_CLIENT_005/);
     expect(() => interpolatePath("/a/*/b", {})).toThrow(/^LUGAS_CLIENT_005/);
     expect(() => interpolatePath("/a/b*c", {})).toThrow(/^LUGAS_CLIENT_005/);
+    // #523: colon inside a segment is not a param (Bun captures garbage /
+    // throws for digit names); digit-start param names are rejected too.
+    expect(() => interpolatePath("/a/b:c", {})).toThrow(/^LUGAS_CLIENT_005/);
+    expect(() => interpolatePath("/time/12:30", {})).toThrow(/^LUGAS_CLIENT_005/);
+    expect(() => interpolatePath("/x/:1abc", { "1abc": "v" })).toThrow(/^LUGAS_CLIENT_005/);
   });
 
   test("template parsing is memoized without behavior drift", () => {

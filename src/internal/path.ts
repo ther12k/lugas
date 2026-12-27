@@ -23,7 +23,7 @@ export function analyzePath(path: string): PathAnalysis | LugasDiagnostic {
     const segment = segments[i]!;
     if (segment.startsWith(":")) {
       const name = segment.slice(1);
-      if (name === "" || !/^[A-Za-z0-9_]+$/.test(name)) {
+      if (name === "" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
         return { code: "LUGAS_ROUTES_004", message: `invalid param token '${segment}' in path ${path}` };
       }
       if (paramNames.includes(name)) {
@@ -38,7 +38,7 @@ export function analyzePath(path: string): PathAnalysis | LugasDiagnostic {
       }
       continue;
     }
-    if (segment.includes("*") || segment.startsWith(":")) {
+    if (segment.includes("*") || segment.includes(":")) { // #523 literal colon: Bun captures garbage params
       return { code: "LUGAS_ROUTES_004", message: `malformed segment '${segment}' in path ${path}` };
     }
   }

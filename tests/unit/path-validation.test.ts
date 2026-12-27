@@ -30,5 +30,9 @@ describe("analyzePath()", () => {
   test("rejects non-final or embedded wildcards", () => {
     expect(isDiagnostic(analyzePath("/a/*/b"))).toBe(true);
     expect(isDiagnostic(analyzePath("/a/b*c"))).toBe(true);
+    // #523: literal colon inside a segment + digit-start param names.
+    expect(isDiagnostic(analyzePath("/a/b:c"))).toBe(true);
+    expect(isDiagnostic(analyzePath("/time/12:30"))).toBe(true);
+    expect(isDiagnostic(analyzePath("/x/:1abc"))).toBe(true);
   });
 });

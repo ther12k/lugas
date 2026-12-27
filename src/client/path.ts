@@ -37,7 +37,7 @@ export class ClientPathError extends Error {
   }
 }
 
-const PARAM_NAME = /^[A-Za-z0-9_]+$/;
+const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 type ParsedTemplate = {
   readonly names: readonly string[];
@@ -90,7 +90,10 @@ function parseTemplate(template: string): ParsedTemplate {
       hasWildcard = true;
       continue;
     }
-    if (segment.includes("*")) {
+    if (segment.includes("*") || segment.includes(":")) {
+      // #523: a colon inside a segment is not a literal — Bun's router
+      // treats it as a param start and captures garbage (and throws at
+      // serve time for digit names like `/time/12:30`). Fail closed.
       throw new ClientPathError(
         "LUGAS_CLIENT_005",
         `malformed segment '${segment}' in template '${template}'`,

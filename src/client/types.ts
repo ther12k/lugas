@@ -12,13 +12,48 @@ import type { FormBodyInput } from "../core/form";
 import type { NormalizedValidationIssue } from "../internal/validation-issues";
 import type { ClientFailure, ClientResult, ClientSuccess } from "./parse-response";
 
-/** Extracts `:param` names from a literal path such as `/users/:id/posts/:slug`. */
-export type PathParams<TPath extends string> =
-  TPath extends `${string}:${infer Name}/${infer Rest}`
-    ? { readonly [K in Name]: string } & PathParams<Rest>
-    : TPath extends `${string}:${infer Name}`
-    ? { readonly [K in Name]: string }
+/**
+ * Extracts path params segment-exactly (#523), mirroring the runtime
+ * template grammar (`src/client/path.ts`, `src/internal/path.ts`):
+ * a whole `:name` segment (name: letter/`_` then word chars) is a param,
+ * a final `*` segment is the required wildcard key, and anything the
+ * runtime rejects — a colon inside a segment (`/a/b:c`, `/time/12:30`;
+ * Bun's router captures garbage params for those and throws for digit
+ * names), a digit-start or malformed param name, a duplicate param, a
+ * non-final/embedded wildcard — resolves to `never`, making the typed
+ * call uncallable instead of promising params the runtime refuses.
+ */
+type ParamNameChar = "a"|"b"|"c"|"d"|"e"|"f"|"g"|"h"|"i"|"j"|"k"|"l"|"m"|"n"|"o"|"p"|"q"|"r"|"s"|"t"|"u"|"v"|"w"|"x"|"y"|"z"
+  | "A"|"B"|"C"|"D"|"E"|"F"|"G"|"H"|"I"|"J"|"K"|"L"|"M"|"N"|"O"|"P"|"Q"|"R"|"S"|"T"|"U"|"V"|"W"|"X"|"Y"|"Z" | "_";
+type ParamWordChar = ParamNameChar | "0"|"1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9";
+type IsParamName<Name extends string> = Name extends `${infer First}${infer Rest}`
+  ? First extends ParamNameChar
+    ? Rest extends "" ? true
+      : Rest extends `${infer C}${infer Tail}`
+        ? C extends ParamWordChar ? IsParamName<`a${Tail}`> : false
+        : false
+    : false
+  : false;
+
+type SegmentParams<Segment extends string, Seen extends string> =
+  Segment extends `:${infer Name}`
+    ? IsParamName<Name> extends true
+      ? Name extends Seen ? never : { readonly [K in Name]: string }
+      : never
+    : Segment extends `${string}:${string}` ? never
+    : Segment extends `${string}*${string}` ? never
     : {};
+
+type PathParamsFrom<Rest extends string, Seen extends string> =
+  Rest extends `${infer Segment}/${infer Tail}`
+    ? Segment extends "*"
+      ? never // wildcard must be the final segment
+      : SegmentParams<Segment, Seen> & PathParamsFrom<Tail, Seen | (Segment extends `:${infer Name}` ? Name : never)>
+    : Rest extends "*"
+    ? { readonly "*": string | readonly string[] }
+    : SegmentParams<Rest, Seen>;
+
+export type PathParams<TPath extends string> = PathParamsFrom<TPath, never>;
 
 /** Union of paths that support the given method (including `ALL` handlers). */
 export type PathsForMethod<TContract, TMethod extends HttpMethod> = TContract extends Record<string, unknown>
@@ -28,6 +63,10 @@ export type PathsForMethod<TContract, TMethod extends HttpMethod> = TContract ex
           ? P & string
           : "ALL" extends keyof TContract[P]
           ? P & string
+          : TMethod extends "HEAD"
+          ? "GET" extends keyof TContract[P]
+            ? P & string // #523: Bun answers HEAD from the GET handler
+            : never
           : never
         : never;
     }[keyof TContract]
@@ -58,6 +97,10 @@ export type RouteEntryForMethod<
         ? TContract[TPath][TMethod]
         : "ALL" extends keyof TContract[TPath]
         ? TContract[TPath]["ALL"]
+        : TMethod extends "HEAD"
+        ? "GET" extends keyof TContract[TPath]
+          ? TContract[TPath]["GET"] // #523: HEAD is served by the GET entry
+          : never
         : never
       : never
     : never
@@ -102,12 +145,24 @@ export type ClientOutcomes<TEntry> = TEntry extends { readonly responses: infer 
  * before any user code runs — those outcomes join the union so a frontend can
  * branch on them without casts (see `FrameworkFailureOutcomes`).
  */
+/**
+ * #523: a HEAD exchange carries headers only — the decoder always yields
+ * `undefined` (parse-response), whatever body the handler declared. Every
+ * HEAD outcome (handler, guard, framework failure) therefore types its
+ * payload as `undefined`; status discrimination is unchanged.
+ */
+type HeadOutcome<O> = O extends { readonly status: infer S }
+  ? { readonly status: S; readonly body: undefined }
+  : never;
+
 export type ClientOutcomesFor<
   TContract,
   TPath extends string,
   TMethod extends HttpMethod,
 > = RouteEntryForMethod<TContract, TPath, TMethod> extends infer TEntry
-  ? ClientOutcomes<TEntry> | FrameworkFailureOutcomes<TEntry>
+  ? TMethod extends "HEAD"
+    ? HeadOutcome<ClientOutcomes<TEntry> | FrameworkFailureOutcomes<TEntry>>
+    : ClientOutcomes<TEntry> | FrameworkFailureOutcomes<TEntry>
   : never;
 
 /**

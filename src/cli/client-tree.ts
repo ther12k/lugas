@@ -85,10 +85,11 @@ function unrepresentableReason(path: string): string | undefined {
   for (const [index, segment] of segments.entries()) {
     if (segment.startsWith(":")) {
       const name = segment.slice(1);
-      if (name === "" || /[^A-Za-z0-9_]/.test(name)) return `invalid param token ':${name}'`;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return `invalid param token ':${name}'`;
       if (names.has(name)) return `duplicate param ':${name}'`;
       names.add(name);
     } else {
+      if (segment.includes(":")) return `malformed segment '${segment}'`; // #523 literal colon
       if (VERBS.has(segment)) return `reserved verb segment '${segment}'`;
       if (segment === "then" && segments[index + 1]?.startsWith(":")) {
         return "callable 'then' segment would make its parent thenable";

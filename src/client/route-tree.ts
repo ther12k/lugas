@@ -28,6 +28,11 @@ type EntryVerbs<Entry> = [Entry] extends [never] ? never
     ? Lowercase<Extract<UsableMethodKeys<Entry>, Uppercase<Verb>>> | ("ALL" extends UsableMethodKeys<Entry>
         ? Exclude<Verb, Lowercase<Extract<Uppercase<Verb>, VariantKeys<Entry>>>>
         : never)
+      // #523: Bun answers HEAD from GET; offer `head` for a GET-only entry
+      // unless an explicit HEAD/ALL key (even unusable) overrides it.
+      | ("HEAD" extends VariantKeys<Entry> ? never
+        : "ALL" extends VariantKeys<Entry> ? never
+        : "GET" extends UsableMethodKeys<Entry> ? "head" : never)
     : never;
 
 // Unlike the method-map lookup, canonical lookup distributes over contracts.
@@ -164,7 +169,7 @@ function buildTree(descriptor: unknown): Branch {
     for (const [i, segment] of segments.entries()) {
       if (segment.startsWith(":")) {
         const name = segment.slice(1);
-        if (name === "" || /[^A-Za-z0-9_]/.test(name)) {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
           invalid(`invalid param token ${JSON.stringify(segment)} in path ${JSON.stringify(path)}`);
         }
         if (names.has(name)) invalid(`duplicate param ':${name}' in path ${JSON.stringify(path)}`);
@@ -175,6 +180,7 @@ function buildTree(descriptor: unknown): Branch {
         }
         branch = branch.param.branch;
       } else {
+        if (segment.includes(":")) invalid(`malformed segment '${segment}' in path ${JSON.stringify(path)}`); // #523 literal colon
         if (isVerb(segment)) invalid(`reserved segment '${segment}' in path ${JSON.stringify(path)}`);
         // Promise resolution calls a function-valued .then at any depth.
         if (segment === "then" && segments[i + 1]?.startsWith(":")) {
