@@ -32,7 +32,7 @@ export function runArm(argv: readonly string[]): ArmResult {
     timeout: SPAWN_TIMEOUT_MS,
   });
   return {
-    exitCode: proc.exitCode,
+    exitCode: proc.exitCode ?? 1,
     ms: performance.now() - t0,
     output: decode(proc.stdout) + decode(proc.stderr),
   };
@@ -53,7 +53,7 @@ export function requireBun15(): string {
   if (major < 1 || (major === 1 && minor < 5)) {
     console.error(
       `bun check evidence needs Bun >= 1.5 (got ${version} from ${BUN_BIN}). ` +
-        "Set BUN_CHECK_BIN to a Bun 1.5 binary; the repo baseline stays 1.4.x.",
+        "Run with the primary Bun version or set BUN_CHECK_BIN to a Bun 1.5 binary.",
     );
     process.exit(2);
   }

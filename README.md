@@ -11,7 +11,7 @@
   <p>
     <a href="https://github.com/ther12k/lugas/actions/workflows/ci.yml"><img src="https://github.com/ther12k/lugas/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <img src="https://img.shields.io/badge/channel-beta-orange" alt="Release channel: beta" />
-    <img src="https://img.shields.io/badge/bun-1.4.x-f472b6" alt="Bun 1.4.x" />
+    <img src="https://img.shields.io/badge/bun-1.5.0-f472b6" alt="Bun 1.5.0 primary" />
     <img src="https://img.shields.io/badge/TypeScript-7.0.x-3178c6?logo=typescript&logoColor=white" alt="TypeScript 7.0.x" />
     <img src="https://img.shields.io/badge/runtime%20dependencies-0-brightgreen" alt="Zero runtime dependencies" />
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0" />
@@ -28,7 +28,7 @@ For published beta builds:
 bun add lugas@beta
 ```
 
-Requires [Bun](https://bun.sh) 1.4.x; TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
+On `main`, use [Bun](https://bun.sh) **1.5.0**. The stable core range is `>=1.4.0 <1.6.0` with temporary Bun 1.4 compatibility; see the [feature floors](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md#feature-floors). TypeScript 7.0.2 is the verified compiler.
 
 ## 30-second example
 
@@ -172,7 +172,7 @@ Runnable, single-concept applications under [`examples/`](https://github.com/the
 
 ## Compatibility
 
-Verified matrix (see [`docs/compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md)): Bun **1.4.x** on Linux x86-64, Linux arm64, and Windows x64; TypeScript **7.0.2**; Zod **4.4.3** and Valibot **1.4.2** (any Standard Schema v1 validator works). Browser-safe client bundle plus a prebuilt browser artifact (`lugas/client/browser`) verified in a same-origin real-browser lane; real browsers are not part of the per-OS CI matrix.
+CI matrix (see [`docs/compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md)): Bun **1.4.0** and **1.5.0** on Linux x86-64, Linux arm64, and Windows x64; TypeScript **7.0.2**; Zod **4.4.3** and Valibot **1.4.2** (any Standard Schema v1 validator works). Browser-safe client bundle plus a prebuilt browser artifact (`lugas/client/browser`) verified in a same-origin real-browser lane; real browsers are not part of the per-OS CI matrix.
 
 Known beta limitations: the server core and CLI are Bun-only (the client bundle is runtime-neutral), and in-flight handler work is not cancelled on client disconnect. On Bun the installed package resolves to TypeScript source by default; pre-transpiled JavaScript is opt-in via `bun --conditions=lugas-dist`.
 

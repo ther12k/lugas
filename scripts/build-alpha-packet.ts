@@ -65,7 +65,7 @@ ${evidenceFiles.map((f) => `- docs/reports/issues/${f}`).join("\n")}
 ## Compatibility Summary
 
 Linux x86-64 verified. macOS/Windows untested.
-Bun 1.4.x required; TypeScript 7.0.2.
+See docs/compatibility.md for the source tree's supported Bun versions and feature floors. TypeScript 7.0.2.
 
 ## Performance Summary
 

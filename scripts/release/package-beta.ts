@@ -37,6 +37,7 @@ import { join, resolve } from "node:path";
 const ROOT = resolve(import.meta.dir, "../..");
 const OUT_DIR = resolve(ROOT, "docs", "releases", "beta");
 import { CANDIDATE_VERSION } from "./candidate-version";
+import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
 
 const BETA_VERSION = CANDIDATE_VERSION;
 
@@ -114,7 +115,7 @@ async function main(): Promise<void> {
   (pkg as StagedPkg & { publishConfig?: { access?: string } }).publishConfig = { access: "public" };
   (pkg as StagedPkg & { bin?: Record<string, string> }).bin = { lugas: "./dist/cli/main.js" };
   // Consumer-facing metadata the npm page needs and the repo copy does not
-  // carry: engines declares the Bun support floor (owner decision, CF-3,
+  // carry: engines declares the Bun support range (owner decision, CF-3,
   // 2026-09-12) as machine-readable metadata — advisory declaration, not a
   // release gate; repository/bugs/homepage/keywords make the npm package
   // page link back to the project (release-readiness sweep, 2026-09-12).
@@ -124,7 +125,7 @@ async function main(): Promise<void> {
     bugs?: { url: string };
     homepage?: string;
     keywords?: string[];
-  }).engines = { bun: ">=1.4.0" };
+  }).engines = { bun: SUPPORTED_BUN_RANGE };
   (pkg as StagedPkg & { repository?: { type: string; url: string } }).repository = {
     type: "git",
     url: "git+https://github.com/ther12k/lugas.git",
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
   check(
     "staged package metadata (version, engines.bun, repository, bugs, homepage, keywords)",
     stagedMeta.version === BETA_VERSION &&
-      stagedMeta.engines?.bun === ">=1.4.0" &&
+      stagedMeta.engines?.bun === SUPPORTED_BUN_RANGE &&
       stagedMeta.repository?.url === "git+https://github.com/ther12k/lugas.git" &&
       stagedMeta.bugs?.url === "https://github.com/ther12k/lugas/issues" &&
       stagedMeta.homepage === "https://ther12k.github.io/lugas/" &&
@@ -261,7 +262,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
   check(
     "installed tarball package.json (version, engines, repository, bugs, homepage, keywords)",
     installedPkg.version === BETA_VERSION &&
-      installedPkg.engines?.bun === ">=1.4.0" &&
+      installedPkg.engines?.bun === SUPPORTED_BUN_RANGE &&
       installedPkg.repository?.url === "git+https://github.com/ther12k/lugas.git" &&
       installedPkg.bugs?.url === "https://github.com/ther12k/lugas/issues" &&
       installedPkg.homepage === "https://ther12k.github.io/lugas/" &&

@@ -15,7 +15,7 @@ generated:
 
 ## Baseline
 
-The design baseline is Bun 1.4.x. M0 pins an exact patch for reproducibility and CI also tests the latest compatible 1.4 patch before beta.
+[ADR-0040](../decisions/0040-bun-runtime-support.md) sets Bun 1.5.0 as primary and stable `>=1.4.0 <1.6.0` as the core support range. The [compatibility matrix and feature floors](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md) distinguish the primary pin from temporary Bun 1.4 compatibility.
 
 ## Native semantics to characterize
 

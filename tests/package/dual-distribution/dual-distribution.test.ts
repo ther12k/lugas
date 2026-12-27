@@ -94,7 +94,7 @@ function installConsumer(stage: string, name: string, tgzPath: string): string {
 function run(cmd: string, cwd: string): { code: number; out: string } {
   const proc = Bun.spawnSync(["bash", "-c", cmd], { cwd, stdout: "pipe", stderr: "pipe" });
   return {
-    code: proc.exitCode,
+    code: proc.exitCode ?? 1,
     out: `${new TextDecoder().decode(proc.stdout).trim()}\n${new TextDecoder().decode(proc.stderr).trim()}`.trim(),
   };
 }

@@ -49,8 +49,8 @@ The reference app also builds as one standalone executable with Bun 1.5's
 compile pipeline. This is Bun runtime packaging, not a Lugas AOT
 application compiler (ADR-0013 still stands: Lugas generates no handler
 source and needs no build step). `--aot` and `--trim` are experimental
-Bun 1.5 flags; the repo's supported baseline stays Bun 1.4.x, so this
-path is opt-in and pinned to Bun 1.5.0 in CI.
+Bun flags requiring at least 1.5.0 within the [supported range](../../docs/compatibility.md#feature-floors).
+The example build refuses older Bun before invoking the compiler.
 
 ```bash
 bun run example:reference:aot         # -> dist-aot/lugas-reference
@@ -69,7 +69,7 @@ directory. Auth and notes remain in-memory demo state.
 The smoke script verifies the loopback default, `/`, typed `/health`,
 `/preview`, `/openapi.json`, typed register/notes CRUD over a real
 socket, the `413` body budget, and clean `SIGTERM` exit. CI runs it as
-a separate `aot-smoke` job (Bun 1.5.0, ubuntu) in parallel with the
+a separate `aot-smoke` job (primary Bun 1.5.0, ubuntu) in parallel with the
 main verify gate.
 
 Measured locally (shared VM, linux x64, AMD EPYC 9D25, 4 logical CPUs,
@@ -88,9 +88,9 @@ Trim keeps APIs reachable through `eval`/`new Function` (Zod) and
 dynamic code paths, per the build log; the smoke suite above is the
 evidence that the trimmed binary still serves the enumerated smoke
 routes (not an exhaustive auth/CRUD parity proof).
-If a future Bun trim regression appears, drop `--trim` (and then
-`--aot`) from `example:reference:aot` — plain `--compile` is the
-fallback and needs no code changes.
+If a future Bun trim regression appears, build directly with `bun build
+--compile` without `--trim` or `--aot`. This is a manual fallback, not behavior
+of the guarded AOT script.
 
 ## Typed `routeTree` client
 

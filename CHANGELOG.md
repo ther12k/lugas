@@ -19,8 +19,7 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
   not on the measured shared host; see
   `docs/reports/issues/TYPECHECK-BUN15.md`). A parallel optional CI
   `typecheck-bun15-optional` job (Bun 1.5.0, non-blocking, timing
-  log-only) runs both; the required verify gate stays on Bun 1.4.x
-  with `tsc`.
+  log-only) runs both; required verification uses `tsc` on primary Bun.
 - Reference app single-binary build on Bun 1.5:
   `bun run example:reference:aot` compiles
   `examples/reference-app/server.ts` with
@@ -30,8 +29,8 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
   size/startup/RSS measurement script, and a parallel CI `aot-smoke`
   job pinned to Bun 1.5.0. Loopback bind and the 1 MiB body budget are
   unchanged in the binary. This is Bun runtime packaging, not a Lugas
-  AOT application compiler (ADR-0013); the supported baseline remains
-  Bun 1.4.x.
+  AOT application compiler (ADR-0013). The example build rejects Bun
+  below 1.5.0 rather than silently falling back to plain compile.
 - Opt-in `csrfGuard()` and `websocketOriginGuard()` for cookie-authenticated
   browser endpoints. Both enforce an explicit trusted-origin allowlist and reject
   disallowed requests with `403` Problem Details, independently of authentication
@@ -39,6 +38,9 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Changed
 
+- Bun 1.5.0 and `@types/bun@1.5.0` are the primary toolchain (#522).
+  Lugas supports stable Bun `>=1.4.0 <1.6.0`, with temporary Bun 1.4 core
+  compatibility. The Bun 1.4.0 performance calibration is unchanged.
 - Framework-parsed JSON and multipart bodies now default to a 1 MiB raw-body
   budget. Set a route `budget` or app `bodyBudget` for larger uploads, within
   the Bun transport ceiling. Routes without a declared body are unchanged.

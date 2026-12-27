@@ -15,7 +15,10 @@ checker in development mode. Green CI is not release qualification.
 ## Baseline updates
 
 Baseline thresholds are stored in `benchmarks/baselines/m5-accepted.json`.
-Updates require a PR with justification referencing new evidence.
+Updates require a PR with justification referencing new evidence. The
+primary development and CI pin (Bun **1.5.0**) is not the performance
+calibration pin (Bun **1.4.0**). Until #519, retain the 1.4.0 archives and
+thresholds as labeled; do not use measurements from 1.5.0 to qualify against them.
 
 ## Baseline host history
 
@@ -25,8 +28,11 @@ Updates require a PR with justification referencing new evidence.
 | v3 | 4 vCPU `AMD EPYC` KVM guest (dedicated sandbox, 8 GiB) | 1.4.0 | 2026-12-04, host move; thresholds **unchanged** |
 | v4 | Oracle Linux ARM64, `Neoverse-N1`, 2 vCPU, 10,898 MiB visible RAM | 1.4.0 | [2026-12-23 paired calibration](reports/issues/494-oracle-baseline-v4.md); thresholds re-derived; bundle cap unchanged |
 
-v4 is the host-relative baseline for future evidence, not a qualification
-of beta.9. Capture fresh evidence on the same quiet Oracle host with the
+v4 is the host-relative baseline on Bun **1.4.0**, not a qualification
+of beta.9. Its plain-static, plain-json and validated-post target medians
+are 27,000, 18,000 and 10,000 req/s; its typecheck budget is 6,250 ms and
+its client bundle cap is 25,000 B. These are thresholds, not observations
+on primary Bun 1.5.0. Capture fresh evidence on the same quiet Oracle host with the
 approved package source SHA. Do not reuse the paired archives as evidence
 for a different SHA or substitute a permissive checker exit code for a
 strict zero-alert packet-builder pass. Core count and RAM are inventory, not
@@ -37,7 +43,7 @@ The v3 move was made because the laptop stopped being an idle measurement
 host, and release mode reports a differing `cpuModel` as an alert that the
 packet builder refuses — so evidence is acceptable only from the recorded
 host. The thresholds were **confirmed** on the new host, not re-derived: two
-independent 5-run rounds at `44de4d1` (steal 0.01%) measured plain-static
+independent 5-run rounds at `44de4d1` on Bun 1.4.0 (steal 0.01%) measured plain-static
 140,975 / 140,779 rps, plain-json 104,455 / 103,795 rps and validated-post
 59,633 / 58,470 rps — every sample above target — and 7 standalone
 `tsc --noEmit` runs took 1372–1591 ms (median 1497 ms) against the 2500 ms
@@ -54,7 +60,7 @@ Two limits of the v3 anchor:
 - Throughput on this guest drifts across sessions with nothing visible from
   inside it — steal ≈ 0, load ≈ 0, uptime continuous — so the drift is
   attributed to the physical host by elimination, not by measurement. Three
-  sessions on 2026-12-03/04 measured these medians of 5 runs:
+  sessions on 2026-12-03/04 on Bun 1.4.0 measured these medians of 5 runs:
 
   | Scenario | Calibration | Attestation | Probe (two rounds) | Target |
   |---|---|---|---|---|

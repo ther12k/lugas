@@ -49,7 +49,7 @@ const ROOT = resolve(import.meta.dir, "../../..");
 /** Exact dev-tool specs the documented typecheck setup needs (recorded in evidence). */
 const CONSUMER_DEV_TOOLS = {
   typescript: "7.0.2",
-  "@types/bun": "1.4.0",
+  "@types/bun": "1.5.0",
 } as const;
 const CONSUMER_ZOD_SPEC = (
   JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
@@ -126,7 +126,7 @@ function installConsumer(stage: string, name: string, tgzPath: string, extraArgs
 function run(cmd: string, cwd: string): { code: number; out: string } {
   const proc = Bun.spawnSync(["bash", "-c", cmd], { cwd, stdout: "pipe", stderr: "pipe" });
   return {
-    code: proc.exitCode,
+    code: proc.exitCode ?? 1,
     out: `${new TextDecoder().decode(proc.stdout).trim()}\n${new TextDecoder().decode(proc.stderr).trim()}`.trim(),
   };
 }

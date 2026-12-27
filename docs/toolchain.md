@@ -16,9 +16,9 @@ Single source of truth for the exact toolchain this repository is verified again
 
 | Tool | Exact version | Pinned by |
 |---|---|---|
-| Bun | 1.4.0 | `.bun-version`, CI (M0-004), local verification |
+| Bun (primary) | 1.5.0 | `.bun-version`, required CI, local verification; [support range and feature floors](compatibility.md#feature-floors) |
 | TypeScript | 7.0.2 | `package.json` devDependency (exact, no range) |
-| `@types/bun` | 1.4.0 | `package.json` devDependency (exact, matches Bun) |
+| `@types/bun` | 1.5.0 | Exact `package.json` devDependency; matches primary Bun |
 
 Print both versions: `bun run versions` (runs `bun --version && tsc --version`).
 
@@ -32,13 +32,13 @@ Print both versions: `bun run versions` (runs `bun --version && tsc --version`).
 
 ```text
 bun install --frozen-lockfile   # pass (clean checkout of this branch)
-bun run versions                # 1.4.0 / Version 7.0.2
+bun run versions                # 1.5.0 / Version 7.0.2
 bunx tsc --noEmit               # pass (exit 0)
 bun test tests/unit/toolchain.probe.test.ts  # 1 test, 0 fail
 ```
 
 ## Notes
 
-- TypeScript 7.0.2 (native compiler) was selected as current stable and verified against `@types/bun` 1.4.0 with a native `Bun.serve` probe (`tests/unit/toolchain.probe.test.ts`).
+- TypeScript 7.0.2 (native compiler) was selected as current stable and verified against `@types/bun` 1.5.0 with a native `Bun.serve` probe (`tests/unit/toolchain.probe.test.ts`).
 - `package.json` stays `private: true` with version `0.0.0`; package identity is owner-blocked (OD-001).
 - Script `verify:docs` targets `scripts/verify-okf.ts`, which M0-005 introduces; until then the command fails honestly (missing file) rather than silently passing.

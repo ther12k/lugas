@@ -6,8 +6,8 @@
  * HTTP/2: CSRF origin + cookie auth, body budget, Set-Cookie, and redacted
  * errors. WebSocket origin is checked on the HTTP/1.1 fallback of the same
  * listener because Bun does not support WebSocket upgrade over HTTP/2.
- * On the Bun 1.4 verify baseline only the h2c case skips; validation and
- * production-default cases still run.
+ * On the Bun 1.4.0 compatibility floor the test checks pre-bind rejection
+ * instead of h2c; validation and production-default cases still run.
  */
 import { describe, expect, test } from "bun:test";
 import { connect, constants, type ClientHttp2Session } from "node:http2";
@@ -58,6 +58,15 @@ function diagnosticCode(run: () => unknown): string {
 }
 
 describe("serve protocol validation and production default", () => {
+  test.skipIf(bunSupportsHttp2)("http2:true on the compatibility floor fails before native bind", () => {
+    const app = defineApp({ routes: { "/": route({ handler: () => json(200, { ok: true }) }) } });
+    const code = diagnosticCode(() => {
+      const server = app.serve({ port: 0, hostname: "127.0.0.1", http2: true });
+      server.stop(true);
+    });
+    expect(code).toBe("LUGAS_SERVE_005");
+  });
+
   test("non-boolean development/http2 and orphaned http1:false fail closed", () => {
     const app = defineApp({ routes: { "/": route({ handler: () => json(200, { ok: true }) }) } });
     expect(diagnosticCode(() => app.serve({ port: 0, development: "yes" as never }))).toBe("LUGAS_SERVE_001");

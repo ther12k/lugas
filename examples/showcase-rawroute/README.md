@@ -91,14 +91,12 @@ The smoke also runs in the examples gate
 
 ## Single binary (Bun 1.5 `--compile --aot --trim`)
 
-`--aot`/`--trim` are Bun 1.5 flags (absent in the 1.4.x baseline), so
-this build runs in CI's `aot-smoke` job; locally it needs Bun 1.5.
+CI's `aot-smoke` job builds on primary Bun 1.5.0. Locally, the helper
+requires Bun 1.5.0 or newer within the [supported range](../../docs/compatibility.md#feature-floors)
+and refuses to compile on Bun 1.4.
 
 ```bash
-bun build --compile --aot --trim \
-  --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-  --outfile dist-aot/lugas-showcase-rawroute \
-  examples/showcase-rawroute/server.ts
+bun run scripts/build-aot-example.ts showcase-rawroute
 bun run examples/showcase-rawroute/aot-smoke.ts   # spawn, check routes/SSE/413, SIGTERM
 ./dist-aot/lugas-showcase-rawroute                # serves on 127.0.0.1:3000
 ```

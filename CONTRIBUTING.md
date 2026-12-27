@@ -11,7 +11,7 @@ bun install
 bun run verify  # bun-version + typecheck + test + docs + diff
 ```
 
-Toolchain: [Bun](https://bun.sh) 1.4.x and TypeScript 7.0.2 (pinned devDependency). The full gate is defined in `scripts/verify.ts`; see also [`docs/performance-gates.md`](docs/performance-gates.md) for the benchmark budgets that apply to release work.
+Toolchain: [Bun](https://bun.sh) 1.5.0 (see `.bun-version` and [compatibility](docs/compatibility.md)) and TypeScript 7.0.2 (pinned devDependency). The full gate is defined in `scripts/verify.ts`; see also [`docs/performance-gates.md`](docs/performance-gates.md) for the benchmark budgets that apply to release work.
 
 ## Workflow
 

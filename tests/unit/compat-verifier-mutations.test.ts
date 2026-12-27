@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const VERIFIER = resolve(ROOT, "scripts/verify-compatibility-report.ts");
 
 interface Sandbox {
   root: string;
@@ -22,25 +21,23 @@ interface Sandbox {
 
 function buildSandbox(mutate: (root: string) => void): Sandbox {
   const root = mkdtempSync(join(tmpdir(), "lugas-verifmut-"));
-  // Copy the minimal file set the verifier reads + its own source.
-  for (const rel of ["docs/compatibility.md", "package.json", "bun.lock", ".github/workflows/compatibility.yml"]) {
+  // Copy the minimal file set the verifier reads + its source and import.
+  const verifier = "scripts/verify-compatibility-report.ts";
+  for (const rel of [
+    "docs/compatibility.md", "package.json", "bun.lock", ".bun-version",
+    ".github/workflows/compatibility.yml", ".github/workflows/ci.yml", verifier, "src/internal/bun-version.ts",
+  ]) {
     const dest = join(root, rel);
     mkdirSync(join(dest, ".."), { recursive: true });
     cpSync(resolve(ROOT, rel), dest);
   }
-  mkdirSync(join(root, "scripts"), { recursive: true });
-  const src = readFileSync(VERIFIER, "utf8").replace(
-    'const ROOT = resolve(import.meta.dir, "..");',
-    'const ROOT = import.meta.dir + "/..";',
-  );
-  const verifierCopy = join(root, "scripts/verify.ts");
-  writeFileSync(verifierCopy, src);
+  const verifierCopy = join(root, verifier);
   mutate(root);
   return { root, verifierCopy, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 function runSandbox(sb: Sandbox): { code: number; output: string } {
-  const proc = Bun.spawnSync(["bun", "run", sb.verifierCopy], {
+  const proc = Bun.spawnSync([process.execPath, "run", sb.verifierCopy], {
     cwd: sb.root, stdout: "pipe", stderr: "pipe",
   });
   return {
@@ -69,6 +66,41 @@ describe("verifier mutation tests (#294)", () => {
       const r = runSandbox(sb);
       expect(r.code).toBe(0);
       expect(r.output).toContain("PASS");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("primary pin drifting from the matrix, docs and types FAILs", () => {
+    const sb = buildSandbox((root) => patch(root, ".bun-version", "1.5.0", "1.5.1"));
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ workflow uses the compatibility floor and primary Bun pin");
+      expect(r.output).toContain("✗ doc states the primary Bun pin");
+      expect(r.output).toContain("✗ Bun types match the primary pin");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("verify using a separate Bun pin FAILs", () => {
+    const sb = buildSandbox((root) => patch(root, ".github/workflows/ci.yml", "bun-version-file: .bun-version", "bun-version: 1.4.0"));
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ required verify uses the primary Bun pin");
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  test("drift in the documented support range FAILs", () => {
+    const sb = buildSandbox((root) => patch(root, "docs/compatibility.md", ">=1.4.0 <1.6.0", ">=1.4.0 <2.0.0"));
+    try {
+      const r = runSandbox(sb);
+      expect(r.code).toBe(1);
+      expect(r.output).toContain("✗ doc states the supported Bun range");
     } finally {
       sb.cleanup();
     }
@@ -113,8 +145,8 @@ describe("verifier mutation tests (#294)", () => {
       patch(
         root,
         "docs/compatibility.md",
-        "| Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |",
-        "| Server core | **1.4.0** | 1.4.0 | ✅ | ✅ |   |",
+        "| Server core | **1.4.0** | compatibility floor | CI | CI | CI |",
+        "| Server core | **1.4.0** | compatibility floor | CI | CI |   |",
       );
     });
     try {
@@ -165,8 +197,8 @@ describe("verifier mutation tests (#294)", () => {
       patch(
         root,
         "docs/compatibility.md",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |",
-        "| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |\n| Server core | **1.5.0** | claimed anyway | ✅ | ✅ | ✅ |",
+        "| Server core | **1.5.0** | primary | CI | CI | CI |",
+        "| Server core | **1.5.0** | primary | CI | CI | CI |\n| Server core | **1.5.1** | claimed anyway | CI | CI | CI |",
       );
     });
     try {
@@ -187,8 +219,8 @@ describe("matrix platform swap (#482)", () => {
       patch(
         root,
         "docs/compatibility.md",
-        "| Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |",
-        "| Server core | **1.4.0** | 1.4.0 | ✅ | ❌ | ✅ |",
+        "| Server core | **1.4.0** | compatibility floor | CI | CI | CI |",
+        "| Server core | **1.4.0** | compatibility floor | CI | ❌ | CI |",
       );
     });
     try {
@@ -196,8 +228,8 @@ describe("matrix platform swap (#482)", () => {
       expect(r.code).toBe(1);
       // Named cell must be the arm runner — this is the assertion that would
       // have silently passed when two Linux runners both mapped to "linux".
-      expect(r.output).toContain("cell ubuntu-24.04-arm/1.4.0 green");
-      expect(r.output).not.toContain("cell ubuntu-latest/1.4.0 green: ❌");
+      expect(r.output).toContain("cell ubuntu-24.04-arm/1.4.0 configured: ❌");
+      expect(r.output).not.toContain("cell ubuntu-latest/1.4.0 configured: ❌");
     } finally {
       sb.cleanup();
     }

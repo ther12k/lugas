@@ -149,18 +149,34 @@ describe("deployment failure modes (#448)", () => {
 
   test("on client disconnect the request signal aborts but an uncooperative handler runs to completion (documented limitation)", async () => {
     const events: string[] = [];
+    const entered = Promise.withResolvers<void>();
+    const disconnected = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const completed = Promise.withResolvers<void>();
+    async function waitFor(event: Promise<void>, label: string): Promise<void> {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([event, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), 1_000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     const app = defineApp({
       routes: {
         "/work": {
           GET: route({
             handler: async (ctx) => {
-              // Observe the disconnect the way Bun reports it: the request
-              // signal aborts. The handler itself never awaits or observes
-              // the signal, which is exactly the "uncooperative handler"
-              // shape the README's beta limitation describes.
-              ctx.request.signal.addEventListener("abort", () => events.push("SIGNAL-ABORTED"), { once: true });
-              await Bun.sleep(300);
+              // Observe disconnect without coupling the work to the signal.
+              ctx.request.signal.addEventListener("abort", () => {
+                events.push("SIGNAL-ABORTED");
+                disconnected.resolve();
+              }, { once: true });
+              entered.resolve();
+              await finish.promise;
               events.push("WORK-COMPLETED");
+              completed.resolve();
               return json(200, { ok: true });
             },
           }),
@@ -176,19 +192,19 @@ describe("deployment failure modes (#448)", () => {
         () => "completed",
         (error: unknown) => (error instanceof Error ? `aborted:${error.name}` : "aborted"),
       );
-      await Bun.sleep(50); // mid-handler: the 300ms handler has ~250ms left
+      // Abort only after the listener is attached, even on a loaded runner.
+      await waitFor(entered.promise, "handler entry");
       controller.abort();
-      const clientResult = await pending;
-      // The demonstrated facts: the platform surface reports the disconnect
-      // (signal aborts), and the handler side is NOT cancelled — a bare
-      // sleep + push would complete by language semantics alone, so the
-      // signal assertion is what gives this row its teeth.
-      await Bun.sleep(450);
-      expect(events).toEqual(["SIGNAL-ABORTED", "WORK-COMPLETED"]); // signal fired; handler ran on
-      expect(clientResult).toBe("aborted:AbortError");
+      await waitFor(disconnected.promise, "Bun's request abort signal");
+      expect(events).toEqual(["SIGNAL-ABORTED"]);
+      expect(await pending).toBe("aborted:AbortError");
+      finish.resolve();
+      await waitFor(completed.promise, "handler completion after abort");
+      expect(events).toEqual(["SIGNAL-ABORTED", "WORK-COMPLETED"]);
       const outcome = await server.lugasLifecycle.shutdown();
       expect(outcome.disposalCompleted).toBe(true);
     } finally {
+      finish.resolve();
       await server.lugasLifecycle.shutdown();
     }
   });

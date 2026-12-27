@@ -62,7 +62,7 @@ function stageAndInstall(): string {
 function tsc(consumerDir: string, config: string): { status: number; output: string } {
   const result = Bun.spawnSync([process.execPath, TSC, "-p", join(consumerDir, config)], { cwd: consumerDir, stdout: "pipe", stderr: "pipe" });
   return {
-    status: result.exitCode,
+    status: result.exitCode ?? 1,
     output: `${new TextDecoder().decode(result.stdout)}\n${new TextDecoder().decode(result.stderr)}`,
   };
 }

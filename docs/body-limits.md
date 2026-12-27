@@ -19,9 +19,9 @@ const server = app.serve({ port: 3000, maxRequestBodySize: 1024 * 1024 });
 
 This is a named, typed field of the serve options (`SafeServeOptions`). When it is not supplied, Bun's own runtime default applies at the transport layer.
 
-## Observed transport rejection (pinned behavior, Bun 1.4.x)
+## Observed transport rejection
 
-The ceiling is enforced by Bun **while consuming the body**, before Lugas parses, validates, or routes the request to a handler. On the supported Bun 1.4.x line this rejection is observed — and pinned by `tests/security/body-limits.test.ts` — as:
+The ceiling is enforced by Bun **while consuming the body**, before Lugas parses, validates, or routes the request to a handler. This was observed on Bun 1.4.0 and is checked by `tests/security/body-limits.test.ts` on the [CI runtime matrix](compatibility.md):
 
 - **status `413` with an empty body**;
 - **inclusive boundary:** a body of exactly `maxRequestBodySize` bytes is accepted; a larger body is rejected;

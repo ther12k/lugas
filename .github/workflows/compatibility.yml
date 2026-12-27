@@ -20,7 +20,7 @@ jobs:
         # runner that actually schedules. macOS is no longer matrix-verified
         # and is no longer claimed as supported.
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
-        bun: ["1.4.0", "1.4.x"]
+        bun: ["1.4.0", "1.5.0"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -31,7 +31,7 @@ jobs:
       - name: Build library and browser artifacts
         run: bun run build
       # M6-006-EH (#294): record the EXACT resolved Bun version and runner
-      # identity per cell so "latest patch" has a concrete audited value.
+      # identity per cell so version and platform claims have audited values.
       # Portable across bash/pwsh runners: write via the Actions expression,
       # not shell interpolation of $SUMMARY (null on Windows pwsh).
       - run: echo "cell bun=$(bun --version) os=${{ runner.os }} arch=${{ runner.arch }}" >> "$GITHUB_STEP_SUMMARY"
@@ -40,6 +40,9 @@ jobs:
       - run: bun run verify:compatibility-report
       - run: bun run typecheck
       - run: bun test tests/unit/ tests/conformance/ tests/static/
+      - name: HTTP/2 rejection on the compatibility floor
+        if: matrix.bun == '1.4.0' && matrix.os == 'ubuntu-latest'
+        run: bun test tests/integration/http2-production.test.ts
       # M6-006-EH (#294): CLI is process/spawn-heavy — verify it per platform.
       - run: bun test tests/cli/ --timeout 30000
       - run: bun test tests/security/ --timeout 30000
