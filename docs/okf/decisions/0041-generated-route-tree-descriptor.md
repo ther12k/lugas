@@ -44,10 +44,12 @@ Hand-written ratios reproduce ADR-0039: ~10% selected 0.79–1.00× explicit,
 25% 0.90–1.26×, 50% 1.01–1.42×, 100% 1.08–1.52×. The generated-module
 import was then measured separately (`--subset --generated`, descriptor
 rendered by the real generator and imported as user code imports it):
-importing the descriptor adds instantiations over the inline form —
-1,000-route contract at 100 selected 1.23× explicit (inline 1.00×), 250
-selected 1.39× (inline 1.26×), full tree 1.56× (inline 1.52×); 100-route
-contract at 10 selected 1.11×. The bounded subset story for generated
+importing the descriptor adds instantiations over the inline form.
+Selection is restricted to explicit-method routes the CLI can emit (bare
+native `Response` fixture routes are manifest `*` rows): 1,000-route
+contract at 100 selected 1.23× explicit (inline 1.00×), 250 selected
+1.39× (inline 1.26×), all 896 representable routes 1.55×; 100-route
+contract at 10 selected 1.15×. The bounded subset story for generated
 descriptors is therefore ~10% of a large contract within the 1.25× budget;
 larger shares must be measured on the actual descriptor. The 1.25×
 full-tree budget from ADR-0039 is still not met at 500–1,000 routes, so

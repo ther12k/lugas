@@ -6,6 +6,12 @@
  *
  * Usage: bun run scripts/benchmark-route-tree-types.ts [--smoke | --subset] [--generated]
  *
+ * --generated renders the descriptor with the real client-tree generator
+ * (ADR-0041) into a sibling module and imports it; selection is restricted
+ * to explicit-method routes the CLI can emit (bare Response routes are
+ * manifest "*" rows), so the 100% cell selects every representable route,
+ * not every contract route.
+ *
  * --subset measures the opt-in case ADR-0039 recommends: the contract keeps
  * all 25/100/500/1,000 routes, but the descriptor (and, for a fair
  * comparison, the explicit ReturnType probes) select only a deterministic
@@ -37,10 +43,11 @@ function compiler(args: string[]): string {
 function fixture(size: number) {
   const name = `app-${size}`;
   const source = readFileSync(join(root, "tests/type-performance/fixtures", `${name}.ts`), "utf8");
-  // Match the deterministic generator's two route forms: native Response
-  // (GET) and a method map with a single verb. Fail closed on format drift.
+  // Match the deterministic generator's two route forms: bare native
+  // Response (manifest "*", contract GET, not generator-representable) and
+  // a method map with a single explicit verb. Fail closed on format drift.
   const routes = [...source.matchAll(/^    "(\/res\d+(?:\/:id\d+)?)": (?:new Response\(|\{\r?\n      (GET|POST|PUT|PATCH|DELETE): route\()/gm)]
-    .map(([, path, verb]) => ({ path: path!, verb: (verb ?? "GET").toLowerCase() }));
+    .map(([, path, verb]) => ({ path: path!, verb: (verb ?? "GET").toLowerCase(), explicit: verb !== undefined }));
   if (routes.length !== size || new Set(routes.map(({ path }) => path)).size !== size) {
     throw new Error(`${name}: expected ${size} distinct generated routes, found ${routes.length}`);
   }
@@ -49,8 +56,8 @@ function fixture(size: number) {
 
 type Route = ReturnType<typeof fixture>["routes"][number];
 
-function subset(routes: Route[], fraction: number): Route[] {
-  const count = Math.max(1, Math.floor(routes.length * fraction));
+function subset(routes: Route[], fraction: number, total = routes.length): Route[] {
+  const count = Math.min(routes.length, Math.max(1, Math.floor(total * fraction)));
   if (count >= routes.length) return routes;
   // Stratify by route form: a plain evenly spaced stride aliases with the
   // generator's static/:param pattern and skews the mix (e.g. 1/10 param
@@ -134,7 +141,11 @@ try {
   for (const size of sizes) {
     const input = fixture(size);
     for (const fraction of fractions) {
-      const selected = subset(input.routes, fraction);
+      // Generated mode selects only routes the real CLI can emit (explicit
+      // method rows); bare Response routes are manifest "*" and rejected by
+      // --only. Explicit/tree cells stay matched on the same selected pairs.
+      const pool = generatedMode ? input.routes.filter((route) => route.explicit) : input.routes;
+      const selected = subset(pool, fraction, input.routes.length);
       const cells = new Map<Mode, { instantiations: number; check: string; total: string }>();
       for (const mode of modes) {
         if (mode === "tree" && generatedMode) {
