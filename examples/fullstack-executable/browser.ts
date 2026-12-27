@@ -79,8 +79,13 @@ if (pageDocument !== undefined && pageLocation !== undefined) {
   if (form !== null && input !== null && output !== null && list !== null) {
     const tree = createExecutableTree(pageLocation.origin);
 
+    // Generation guard: a slow earlier GET must never overwrite a
+    // newer render (e.g. the initial list landing after a submit).
+    let renderGeneration = 0;
     const renderList = async (): Promise<void> => {
+      const generation = ++renderGeneration;
       const result = await tree.api.notes.get({ query: {} });
+      if (generation !== renderGeneration) return;
       if (!result.ok) {
         list.textContent = `Could not load notes (status ${result.status}).`;
         return;

@@ -43,6 +43,12 @@ export class NoteStore {
    * `":memory:"` stays available for unit tests.
    */
   constructor(dbPath: string) {
+    // Empty/whitespace would silently open an in-memory database in
+    // bun:sqlite; refuse it so persistence can never be faked by a
+    // misconfigured path. Explicit ":memory:" remains for unit tests.
+    if (dbPath.trim() === "") {
+      throw new Error("NoteStore dbPath must not be empty (would silently open in-memory SQLite)");
+    }
     if (dbPath !== ":memory:") {
       mkdirSync(dirname(resolve(dbPath)), { recursive: true });
     }

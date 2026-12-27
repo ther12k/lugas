@@ -10,8 +10,10 @@
  * - `secureHeaders` with an explicit same-origin CSP (no inline script,
  *   no external origin) on shell, asset, API, health, and errors alike.
  * - `health: true` — GET /health (liveness) and GET /ready (readiness,
- *   200 only after the store service init settles; a store that fails
- *   to open keeps readiness at 503 instead of accepting traffic).
+ *   200 only after the store service init ping settles). A store that
+ *   cannot even open (bad DB_PATH, permissions) is a fatal startup
+ *   error before listen — the process exits instead of serving; the
+ *   503 readiness state covers an opened store whose ping fails.
  * - `logging` access entries + request ids: scalar-only fields by
  *   construction, so Authorization/Cookie/body/query values can never
  *   reach the sink (redaction proof in the tests and the AOT smoke).

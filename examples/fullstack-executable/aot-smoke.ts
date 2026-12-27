@@ -53,6 +53,8 @@ type RunningBinary = {
   readonly startupMs: number;
   readonly logs: () => string;
   readonly stop: () => Promise<void>;
+  /** Cleanup-path kill: never asserts exit 0, safe to call twice. */
+  readonly forceStop: () => Promise<void>;
 };
 
 async function startBinary(cwd: string, binaryName: string): Promise<RunningBinary> {
@@ -105,11 +107,19 @@ async function startBinary(cwd: string, binaryName: string): Promise<RunningBina
     if (proc.exitCode !== null) break;
     await Bun.sleep(10);
   }
-  assert(
-    baseUrl !== "",
-    `binary did not announce a listening URL within ${STARTUP_TIMEOUT_MS}ms; logs: ${JSON.stringify(logBuffer)}`,
-  );
-  assert(new URL(baseUrl).hostname === "127.0.0.1", "default bind must stay loopback");
+  try {
+    assert(
+      baseUrl !== "",
+      `binary did not announce a listening URL within ${STARTUP_TIMEOUT_MS}ms; logs: ${JSON.stringify(logBuffer)}`,
+    );
+    assert(new URL(baseUrl).hostname === "127.0.0.1", "default bind must stay loopback");
+  } catch (error) {
+    // Startup failure must not leak the child (it may still be alive
+    // holding the DB file / port after this process exits).
+    proc.kill("SIGKILL");
+    await proc.exited.catch(() => undefined);
+    throw error;
+  }
 
   let ready = false;
   while (Date.now() < deadline) {
@@ -125,7 +135,11 @@ async function startBinary(cwd: string, binaryName: string): Promise<RunningBina
     }
     await Bun.sleep(10);
   }
-  assert(ready, `binary did not become ready within ${STARTUP_TIMEOUT_MS}ms`);
+  if (!ready) {
+    proc.kill("SIGKILL");
+    await proc.exited.catch(() => undefined);
+    assert(ready, `binary did not become ready within ${STARTUP_TIMEOUT_MS}ms`);
+  }
   const startupMs = Math.round(performance.now() - startedAt);
 
   let stopped = false;
@@ -133,6 +147,12 @@ async function startBinary(cwd: string, binaryName: string): Promise<RunningBina
     baseUrl,
     startupMs,
     logs: () => logBuffer,
+    forceStop: async () => {
+      if (stopped) return;
+      stopped = true;
+      if (proc.exitCode === null) proc.kill("SIGKILL");
+      await Promise.race([proc.exited, Bun.sleep(EXIT_TIMEOUT_MS)]).catch(() => undefined);
+    },
     stop: async () => {
       if (stopped) return;
       stopped = true;
@@ -158,6 +178,32 @@ async function fetchNote(baseUrl: string, id: string): Promise<Note> {
   return body.note;
 }
 
+/** Post-swap runbook verification: shell + hashed asset, not just API. */
+async function verifyShellAndAsset(baseUrl: string, expectedAssetUrlPath: string): Promise<void> {
+  const shell = await boundedFetch(baseUrl, { headers: { accept: "text/html" } });
+  assert(shell.status === 200, `post-swap GET / expected 200, got ${shell.status}`);
+  assertSecureHeaders(shell, "post-swap shell");
+  const html = await shell.text();
+  assert(html.includes('id="note-form"'), "post-swap shell contains the note form");
+  const match = /src="(\/assets\/browser-[A-Za-z0-9_-]+\.js)"/.exec(html);
+  assert(match?.[1] !== undefined, "post-swap shell references a content-hashed bundle");
+  assert(
+    match[1] === expectedAssetUrlPath,
+    `post-swap asset ${match[1]} must equal pre-swap ${expectedAssetUrlPath} (same bytes)`,
+  );
+  const asset = await boundedFetch(`${baseUrl}${match[1].slice(1)}`);
+  assert(asset.status === 200, `post-swap GET ${match[1]} expected 200, got ${asset.status}`);
+  assertSecureHeaders(asset, "post-swap asset");
+  assert((await asset.text()).includes("/api/notes"), "post-swap bundle contains the API routes");
+}
+
+/** Runbook install: stage as `.next`, chmod, then atomic rename into place. */
+async function installStaged(cleanDir: string, binaryName: string, source: string): Promise<void> {
+  await copyFile(source, join(cleanDir, `${binaryName}.next`));
+  await chmod(join(cleanDir, `${binaryName}.next`), 0o755);
+  await rename(join(cleanDir, `${binaryName}.next`), join(cleanDir, binaryName));
+}
+
 async function main(): Promise<void> {
   assert(
     await Bun.file(sourceBinary).exists(),
@@ -170,6 +216,7 @@ async function main(): Promise<void> {
   const startupMs: number[] = [];
   let assetUrlPath = "";
   let assetBytes = 0;
+  let activeRun: RunningBinary | undefined;
 
   try {
     // Binary-only: the clean directory starts with exactly one file.
@@ -184,6 +231,7 @@ async function main(): Promise<void> {
 
     // --- Phase 1: first boot, full surface checks, create a note. ---
     let run = await startBinary(cleanDir, binaryName);
+    activeRun = run;
     startupMs.push(run.startupMs);
     const base = run.baseUrl;
     console.log(`binary listening on ${base} (ready in ${run.startupMs}ms)`);
@@ -275,11 +323,12 @@ async function main(): Promise<void> {
     // Rename, not copy, for the previous binary: peak disk is two
     // binaries, and this is exactly the runbook procedure.
     await rename(join(cleanDir, binaryName), join(cleanDir, `${binaryName}.prev`));
-    await copyFile(sourceBinary, join(cleanDir, binaryName));
-    await chmod(join(cleanDir, binaryName), 0o755);
+    await installStaged(cleanDir, binaryName, sourceBinary);
 
     run = await startBinary(cleanDir, binaryName);
+    activeRun = run;
     startupMs.push(run.startupMs);
+    await verifyShellAndAsset(run.baseUrl, assetUrlPath);
     const afterDeploy = await fetchNote(run.baseUrl, note.id);
     assert(
       JSON.stringify(afterDeploy) === JSON.stringify(patchedNote),
@@ -289,9 +338,14 @@ async function main(): Promise<void> {
     console.log(`phase 2 OK: deploy swap, note intact after restart (ready in ${run.startupMs}ms)`);
 
     // --- Phase 3: rollback to the previous binary, data intact. ---
-    await rename(join(cleanDir, `${binaryName}.prev`), join(cleanDir, binaryName));
+    // Rollback staging is a rename, not a copy: peak disk stays two
+    // binaries (.prev becomes .next, then atomic rename into place).
+    await rename(join(cleanDir, `${binaryName}.prev`), join(cleanDir, `${binaryName}.next`));
+    await rename(join(cleanDir, `${binaryName}.next`), join(cleanDir, binaryName));
     run = await startBinary(cleanDir, binaryName);
+    activeRun = run;
     startupMs.push(run.startupMs);
+    await verifyShellAndAsset(run.baseUrl, assetUrlPath);
     const afterRollback = await fetchNote(run.baseUrl, note.id);
     assert(
       JSON.stringify(afterRollback) === JSON.stringify(patchedNote),
@@ -304,6 +358,9 @@ async function main(): Promise<void> {
     assert(!run.logs().includes(SECRET), "rollback-run logs must not contain the secret");
     console.log(`phase 3 OK: rollback swap, note intact, delete 204 (ready in ${run.startupMs}ms)`);
   } finally {
+    // A failed assertion must not leak a running binary holding the
+    // temp dir / DB file after this process exits.
+    await activeRun?.forceStop().catch(() => undefined);
     await rm(cleanDir, { recursive: true, force: true });
   }
 

@@ -18,6 +18,24 @@ export type ExecutableServerOptions = {
   readonly assetPath: string;
 };
 
+/**
+ * The executable must never silently run on volatile storage: an empty
+ * or whitespace `DB_PATH` (or an explicit `:memory:`) would make SQLite
+ * open an in-memory database that answers /ready 200, accepts notes,
+ * and loses them all on restart. Reject it at startup instead.
+ * (`:memory:` stays available to unit tests via NoteStore directly.)
+ */
+export function parseDbPath(raw: string | undefined): string {
+  if (raw === undefined) return "./lugas-notes.db";
+  if (raw.trim() === "" || raw.trim() === ":memory:") {
+    throw new Error(
+      "DB_PATH must be a persistent SQLite file path; empty and :memory: are refused " +
+        "so notes cannot be silently lost on restart",
+    );
+  }
+  return raw;
+}
+
 function parsePort(raw: string | undefined): number {
   if (raw === undefined) return 3000;
   const port = Number(raw);
@@ -30,7 +48,7 @@ function parsePort(raw: string | undefined): number {
 export function startExecutableServer(options: ExecutableServerOptions) {
   const port = parsePort(process.env.PORT);
   const hostname = process.env.HOST ?? "127.0.0.1";
-  const dbPath = process.env.DB_PATH ?? "./lugas-notes.db";
+  const dbPath = parseDbPath(process.env.DB_PATH);
 
   const { app } = createExecutableApp({
     dbPath,

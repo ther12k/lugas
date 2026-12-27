@@ -15,9 +15,20 @@ import type { LugasLogEntry } from "../../src/index";
 import { createExecutableApp } from "./app";
 import { buildExecutableFrontend, type BuiltFrontend } from "./build";
 import { createExecutableTree, runExecutableFlow } from "./browser";
+import { parseDbPath } from "./server-core";
 import { NoteStore } from "./store";
 
 const SECRET = "unit-secret-518-do-not-log";
+
+/** Full secure-header matrix, asserted on every surface (not a subset). */
+function expectSecureHeaders(res: Response): void {
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(res.headers.get("x-frame-options")).toBe("deny");
+  expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  const csp = res.headers.get("content-security-policy") ?? "";
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).not.toContain("unsafe-eval");
+}
 
 let workDir = "";
 let built: BuiltFrontend;
@@ -72,12 +83,14 @@ describe("fullstack-executable: embedded-shape shell + hashed asset", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type") ?? "").toContain("text/html");
       expect(res.headers.get("cache-control") ?? "").toContain("no-cache");
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(res.headers.get("x-frame-options")).toBe("deny");
-      expect(res.headers.get("content-security-policy") ?? "").toContain("default-src 'self'");
+      expectSecureHeaders(res);
       const html = await res.text();
       expect(html).toContain('id="note-form"');
+      expect(html).toContain('id="note-title"');
+      expect(html).toContain('id="note-output"');
+      expect(html).toContain('id="note-list"');
       expect(html).toContain('name="viewport"');
+      expect(html).toContain("@media (max-width: 40rem)");
       expect(html).toContain(`src="${built.assetUrlPath}"`);
       expect(html).not.toContain("__LUGAS_ASSET_PATH__");
     }
@@ -88,15 +101,19 @@ describe("fullstack-executable: embedded-shape shell + hashed asset", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type") ?? "").toContain("javascript");
     expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expectSecureHeaders(res);
     const js = await res.text();
     expect(js).toContain("/api/notes");
     expect(js).toContain("note-form");
+    expect(js).toContain("note-title");
+    expect(js).toContain("note-output");
+    expect(js).toContain("note-list");
   });
 
   test("API misses stay JSON 404, never the shell (even with HTML Accept)", async () => {
     const res = await fetch(`${origin}/api/missing`, { headers: { accept: "text/html" } });
     expect(res.status).toBe(404);
+    expectSecureHeaders(res);
     expect(res.headers.get("content-type") ?? "").toContain("application/problem+json");
     const body = (await res.json()) as { code?: string };
     expect(body.code).toBe("NOT_FOUND");
@@ -105,11 +122,16 @@ describe("fullstack-executable: embedded-shape shell + hashed asset", () => {
   test("health and readiness answer with secure headers", async () => {
     const health = await fetch(`${origin}/health`);
     expect(health.status).toBe(200);
+    expectSecureHeaders(health);
     expect(((await health.json()) as { status: string }).status).toBe("ok");
     const ready = await fetch(`${origin}/ready`);
     expect(ready.status).toBe(200);
     expect(((await ready.json()) as { status: string }).status).toBe("ready");
-    expect(ready.headers.get("x-content-type-options")).toBe("nosniff");
+    expectSecureHeaders(ready);
+    const api = await fetch(`${origin}/api/notes`);
+    expect(api.status).toBe(200);
+    expectSecureHeaders(api);
+    await api.text();
   });
 });
 
@@ -142,6 +164,16 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     expect(second.get(note.id)).toEqual(note);
     expect(second.ping()).toBe(true);
     second.close();
+  });
+
+  test("empty/whitespace/:memory: DB_PATH is refused, never silent in-memory", () => {
+    expect(parseDbPath(undefined)).toBe("./lugas-notes.db");
+    expect(parseDbPath("./data/notes.db")).toBe("./data/notes.db");
+    for (const bad of ["", "   ", ":memory:", " :memory: "]) {
+      expect(() => parseDbPath(bad)).toThrow(/DB_PATH/);
+    }
+    expect(() => new NoteStore("")).toThrow(/must not be empty/);
+    expect(() => new NoteStore("  ")).toThrow(/must not be empty/);
   });
 });
 

@@ -43,7 +43,11 @@ bun test examples/fullstack-executable/fullstack-executable.test.ts
 
 Environment: `PORT` (default `3000`, `0` = ephemeral), `HOST` (default
 `127.0.0.1`), `DB_PATH` (default `./lugas-notes.db`, parent directory
-created if needed).
+created if needed). An empty/whitespace or `:memory:` `DB_PATH` is
+refused at startup — the executable never silently runs on volatile
+in-memory storage that would lose notes on restart. A `DB_PATH` that
+cannot be opened (permissions, bad path) is a fatal startup error
+before listen; `/ready` 503 covers an opened store failing its ping.
 
 ## What is proven where
 
@@ -86,18 +90,26 @@ mv lugas-fullstack-executable.next lugas-fullstack-executable   # atomic swap
 PORT=3000 DB_PATH=./data/notes.db ./lugas-fullstack-executable &
 curl -fsS http://127.0.0.1:3000/ready                            # expect {"status":"ready"}
 curl -fsS http://127.0.0.1:3000/api/notes                        # data intact
+curl -fsS http://127.0.0.1:3000/ | grep -o '/assets/browser-[^"]*\.js'  # shell + hashed asset
+curl -fsS "http://127.0.0.1:3000$(curl -fsS http://127.0.0.1:3000/ | grep -o '/assets/browser-[^"]*\.js' | head -1)" >/dev/null  # asset serves
 
-# Rollback (stop the new binary first: SIGTERM, wait for exit 0)
-mv lugas-fullstack-executable.prev lugas-fullstack-executable
+# Rollback (stop the new binary first: SIGTERM, wait for exit)
+mv lugas-fullstack-executable.prev lugas-fullstack-executable.next
+mv lugas-fullstack-executable.next lugas-fullstack-executable   # atomic swap
 PORT=3000 DB_PATH=./data/notes.db ./lugas-fullstack-executable &
 curl -fsS http://127.0.0.1:3000/ready
+curl -fsS http://127.0.0.1:3000/api/notes                        # data intact
+curl -fsS http://127.0.0.1:3000/ | grep -o '/assets/browser-[^"]*\.js'  # shell + hashed asset
 ```
 
 Rules that keep this safe:
 
 - **Stop before swap** when replacing a running binary on disk (the
-  smoke stops, swaps, starts). SIGTERM drains and closes the store;
-  exit code 0 means the WAL checkpointed cleanly.
+  smoke stops, swaps, starts). SIGTERM drains and closes the store,
+  but exit code 0 alone is **not** proof the WAL checkpointed (a
+  shutdown deadline can expire with disposal incomplete): the proof
+  is the post-swap verification below — `/ready` 200 and the pre-swap
+  notes returned byte-identical after restart.
 - **Never delete `DB_PATH` (or its `-wal`/`-shm` siblings) during a
   swap.** Back it up by copying all three files while stopped, or use
   SQLite's online backup; a lone `.db` copy taken mid-write can miss
@@ -106,7 +118,9 @@ Rules that keep this safe:
   and additive; an older binary reopening a newer file runs no
   destructive step. A future migration that drops/renames columns
   breaks rollback compatibility and must ship with its own note here.
-- **Verify after every swap**: `/ready` 200, `/api/notes` returns the
-  pre-swap data, `/` serves the shell referencing the new hashed
-  asset. If `/ready` stays 503, the store failed its init ping —
-  check `DB_PATH` permissions before touching the binary.
+- **Verify after every swap** (the smoke asserts exactly this in both
+  phases): `/ready` 200, `/api/notes` returns the pre-swap data, `/`
+  serves the shell referencing the hashed asset, and that asset URL
+  itself serves 200. If the process exits before listening, the store
+  could not open — check `DB_PATH`; if `/ready` stays 503, the opened
+  store failed its init ping.
