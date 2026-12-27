@@ -44,3 +44,8 @@ Disjoint from PR #514/#515/#520/#521 files.
 - Short smoke numbers are not evidence; >=3-session repeatability still open in #519.
 - Validated-POST/streaming/CRUD scenarios remain #519/#494 scope.
 - Publish HOLD. Merge only Dot+Gemini/Astra >=95 exact head + CI green.
+
+## Astra R1 (82/100 FAIL, 3 P2) fix round
+- Raw server now development:false + GET-only /static (POST /static 404 both sides, probed).
+- /json vs /async bodies distinct (kind field) so wrong-route samples fail exact contract.
+- Overhead summary archived in results.json `summary[]`, not only printed.

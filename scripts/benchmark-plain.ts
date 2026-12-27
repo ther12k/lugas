@@ -101,7 +101,8 @@ async function measure(
 }
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
-const okJson = () => new Response(JSON.stringify({ ok: true }), { headers: JSON_HEADERS });
+const okJson = (kind: "json" | "async") =>
+  new Response(JSON.stringify({ ok: true, kind }), { headers: JSON_HEADERS });
 
 type BenchServer = { url: string; stop: () => void };
 
@@ -113,10 +114,11 @@ type BenchServer = { url: string; stop: () => void };
 export function rawBunApp(): BenchServer {
   const server = Bun.serve({
     port: 0,
+    development: false,
     routes: {
-      "/static": new Response("static"),
-      "/json": { GET: () => okJson() },
-      "/async": { GET: async () => okJson() },
+      "/static": { GET: new Response("static") },
+      "/json": { GET: () => okJson("json") },
+      "/async": { GET: async () => okJson("async") },
       "/params/:id": {
         GET: (req) => new Response(JSON.stringify({ id: req.params.id }), { headers: JSON_HEADERS }),
       },
@@ -133,8 +135,8 @@ export function lugasApp(): BenchServer {
   const app = defineApp({
     routes: {
       "/static": { GET: new Response("static") },
-      "/json": { GET: route({ handler: () => okJson() }) },
-      "/async": { GET: route({ handler: async () => okJson() }) },
+      "/json": { GET: route({ handler: () => okJson("json") }) },
+      "/async": { GET: route({ handler: async () => okJson("async") }) },
       "/params/:id": {
         GET: route({
           handler: ({ params }: { params: Record<string, string> }) =>
@@ -150,8 +152,8 @@ export function lugasApp(): BenchServer {
 /** Every scenario measured on both sides, with its exact-body contract. */
 export const PLAIN_SCENARIOS = [
   { scenario: "plain-static", path: "/static", expected: { status: 200, bodyEquals: "static" } },
-  { scenario: "plain-json", path: "/json", expected: { status: 200, bodyEquals: '{"ok":true}' } },
-  { scenario: "plain-async", path: "/async", expected: { status: 200, bodyEquals: '{"ok":true}' } },
+  { scenario: "plain-json", path: "/json", expected: { status: 200, bodyEquals: '{"ok":true,"kind":"json"}' } },
+  { scenario: "plain-async", path: "/async", expected: { status: 200, bodyEquals: '{"ok":true,"kind":"async"}' } },
   { scenario: "plain-params", path: "/params/42", expected: { status: 200, bodyEquals: '{"id":"42"}' } },
 ] as const satisfies readonly { scenario: string; path: string; expected: Expectation }[];
 
@@ -168,6 +170,13 @@ export async function assertRoutingEquivalence(): Promise<void> {
       await res.text();
       if (res.status !== 404) {
         throw new Error(`benchmark routing equivalence violated: ${label} unknown path status ${res.status} != 404`);
+      }
+      const wrongMethod = await fetch(new URL("/static", url), { method: "POST" });
+      await wrongMethod.text();
+      if (wrongMethod.status !== 404) {
+        throw new Error(
+          `benchmark routing equivalence violated: ${label} POST /static status ${wrongMethod.status} != 404`,
+        );
       }
     } finally {
       stop();
@@ -228,6 +237,16 @@ async function main() {
   console.log("| scenario | framework | median rps | median p50 µs | median p99 µs |");
   console.log("|---|---|---|---|---|");
 
+  const summary: {
+    scenario: string;
+    rawMedianRps: number;
+    lugasMedianRps: number;
+    overheadPct: number | null;
+    rawMedianP50us: number;
+    lugasMedianP50us: number;
+    rawMedianP99us: number;
+    lugasMedianP99us: number;
+  }[] = [];
   for (const { scenario: scenarioId } of PLAIN_SCENARIOS) {
     const raw = results.find((r) => r.scenario === scenarioId && r.framework === "raw-bun");
     const lg = results.find((r) => r.scenario === scenarioId && r.framework === "lugas");
@@ -241,6 +260,16 @@ async function main() {
     console.log(
       `| ${scenarioId} | lugas | ${lgRps} | ${median(lg.samples.map((x) => x.p50us))} | ${median(lg.samples.map((x) => x.p99us))} | — overhead: ${overheadPct}% |`,
     );
+    summary.push({
+      scenario: scenarioId,
+      rawMedianRps: rawRps,
+      lugasMedianRps: lgRps,
+      overheadPct: rawRps > 0 ? Number((((rawRps - lgRps) / rawRps) * 100).toFixed(1)) : null,
+      rawMedianP50us: median(raw.samples.map((x) => x.p50us)),
+      lugasMedianP50us: median(lg.samples.map((x) => x.p50us)),
+      rawMedianP99us: median(raw.samples.map((x) => x.p99us)),
+      lugasMedianP99us: median(lg.samples.map((x) => x.p99us)),
+    });
   }
 
   // Archive — skipped under LUGAS_BENCH_NO_ARCHIVE (short smoke runs from the
@@ -251,7 +280,7 @@ async function main() {
     return;
   }
   env.loadAverageAfter = [...loadavg()];
-  writeFileSync(resolve(RESULTS_DIR, "results.json"), JSON.stringify({ env, results }, null, 2));
+  writeFileSync(resolve(RESULTS_DIR, "results.json"), JSON.stringify({ env, results, summary }, null, 2));
   console.log(`\nRaw data archived to ${RESULTS_DIR}/results.json`);
 }
 
