@@ -6,6 +6,7 @@
  * app restart (new store instance on the same file). The compiled
  * binary half is `aot-smoke.ts`, run in CI on Bun 1.5.
  */
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -164,6 +165,51 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     expect(second.get(note.id)).toEqual(note);
     expect(second.ping()).toBe(true);
     second.close();
+  });
+
+  test("incompatible pre-existing notes table fails closed, never stamped migrated (Dot P2 #528)", () => {
+    for (const stamped of [0, 1]) {
+      const path = join(workDir, `incompatible-${stamped}.db`);
+      const raw = new Database(path, { create: true });
+      raw.run("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+      raw.run(`PRAGMA user_version = ${stamped}`);
+      raw.close();
+      // Constructor throws => app never starts => /ready can never
+      // answer 200 over a schema whose API queries would 500.
+      expect(() => new NoteStore(path)).toThrow(/incompatible notes schema/);
+      const check = new Database(path);
+      const row = check.query("PRAGMA user_version").get() as { user_version: number };
+      // Unstamped stays unstamped; a false stamp is not "repaired" into
+      // a silent destructive migration either.
+      expect(row.user_version).toBe(stamped);
+      check.close();
+    }
+    // Nullable title / missing column variants are equally incompatible.
+    const nullable = join(workDir, "incompatible-nullable.db");
+    const rawNullable = new Database(nullable, { create: true });
+    rawNullable.run(
+      "CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT, done INTEGER NOT NULL, created_at TEXT NOT NULL)",
+    );
+    rawNullable.close();
+    expect(() => new NoteStore(nullable)).toThrow(/notes\.title must be NOT NULL/);
+  });
+
+  test("compatible pre-existing notes table with data is adopted, not recreated", () => {
+    const path = join(workDir, "compatible.db");
+    const raw = new Database(path, { create: true });
+    raw.run(
+      `CREATE TABLE notes (
+         id TEXT PRIMARY KEY, title TEXT NOT NULL,
+         done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+         created_at TEXT NOT NULL, extra TEXT)`,
+    );
+    raw.run("INSERT INTO notes (id, title, done, created_at) VALUES ('n1', 'kept', 1, '2026-12-27T00:00:00.000Z')");
+    raw.close();
+    const store = new NoteStore(path);
+    expect(store.ping()).toBe(true);
+    expect(store.get("n1")?.title).toBe("kept");
+    expect(store.create("new note").title).toBe("new note");
+    store.close();
   });
 
   test("empty/whitespace/:memory: DB_PATH is refused, never silent in-memory", () => {

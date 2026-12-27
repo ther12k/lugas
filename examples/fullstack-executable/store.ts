@@ -28,6 +28,35 @@ type NoteRow = {
 
 const SCHEMA_VERSION = 1;
 
+type ColumnInfo = {
+  readonly name: string;
+  readonly type: string;
+  readonly notnull: number;
+  readonly dflt_value: string | null;
+  readonly pk: number;
+};
+
+/**
+ * Required `notes` columns. Extra columns are tolerated only when an
+ * INSERT naming just these four can still succeed (nullable or
+ * defaulted), so a newer binary's additive schema stays readable by
+ * this one on rollback — but a pre-existing incompatible table (wrong
+ * names/types, nullable title, non-PK id, …) must fail closed here,
+ * never be stamped migrated and reported ready while every API query
+ * 500s (Dot P2, PR #528).
+ */
+const REQUIRED_COLUMNS: ReadonlyArray<{
+  readonly name: string;
+  readonly typeIncludes: string;
+  readonly notNull: boolean;
+  readonly primaryKey?: boolean;
+}> = [
+  { name: "id", typeIncludes: "TEXT", notNull: false, primaryKey: true },
+  { name: "title", typeIncludes: "TEXT", notNull: true },
+  { name: "done", typeIncludes: "INT", notNull: true },
+  { name: "created_at", typeIncludes: "TEXT", notNull: true },
+];
+
 function toNote(row: NoteRow): ExecutableNote {
   return { id: row.id, title: row.title, done: row.done !== 0, createdAt: row.created_at };
 }
@@ -60,12 +89,66 @@ export class NoteStore {
     this.#db.run("PRAGMA synchronous = FULL");
     this.#db.run("PRAGMA foreign_keys = ON");
     this.#db.run("PRAGMA busy_timeout = 5000");
-    this.#migrate();
+    try {
+      this.#migrate();
+    } catch (error) {
+      // Fail closed without leaking the open handle: an incompatible
+      // pre-existing schema must never reach readiness.
+      this.#closed = true;
+      this.#db.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Validates the actual `notes` schema. Returns a problem description,
+   * or null when every query this store issues can run against it.
+   */
+  #schemaProblem(): string | null {
+    const master = this.#db
+      .query("SELECT type FROM sqlite_master WHERE name = 'notes'")
+      .get() as { type: string } | null;
+    if (master === null) return "notes table is missing";
+    if (master.type !== "table") return `notes is a ${master.type}, not a table`;
+    const columns = this.#db.query("PRAGMA table_info(notes)").all() as ColumnInfo[];
+    const byName = new Map(columns.map((column) => [column.name, column]));
+    for (const required of REQUIRED_COLUMNS) {
+      const column = byName.get(required.name);
+      if (column === undefined) return `notes.${required.name} column is missing`;
+      if (!column.type.toUpperCase().includes(required.typeIncludes)) {
+        return `notes.${required.name} has type ${column.type || "(none)"}, expected ${required.typeIncludes}`;
+      }
+      if (required.notNull && column.notnull !== 1) {
+        return `notes.${required.name} must be NOT NULL`;
+      }
+      if (required.primaryKey === true && column.pk !== 1) {
+        return `notes.${required.name} must be the primary key`;
+      }
+    }
+    for (const column of columns) {
+      const known = REQUIRED_COLUMNS.some((required) => required.name === column.name);
+      if (!known && column.notnull === 1 && column.dflt_value === null) {
+        return `notes.${column.name} is NOT NULL without a default; inserts would fail`;
+      }
+    }
+    return null;
+  }
+
+  #assertSchema(): void {
+    const problem = this.#schemaProblem();
+    if (problem !== null) {
+      throw new Error(`incompatible notes schema: ${problem}; refusing to mark migrated or ready`);
+    }
   }
 
   #migrate(): void {
     const row = this.#db.query("PRAGMA user_version").get() as { user_version: number };
-    if (row.user_version >= SCHEMA_VERSION) return;
+    if (row.user_version >= SCHEMA_VERSION) {
+      // Already stamped migrated (possibly by another binary): the
+      // stamp alone proves nothing — validate before readiness.
+      this.#assertSchema();
+      return;
+    }
     this.#db.transaction(() => {
       this.#db.run(
         `CREATE TABLE IF NOT EXISTS notes (
@@ -75,16 +158,23 @@ export class NoteStore {
            created_at TEXT NOT NULL
          )`,
       );
+      // CREATE IF NOT EXISTS is a no-op over a pre-existing incompatible
+      // table; validate BEFORE stamping user_version so a bad schema is
+      // never recorded as migrated.
+      this.#assertSchema();
       this.#db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     })();
   }
 
-  /** Readiness probe: schema present and the file answers a real query. */
+  /** Readiness probe: schema compatible and the file answers a real query. */
   ping(): boolean {
-    const row = this.#db
-      .query("SELECT count(*) AS c FROM sqlite_master WHERE type = 'table' AND name = 'notes'")
-      .get() as { c: number };
-    return row.c === 1;
+    try {
+      if (this.#schemaProblem() !== null) return false;
+      this.#db.query("SELECT id, title, done, created_at FROM notes LIMIT 0").all();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   journalMode(): string {
