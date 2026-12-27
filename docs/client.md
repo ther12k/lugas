@@ -202,7 +202,9 @@ These cover *client-side* faults. An HTTP error response (`4xx`/`5xx`) is **not*
 
 `lugas/client` itself is platform-neutral. When the caller runs on Bun and
 needs an isolated connection pool, a proxy, or per-session TLS settings, opt
-in explicitly with `bunFetchSession()` from `lugas/client/bun` (Bun >= 1.4.3)
+in explicitly with `bunFetchSession()` from `lugas/client/bun` (minimum Bun
+**1.4.3** within the [supported range](./compatibility.md#feature-floors);
+primary Bun **1.5.0**)
 and hand its `fetch` to `createClient`:
 
 ```ts

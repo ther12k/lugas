@@ -2,7 +2,9 @@
 title: "Typed client"
 description: "Browser-safe end-to-end typed calls with per-status results."
 ---
-`lugas/client` turns your **application type** into a browser-safe HTTP client. There is no code generation, no runtime `Proxy`, and no object-tree RPC façade: the client uses explicit method calls with path strings, checked against the contract your routes already declare.
+`lugas/client` turns your **application type** into a browser-safe HTTP client without code generation or a runtime `Proxy`. Explicit method calls with path strings are the canonical API. For dot autocomplete, an opt-in `routeTree()` façade binds selected path/verb pairs to that same client.
+
+> **Availability:** `routeTree()` is in the unpublished beta.9 candidate and `main`, not in beta.8. `bunFetchSession()` is unreleased (`main` only). See [version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md).
 
 ## From app type to client
 
@@ -43,6 +45,45 @@ const r3 = await api.post("/invoices", {
 ```
 
 Unsupported paths and methods are **compile errors** — `api.get("/nope")` does not type-check. For genuinely dynamic calls there is a typed escape hatch, `api.request(method, path)`, which returns the raw `Response` and never weakens the canonical methods.
+
+## Optional route tree
+
+**Availability:** beta.9 candidate and `main` only. On beta.8, use the explicit `createClient()` methods above.
+
+```ts
+import { createClient, routeTree } from "lugas/client";
+import type { API } from "./shared-contract";
+
+const client = createClient<API>({ baseUrl: "https://api.example.com" });
+const api = routeTree(client, {
+  "/health": ["get"],
+  "/notes": ["post"],
+  "/notes/:id": ["get", "patch"],
+} as const);
+
+const headers = { authorization: "Bearer token" };
+await api.health.get();
+const created = await api.notes.post({ headers, body: { title: "My note" } });
+if (created.status === 201) {
+  const note = api.notes({ id: created.data.note.id });
+  await note.get({ headers });
+  await note.patch({ headers, body: { title: "Updated note" } });
+}
+```
+
+The descriptor maps concrete literal paths to non-empty readonly tuples of unique lowercase verbs. The typed tree exposes only concrete, required descriptor paths with a possible verb list. Each pair also needs a concrete path and a concrete verb (or `ALL`) in `API`. A contract index signature or open template-literal pattern, such as `/feature/${string}` for paths or `P${string}` for method keys, does not prove a particular route or method is registered. Use the explicit client for pattern-only contracts: its types accept matches to the contract's pattern, but that is not proof that a given match is registered.
+
+If the contract or a path's method map is a union, a verb must be available in every variant. `ALL` covers only absent method keys: an optional override, a `never`-valued override, or an index signature matching the requested verb blocks the fallback. Within a union method map, a specific override must be required in every variant; otherwise the canonical lookup can miss the override or the fallback.
+
+JavaScript callers get construction-time validation of the descriptor's shape and syntax, but the server contract is erased at runtime and cannot be checked there. A path key has only one value in an object: TypeScript rejects duplicate literal keys, but JavaScript overwrites them before `routeTree()` can see them. Put all selected verbs for a path in one list.
+
+Keep the verb lists immutable: pass fresh inline or `as const` tuples and don't mutate them, or freeze them if shared. TypeScript's `readonly` is not a runtime freeze. Mutating a tuple through a mutable alias before construction is unsupported and can leave a typed leaf absent. `routeTree()` snapshots the lists at construction without freezing caller-owned arrays; later mutation cannot change an existing tree.
+
+A static segment is an enumerable property. A `:param` makes its parent callable; that node can also have static children and verb properties. Each call binds one string param, so `/orgs/:orgId/notes/:id` becomes `api.orgs({ orgId }).notes({ id })`. Pass `query`, `headers`, `body`, and `init` at the leaf as usual, but not `params`. The canonical client still handles URL encoding, transport, and the same discriminated result. Register `"/"` to install verb properties directly on the root.
+
+Construction throws a `routeTree():` error for malformed descriptors, including wildcard paths, empty segments, trailing slashes (except `"/"`), and two differently named parameter siblings (such as `/a/:id` and `/a/:slug`). The seven lowercase verbs (`get`, `post`, `put`, `patch`, `delete`, `head`, `options`) are reserved as method names and cannot be static segments. A static `then` segment is allowed unless it becomes callable (e.g. `/then/:id`), which would make its parent look like a Promise. Use the explicit client for routes the façade cannot represent.
+
+Eden Treaty builds a Proxy tree from Elysia's app type without requiring a route list. Lugas offers similarly short call sites but requires a path **and verb** list in exchange for plain, enumerable nodes with no Proxy or runtime discovery. Both Lugas client styles use the same validator-agnostic Standard Schema contract and return the same status-discriminated results. Use the tree for selected groups of routes, not as a default for large APIs: registering all routes in the 1,000-route fixture took 1.52× as many TypeScript instantiations as explicit calls for the same pairs, while measured stratified subsets of about a tenth of the contract were near or below explicit cost for the selected pairs (0.79–1.00× across 25–1,000-route fixtures, one sample per cell) ([ADR-0039 measurements](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0039-explicit-route-tree-facade.md#type-cost)). Coverage share alone does not bound the cost — selection composition matters — so measure a large descriptor before adopting it. Prefer the explicit client for broad coverage.
 
 ## Headers: the declared schema is the only channel
 
@@ -96,19 +137,21 @@ What `result.data` says is **wire truth**, derived from the server handler's `js
 
 ### Framework-generated failures in the union
 
+The 1 MiB default parser budget and the JSON-schema `413` branch described here apply to the beta.9 candidate and `main`, not beta.8.
+
 The union is not only handler and guard outcomes. Routes that **declare schemas** can be rejected by the framework before any handler runs, and those outcomes are part of the contract:
 
 | Route declares… | Added to the union |
 |---|---|
 | any schema slot (`params`, `query`, `headers`, `body`) | `422` `VALIDATION_FAILED` |
-| a `body` schema (JSON) | `415` `UNSUPPORTED_MEDIA_TYPE`, `400` `MALFORMED_JSON` |
+| a `body` schema (JSON) | `415` `UNSUPPORTED_MEDIA_TYPE`, `400` `MALFORMED_JSON`, `413` `BODY_BUDGET_EXCEEDED` |
 | a [`form()`](/lugas/uploads/) body | `415` `UNSUPPORTED_MEDIA_TYPE`, `400` `MALFORMED_MULTIPART`, `413` `FORM_LIMIT_EXCEEDED`/`BODY_BUDGET_EXCEEDED` (Problem body) |
 
 Each failure branch carries the Problem Details document the framework emits (`code` is the literal failure kind, `issues` the normalized validation issues). Routes that declare no schemas gain nothing.
 
 Two honest boundaries:
 
-- **413 is not in the union for JSON-schema routes.** Whether a body budget applies (route `budget`, app default, serve ceiling) is runtime configuration, and an out-of-union status still arrives safely: the runtime branch follows the actual response, and the result always carries `status`, the decoded payload slot, and `response`.
+- **413 is in the union for JSON-schema routes.** A framework-parsed body always has an effective [parser budget](https://github.com/ther12k/lugas/blob/main/docs/body-limits.md) (route `budget`, app `bodyBudget`, or the 1 MiB default), so budget rejection is a declared-capability outcome; only the budget value is runtime configuration. As with multipart, the payload is absentable because Bun's transport ceiling can bare-413 first.
 - **The transport ceiling can bare-413 `form()` routes too.** Lugas-level 413s (`FORM_LIMIT_EXCEEDED`, `BODY_BUDGET_EXCEEDED`) always carry a Problem body, but Bun's `maxRequestBodySize` can reject the same request before the framework sees it — empty body, no Problem document. The multipart `413` branch therefore types its payload as **absentable** (`…ProblemBody | undefined`): narrow before reading Problem fields, and never assume `status: 413` alone identifies the rejection's origin. The decoder never manufactures a body. That rejection is Bun's alone, so it carries no CORS headers either — a cross-origin browser caller cannot read it and gets a failed request rather than a `413`.
 
 ### Multipart uploads through the typed client
@@ -144,6 +187,44 @@ The client's own failures are typed classes, distinct from HTTP failures:
 | `ClientDecodeError` | The response body cannot be parsed per the media-type policy. |
 
 These cover *client-side* faults. An HTTP error response (`4xx`/`5xx`) is **not** an exception — it is the `ok: false` branch. Redaction and parsing rules for error bodies are specified in [`client-error-semantics.md`](/lugas/client-error-semantics/).
+
+## Bun server-side sessions (`lugas/client/bun`)
+
+**Availability:** `main` only (unreleased); the subpath is absent from the beta.9 candidate and beta.8.
+
+`lugas/client` itself is platform-neutral. When the caller runs on Bun and
+needs an isolated connection pool, a proxy, or per-session TLS settings, opt
+in explicitly with `bunFetchSession()` from `lugas/client/bun` (minimum Bun
+**1.4.3** within the [supported range](/lugas/compatibility/#feature-floors);
+primary Bun **1.5.0**)
+and hand its `fetch` to `createClient`:
+
+```ts
+import { createClient } from "lugas/client";
+import { bunFetchSession } from "lugas/client/bun";
+
+const session = bunFetchSession({
+  keepAlive: { idleTimeout: 30, maxIdleSockets: 16 },
+  // proxy: { url: "http://127.0.0.1:3128" },
+  // tls: { ca: caPem },
+});
+const client = createClient({ baseUrl: "https://api.example.com", fetch: session.fetch });
+// On shutdown: session.close(); — drops idle sockets, session stays usable.
+```
+
+Sessions never share connections with plain `fetch` or each other. If
+`Bun.FetchSession` is unavailable (older Bun, non-Bun runtime),
+`bunFetchSession()` throws instead of silently falling back to the global
+fetch, so pool/proxy/TLS isolation is never quietly lost. The browser
+artifact (`lugas/client/browser`) does not include this subpath.
+
+Validation is split, deliberately: Lugas checks the options shape it
+owns (`keepAlive` bounds, `proxy` URL, non-empty `unix`) and throws a
+`bunFetchSession():` diagnostic for those before any request. `tls`
+fields and any other keys are passed through to the native
+`Bun.FetchSession` constructor — their validation is Bun's, so
+malformed values there surface as native errors, not Lugas
+diagnostics.
 
 ## Running in the browser without a bundler
 

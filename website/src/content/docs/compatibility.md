@@ -2,25 +2,26 @@
 title: "Compatibility"
 description: "Supported Bun, TypeScript, validator, and platform combinations."
 ---
-This table is generated from CI results (`compatibility.yml`) run against
-`main` and every release candidate — the six-cell matrix was green on
-`1e96d14`, the source commit of the published `0.1.0-beta.8`, on 2026-12-03,
-after the macOS→arm64-Linux swap. It describes `0.1.0-beta.8`, `main` and
-future candidates; the superseded beta.7 packet is immutable and keeps its own
-historical statement (at which point the retired Apple column was still
-green). Unsupported combinations are
-explicit; support is not implied by broad semver ranges.
+This is the support policy for the unreleased `main` line. Published releases
+and frozen candidates retain their own compatibility evidence; see
+[version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md).
+
+Lugas supports stable Bun `>=1.4.0 <1.6.0`. The primary toolchain is **Bun 1.5.0**
+(`.bun-version`, required `verify` job); Bun 1.4 remains a temporary compatibility
+line for core users. Prereleases and other Bun lines are not supported.
 
 ## Runtime (server core + CLI + testing helpers)
 
 The CLI is verified per-platform in the same matrix (`tests/cli/` covers process spawning, signals, and timeouts — the areas where OSes differ).
 
-Resolved patch values below are lock/CI-resolved; the "1.4.x latest patch" selector resolves at matrix run time and the exact version is archived per cell in CI ([matrix evidence](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md)).
+The [Compatibility workflow](https://github.com/ther12k/lugas/actions/workflows/compatibility.yml)
+records the exact Bun version, OS, and architecture for each cell. `CI` denotes
+configured coverage, not a passing result; see the run for the commit in question.
 
-| Server core / CLI | Declared selector | Exact tested | Linux x86-64 | Linux arm64 | Windows x64 |
+| Server core / CLI | Declared selector | Role | Linux x86-64 | Linux arm64 | Windows x64 |
 |---|---|---|---|---|---|
-| Server core | **1.4.0** | 1.4.0 | ✅ | ✅ | ✅ |
-| Server core | **1.4.x** latest patch near release | recorded in CI summary per run | ✅ | ✅ | ✅ |
+| Server core | **1.4.0** | compatibility floor | CI | CI | CI |
+| Server core | **1.5.0** | primary | CI | CI | CI |
 
 macOS is **not** part of the matrix and is not claimed as supported. It was
 replaced by arm64 Linux (#482) after the macOS runner pool repeatedly
@@ -30,13 +31,23 @@ remain in the attested packet and in
 [`reports/m6-compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md); they do not
 apply to later candidates.
 
-Bun outside **1.4.x (patch releases)** is unsupported: through its own 1.x line, Lugas pins to Bun 1.4 only (native `Bun.serve({ routes })` method-map semantics, spawn timeout properties, filesystem semantics). Other Bun majors are neither tested nor claimed.
+### Feature floors
+
+Minimum versions below are within the supported range, not independent support claims.
+
+| Feature | Minimum Bun | Below the floor |
+|---|---|---|
+| Core server / repository verification | 1.4.0 | `app.serve()` rejects an unsupported Bun before binding or starting services; `bun run verify` rejects it before running checks. |
+| `bunFetchSession()` | 1.4.3 | Throws when the native constructor is missing, with no fallback to global `fetch`. The platform-neutral client does not require it. |
+| Experimental HTTP/2 listener | 1.4.1 | `app.serve({ http2: true })` rejects Bun 1.4.0 before binding (`LUGAS_SERVE_005`). Transport tests run on Bun 1.5.0. |
+| Experimental AOT + trim example builds | 1.5.0 | The example build helper exits nonzero before invoking Bun's compiler; it does not emit a plain `--compile` binary as a fallback. |
 
 ## Type checking
 
 | Toolchain | Version | Status |
 |---|---|---|
-| TypeScript | **7.0.2** (pinned devDependency) | ✅ verified (typecheck + `.test-d.ts` type suites, linux-x64) |
+| TypeScript | **7.0.2** (pinned devDependency) | Typecheck + `.test-d.ts` suites |
+| `@types/bun` | **1.5.0** (pinned devDependency) | Matches primary Bun; the matrix uses this same types pin and tests runtime behavior separately on 1.4.0 |
 
 Other TypeScript versions are untested; strict-mode flags in use include
 `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `verbatimModuleSyntax`.
@@ -64,16 +75,17 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
 ## Explicit non-goals / unsupported
 
 - Node.js running the server core or CLI (client bundles remain runtime-neutral).
-- Bun ≤ 1.3.x or ≥ 1.5.x.
+- Bun outside the stable support range above.
 - Windows path behaviors beyond what Bun itself normalizes.
 
 ## How this was verified
 
-- Matrix: `.github/workflows/compatibility.yml` — 3 OS × 2 Bun = 6 cells
-  (ubuntu-latest, ubuntu-24.04-arm, windows-latest), all green on `bd656a5`
-  and on `1e96d14`
-  ([run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638),
-  14 steps executed in every cell).
+- Current matrix: `.github/workflows/compatibility.yml` — 3 runners × 2 Bun versions = 6 cells
+  (ubuntu-latest, ubuntu-24.04-arm, windows-latest). See [#522 evidence](https://github.com/ther12k/lugas/blob/main/docs/reports/issues/522.md)
+  for local qualification. The previous matrix (1.4.0 and latest 1.4 patch) was green on
+  `bd656a5` and `1e96d14`
+  ([run 47222234638](https://github.com/ther12k/lugas/actions/runs/47222234638)); those
+  results are historical, not evidence for the current matrix.
   Historical M6 evidence (including the retired macOS cells) remains in
   [`docs/reports/m6-compatibility.md`](https://github.com/ther12k/lugas/blob/main/docs/reports/m6-compatibility.md).
   The later asset-security matrix run
@@ -84,10 +96,10 @@ on x86-64 Linux CI. macOS is not covered by the matrix and is not claimed.
   historical M6 matrix result.
   Pre-PR M6 candidate evidence remains
   [33000006619](https://github.com/ther12k/lugas/actions/runs/33000006619) @ `5324aee`.
-- Local deep verification (full `bun run verify`: build, typecheck, the complete
-  test suite incl. security/integration/conformance/docs/golden, and the perf
-  gate): linux-x64, Bun 1.4.0, TS 7.0.2. The exact test count is deliberately
-  not stated here — it changes every commit and would rot (this line said 605
-  while the suite had grown past 1,040). Trust `bun test` output, not this doc.
-- Matrix cells run: `bun install --frozen-lockfile`, `bun run typecheck`,
-  unit+conformance tests, security tests.
+- Required CI `verify` on Linux x86-64 runs build, both TypeScript suites,
+  tests (including integrations and consumer packages), and docs/agent checks.
+  Development verification does not qualify a release against the
+  [performance baseline](https://github.com/ther12k/lugas/blob/main/docs/performance-gates.md).
+- Matrix cells install with the frozen lockfile, build, typecheck, and run unit,
+  conformance, static, CLI and security suites. The Linux x86-64 floor cell also
+  tests the HTTP/2 rejection; primary CI tests HTTP/2 and both AOT examples.

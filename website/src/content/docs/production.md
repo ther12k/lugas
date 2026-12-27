@@ -70,6 +70,10 @@ Colliding with an existing route or asset fails closed (`LUGAS_HEALTH_002`); inv
 
 ## Listener protocols and production defaults
 
+Deploy `main` with **Bun 1.5.0** unless you need temporary Bun 1.4 core
+compatibility. The stable range is `>=1.4.0 <1.6.0`; see the
+[feature floors](/lugas/compatibility/#feature-floors).
+
 `serve()` defaults `development` to `false` on every supported Bun version.
 Bun 1.4 otherwise enables development behavior when `NODE_ENV=production` is
 omitted, while Bun 1.5 defaults to production; Lugas makes the safe state
@@ -79,7 +83,9 @@ errors are redacted either way, and the production default also prevents a
 custom fallback/native route failure from becoming Bun's development error
 page.
 
-Bun 1.4.1 added experimental HTTP/2; Lugas rejects `http2: true` on older Bun (`LUGAS_SERVE_005`) and its transport evidence is on Bun 1.5.0. Opt in explicitly:
+Experimental HTTP/2 requires at least Bun **1.4.1** within that range.
+Lugas rejects `http2: true` below the feature floor (`LUGAS_SERVE_005` on
+Bun 1.4.0); transport evidence is on Bun **1.5.0**. Opt in explicitly:
 
 ```ts
 app.serve({ port: 443, tls: { key, cert }, http2: true });
@@ -118,7 +124,7 @@ Two deployment facts that are easy to get wrong:
 
 Who owns what:
 
-- **The application owns** TLS (terminate it in a reverse proxy — recommended. `serve()` types and forwards Bun's `tls`/`key`/`cert` and protocol flags, but Lugas does not terminate or inspect TLS; prefer the proxy, or own the Bun TLS configuration yourself), dependency probes (compose them as your own handlers — see [What is deliberately not here](#what-is-deliberately-not-here)), upload budgets (route `budget`, app `bodyBudget`, serve `maxRequestBodySize` — [body limits](https://github.com/ther12k/lugas/blob/main/docs/body-limits.md)), and the static-asset policy boundary (native mounts carry no pipeline headers — [SPA and assets](https://github.com/ther12k/lugas/blob/main/docs/spa.md)).
+- **The application owns** TLS (terminate it in a reverse proxy — recommended. `serve()` types and forwards Bun's `tls`/`key`/`cert` and protocol flags, but Lugas does not terminate or inspect TLS; prefer the proxy, or own the Bun TLS configuration yourself), dependency probes (compose them as your own handlers — see [What is deliberately not here](#what-is-deliberately-not-here)), upload budget overrides (set route `budget` or app `bodyBudget` for uploads above the 1 MiB raw-body default, within the `maxRequestBodySize` ceiling — [body limits](https://github.com/ther12k/lugas/blob/main/docs/body-limits.md)), and the static-asset policy boundary (native mounts carry no pipeline headers — [SPA and assets](https://github.com/ther12k/lugas/blob/main/docs/spa.md)).
 - **The framework owns** the init traffic gate and readiness states, the drain deadline with reverse-order disposal, SSE stream cleanup on close, WebSocket close-1001 on shutdown, and health endpoints that answer on every probe.
 - **The proxy owns** connection timeouts (the shutdown budget is **one** deadline covering init wait, drain, and disposal — default 10s from shutdown start; set proxy timeouts above it, or the proxy kills requests the framework is still draining), retry and backoff policy, and readiness-based traffic shifting (target `/ready`, not `/health` — liveness is intentionally always 200, and there is no separate "draining" answer: the listener stops accepting at shutdown start).
 

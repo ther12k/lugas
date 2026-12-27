@@ -15,7 +15,7 @@ tags:
 bun add --exact lugas@0.1.0-beta.8
 ```
 
-Lugas requires [Bun](https://bun.sh) 1.4.x. TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
+Use [Bun](https://bun.sh) **1.5.0**, the primary runtime for `main`. The stable core range is `>=1.4.0 <1.6.0`; Bun 1.4 remains temporarily supported, but some features require newer patches or 1.5.0. See the [feature floors](./compatibility.md#feature-floors) and [version alignment](./version-alignment.md) for released versions. TypeScript 7.0.2 is the verified compiler.
 
 > The docs on `main` may describe unreleased APIs. See [version alignment](./version-alignment.md) for what's available in each version. As of 2026-12-27, `bun add lugas@beta` resolves to `0.1.0-beta.8` and `lugas@latest` resolves to `0.1.0-beta.4`. In production, pin the exact version you qualified rather than using a floating dist-tag.
 >
@@ -26,7 +26,7 @@ Lugas requires [Bun](https://bun.sh) 1.4.x. TypeScript 7.0.2 is the verified too
 Bun runs the `.ts` sources directly — a typechecker is optional but recommended, since the whole point of Lugas is the compile-time contract. Two settings are load-bearing:
 
 ```bash
-bun add -d typescript @types/bun
+bun add -d typescript@7.0.2 @types/bun@1.5.0
 ```
 
 ```jsonc
@@ -46,7 +46,7 @@ bun add -d typescript @types/bun
 }
 ```
 
-Then `bunx tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. Verified with `@types/bun` 1.4.x.
+Then `bunx tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
 
 ## Hello world
 

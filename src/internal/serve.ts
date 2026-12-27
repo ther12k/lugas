@@ -1,5 +1,6 @@
 /** Native Bun server assembly for `app.serve()` (M1-015, M4R1-001, M7-004). */
 import { markTransportRequest, registerServerCeiling } from "./body-budget";
+import { assertSupportedBunVersion, HTTP2_BUN_MIN, supportsBun } from "./bun-version";
 import { defaultNotFound, withErrorPolicy } from "./error-policy";
 import { diagnostic } from "./diagnostics";
 import { corsWrapFallback } from "./cors";
@@ -92,6 +93,7 @@ function hasTlsPair(entry: unknown): boolean {
  * SIGINT/SIGTERM handling via `options.shutdown.signals`.
  */
 export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}): LugasServer {
+  assertSupportedBunVersion(Bun.version);
   const userFetch = options.fetch;
   const wsHub = prepared.websocketHub;
   // Per-server socket view: shutting down one listener of a multiply-served
@@ -249,15 +251,11 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { key: "http1", routes: wsHub.routes.size },
     });
   }
-  if (http2 === true) {
-    const [major = 0, minor = 0, patch = 0] = Bun.version.split(".").map((part) => Number.parseInt(part, 10));
-    const supported = major > 1 || (major === 1 && (minor > 4 || (minor === 4 && patch >= 1)));
-    if (!supported) {
-      throw diagnostic("LUGAS_SERVE_005", "serve(): 'http2: true' requires Bun 1.4.1 or newer", {
-        hint: "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2",
-        context: { key: "http2", bunVersion: Bun.version },
-      });
-    }
+  if (http2 === true && !supportsBun(Bun.version, HTTP2_BUN_MIN)) {
+    throw diagnostic("LUGAS_SERVE_005", `serve(): 'http2: true' requires Bun ${HTTP2_BUN_MIN} or newer`, {
+      hint: "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2",
+      context: { key: "http2", bunVersion: Bun.version },
+    });
   }
 
   // CA-22 (Dot review round): bind BEFORE starting the lifecycle. A

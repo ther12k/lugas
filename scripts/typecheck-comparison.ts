@@ -42,7 +42,7 @@ const decode = (data: Uint8Array): string => new TextDecoder().decode(data);
 
 function spawnText(args: readonly string[], cwd: string): { exitCode: number; stdout: string; stderr: string } {
   const proc = Bun.spawnSync(["./" + TSC, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-  return { exitCode: proc.exitCode, stdout: decode(proc.stdout), stderr: decode(proc.stderr) };
+  return { exitCode: proc.exitCode ?? 1, stdout: decode(proc.stdout), stderr: decode(proc.stderr) };
 }
 
 async function timedRun(args: readonly string[], cwd: string): Promise<number> {

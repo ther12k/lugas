@@ -17,8 +17,8 @@
  *   - JS is bundled per entry point, not module-preserving.
  *
  * Usage: bun run scripts/packaging-bun15-evidence.ts   (Bun >= 1.5)
- * Set BUN15_BIN to a Bun 1.5 binary when the interpreter is older;
- * the repo baseline stays 1.4.x. Requires `bun run build` first so
+ * Set BUN15_BIN to a Bun 1.5 binary to override the running interpreter.
+ * Requires `bun run build` first so
  * the build-dist arm exists for comparison.
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -71,7 +71,7 @@ function run(argv: readonly string[], cwd: string = ROOT): RunResult {
   });
   const decode = (data: Uint8Array): string => new TextDecoder().decode(data);
   return {
-    exitCode: proc.exitCode,
+    exitCode: proc.exitCode ?? 1,
     output: decode(proc.stdout) + decode(proc.stderr),
     ms: performance.now() - t0,
   };
@@ -83,7 +83,7 @@ function requireBun15(): string {
   if (major < 1 || (major === 1 && minor < 5)) {
     console.error(
       `packaging evidence needs Bun >= 1.5 (got ${version} from ${BUN_BIN}). ` +
-        "Set BUN15_BIN to a Bun 1.5 binary; the repo baseline stays 1.4.x.",
+        "Run with the primary Bun version or set BUN15_BIN to a Bun 1.5 binary.",
     );
     process.exit(2);
   }

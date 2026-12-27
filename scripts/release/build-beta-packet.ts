@@ -32,6 +32,7 @@ import { execSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
+import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
 import { renderPerfTableRows, type PacketBaseline } from "./packet-perf-table";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -423,7 +424,7 @@ function main() {
   // never hardcoded floors from an older baseline (Dot P1, PR #503).
   const baseline = JSON.parse(
     readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
-  ) as PacketBaseline;
+  ) as PacketBaseline & { environment: { bunVersion: string } };
   const typecheckBudgetMs = baseline.typecheckBudgetMs;
   const perfRows = renderPerfTableRows(
     baseline,
@@ -498,6 +499,8 @@ ${gateFiles.map((f) => `- [\`docs/reports/gates/${f}\`](../../reports/gates/${f}
 
 ## 4. Performance & Resource Budgets (Release Mode)${PERF_DEFERRED ? " — DEFERRED" : ""}
 
+**Calibration runtime:** Bun ${baseline.environment.bunVersion} (not necessarily the packet assembly runtime above).
+
 ${PERF_DEFERRED
     ? `> **DEFERRED by ${evidence.deferralRef}.** The release-mode performance gate was **not executed** for this candidate: the pinned baseline host is occupied by an unrelated soak campaign, and measurements captured under load are void per \`docs/performance-gates.md\` (loaded-machine failures are environmental, never evidence). No throughput, typecheck-budget, or bundle measurement is recorded for this candidate — the table below shows the *thresholds only*. The full gate plus a fresh ≥5-run typecheck calibration are committed to run on the quiet baseline host after the campaign ends, with calibration samples and the gate result recorded separately. Published versions are immutable: if the deferred gate later finds a regression, a successor version supersedes this one — this tarball is never republished.`
     : "The release-mode performance gate was executed at assembly time on the recorded baseline host. Thresholds below are the pinned baseline-v4 host-specific values from `benchmarks/baselines/m5-accepted.json`; a target met by a thin margin on a single confirmation rerun is not stable/comfortable qualification or proof of cross-host speed."}
@@ -522,7 +525,7 @@ ${perfRows}
 ## 6. Compatibility & Platform Support
 
 - **Supported Platforms:** Linux x86-64, Linux arm64, Windows x64. macOS is not matrix-verified and is not claimed (see docs/compatibility.md).
-- **Runtime:** Bun 1.4.0 and latest 1.4.x patch release.
+- **Runtime support:** stable Bun \`${SUPPORTED_BUN_RANGE}\` (see docs/compatibility.md for current CI pins and feature floors).
 - **Type Checking:** TypeScript 7.0.2 pinned strict mode.
 - **Validators:** Standard Schema v1 (Zod ^4.4.3, Valibot ^1.4.2, spec 1.1.0 contract).
 - **Client Runtime:** Platform-neutral (browser-safe bundle, standalone Node.js compatible without Bun globals).

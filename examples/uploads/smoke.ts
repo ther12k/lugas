@@ -11,12 +11,14 @@ await runSmoke("uploads", async () => {
   try {
     const form = new FormData();
     form.append("note", "hello");
-    form.append("doc", new Blob([new TextEncoder().encode("file content")], { type: "text/plain" }), "README.md");
+    // Align the declared media type and filename: Bun 1.4.0 can infer the
+    // type from the filename, while Bun 1.5.0 preserves the multipart type.
+    form.append("doc", new Blob([new TextEncoder().encode("file content")], { type: "text/markdown" }), "README.md");
     const saved = await jsonAt(await fetch(`${base}upload`, { method: "POST", body: form }), 201, "POST /upload");
     matches(
       saved,
       { note: "hello", saved: [{ field: "doc", filename: "README.md", type: "text/markdown", size: "file content".length }] },
-      "POST /upload fields (type derived from the filename)",
+      "POST /upload fields (declared media type matches filename)",
     );
 
     const tooBig = new FormData();

@@ -10,7 +10,7 @@
 ## Before asking
 
 - Check the [README](README.md) and [`docs/getting-started.md`](docs/getting-started.md).
-- Check [`docs/compatibility.md`](docs/compatibility.md) — Lugas requires Bun 1.4.x and is verified against TypeScript 7.0.2.
+- Check [`docs/compatibility.md`](docs/compatibility.md) — `main` targets Bun 1.5.0, with stable core support for `>=1.4.0 <1.6.0`, and is verified against TypeScript 7.0.2.
 - Scan [existing issues](https://github.com/ther12k/lugas/issues) for known reports.
 
 ## Security vulnerabilities

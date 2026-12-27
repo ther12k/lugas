@@ -79,6 +79,10 @@ Colliding with an existing route or asset fails closed (`LUGAS_HEALTH_002`); inv
 
 ## Listener protocols and production defaults
 
+Deploy `main` with **Bun 1.5.0** unless you need temporary Bun 1.4 core
+compatibility. The stable range is `>=1.4.0 <1.6.0`; see the
+[feature floors](./compatibility.md#feature-floors).
+
 `serve()` defaults `development` to `false` on every supported Bun version.
 Bun 1.4 otherwise enables development behavior when `NODE_ENV=production` is
 omitted, while Bun 1.5 defaults to production; Lugas makes the safe state
@@ -88,7 +92,9 @@ errors are redacted either way, and the production default also prevents a
 custom fallback/native route failure from becoming Bun's development error
 page.
 
-Bun 1.4.1 added experimental HTTP/2; Lugas rejects `http2: true` on older Bun (`LUGAS_SERVE_005`) and its transport evidence is on Bun 1.5.0. Opt in explicitly:
+Experimental HTTP/2 requires at least Bun **1.4.1** within that range.
+Lugas rejects `http2: true` below the feature floor (`LUGAS_SERVE_005` on
+Bun 1.4.0); transport evidence is on Bun **1.5.0**. Opt in explicitly:
 
 ```ts
 app.serve({ port: 443, tls: { key, cert }, http2: true });

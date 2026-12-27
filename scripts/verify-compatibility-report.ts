@@ -5,13 +5,13 @@
  * data, not string matching:
  *
  * 1. Workflow matrix: parsed with Bun.YAML; each (os, bun) combination must
- *    map to a declared green cell in the doc's runtime table.
- * 2. Doc table: rows are parsed into cells; every declared combination gets
- *    its own pass-mark binding — extra doc rows for undeclared combos FAIL.
+ *    map to a configured cell in the doc's runtime table (not a CI verdict).
+ * 2. Doc table: each declared combination gets its own coverage cell;
+ *    missing, duplicate, and undeclared rows FAIL.
  * 3. Versions: TypeScript and validator versions in the doc must equal the
  *    lockfile-resolved versions from bun.lock (no hard-coded pins here).
- * 4. Bun claims: broad-semver patterns (^, ~, >=, .x, ≥) applied to a Bun
- *    version in the doc are rejected; exact patches only.
+ * 4. Bun policy: the documented stable range, primary pin, and floor must
+ *    match the verifier policy and exact matrix versions.
  * 5. OS→platform mapping: derived from runner image names with NO silent
  *    fallback — an unknown runner value FAILs rather than meaning Windows.
  *
@@ -19,6 +19,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { CORE_BUN_MIN, SUPPORTED_BUN_RANGE, supportsBun } from "../src/internal/bun-version";
 
 const ROOT = resolve(import.meta.dir, "..");
 let failures = 0;
@@ -28,18 +29,24 @@ function check(name: string, ok: boolean, detail: string): void {
   if (!ok) failures++;
 }
 
+type WorkflowStep = { run?: string; uses?: string; with?: Record<string, string> };
+
+type VerifyWorkflow = {
+  jobs?: { verify?: { "continue-on-error"?: boolean; steps?: WorkflowStep[] } };
+};
+
 interface WorkflowFile {
   jobs?: {
     test?: {
       strategy?: { matrix?: { os?: string[]; bun?: string[] } };
-      steps?: Array<{ run?: string }>;
+      steps?: WorkflowStep[];
     };
   };
 }
 
-/** Parses a runtime-table row into cells (trim + drop empties). */
+/** Preserve blank cells so missing marks cannot shift platform columns. */
 function parseRow(line: string): string[] {
-  return line.split("|").map((c) => c.trim()).filter((c) => c !== "");
+  return line.trim().split("|").slice(1, -1).map((c) => c.trim());
 }
 
 function lockResolved(lockText: string, name: string): string | undefined {
@@ -53,6 +60,7 @@ function main() {
   const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
     devDependencies?: Record<string, string>;
   };
+  const primary = readFileSync(resolve(ROOT, ".bun-version"), "utf8").trim();
   const lock = readFileSync(resolve(ROOT, "bun.lock"), "utf8");
   const workflowRaw = readFileSync(
     resolve(ROOT, ".github", "workflows", "compatibility.yml"),
@@ -72,7 +80,18 @@ function main() {
   const strategy = workflow.jobs?.test?.strategy?.matrix;
   const oses = strategy?.os ?? [];
   const buns = strategy?.bun ?? [];
-  check("workflow declares a 3×2 matrix", oses.length === 3 && buns.length === 2, `${oses.length} OS × ${buns.length} Bun`);
+  check("workflow declares a 3×2 matrix", new Set(oses).size === 3 && oses.length === 3 && buns.length === 2, `${oses.length} OS × ${buns.length} Bun`);
+  check("workflow uses the compatibility floor and primary Bun pin", primary !== CORE_BUN_MIN &&
+    supportsBun(primary) && buns.includes(CORE_BUN_MIN) && buns.includes(primary), `${CORE_BUN_MIN}, ${primary}`);
+  check("doc states the supported Bun range", doc.includes(`Lugas supports stable Bun \`${SUPPORTED_BUN_RANGE}\`.`), SUPPORTED_BUN_RANGE);
+  check("doc states the primary Bun pin", doc.includes(`primary toolchain is **Bun ${primary}**`), primary);
+
+  const ci = Bun.YAML.parse(readFileSync(resolve(ROOT, ".github/workflows/ci.yml"), "utf8")) as VerifyWorkflow;
+  const verify = ci.jobs?.verify;
+  const setup = verify?.steps?.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
+  check("required verify uses the primary Bun pin", setup?.with?.["bun-version-file"] === ".bun-version" &&
+    setup.with["bun-version"] === undefined && verify?.["continue-on-error"] === undefined &&
+    verify?.steps?.some((step) => step.run === "bun run verify") === true, ".github/workflows/ci.yml");
 
   // Runner-image → (platform, documented column) mapping with no silent
   // fallback (#294). #482: two Linux runners now exist, so the mapping must
@@ -118,8 +137,8 @@ function main() {
   const windowsDocumented = doc.includes("Windows x64");
   check("doc Windows column documents x64 arch", windowsDocumented, "column header");
 
-  // Runner metadata archival step present (#294): exact resolved bun version
-  // recorded per cell so "latest patch" has a concrete value in evidence.
+  // Runner metadata archival step present (#294): record the exact resolved
+  // Bun version and runner identity per cell.
   const steps = workflow.jobs?.test?.steps ?? [];
   const archiveStep = steps.find((s) => typeof s.run === "string" && s.run.includes("bun --version"));
   check("workflow archives resolved bun --version per cell", archiveStep !== undefined, archiveStep ? "archival step present" : "missing");
@@ -130,7 +149,7 @@ function main() {
   check("workflow runs tests/cli/ in every matrix cell", cliStep !== undefined, cliStep ? (cliStep.run ?? "").trim().split("\n")[0]! : "missing");
 
   // ------------------------------------------------------------------
-  // 2. Doc table: every workflow combo bound to a specific green cell;
+  // 2. Doc table: every workflow combo bound to a configured cell;
   //    undeclared rows FAIL.
   // ------------------------------------------------------------------
   const lines = doc.split("\n");
@@ -156,12 +175,10 @@ function main() {
   const colIndex = (name: string): number => headerCells.findIndex((c) => c === name);
   const declaredBuns = new Set(buns);
   for (const bun of buns) {
-    const row = rawRows.find((cells) => {
-      const m = cells[1]?.match(/\*\*([^*]+)\*\*/);
-      return m?.[1] === bun || cells[1]?.startsWith(`**${bun} `);
-    });
-    if (!row) {
-      check(`doc row for Bun ${bun}`, false, "missing from runtime table");
+    const rows = rawRows.filter((cells) => cells[1] === `**${bun}**`);
+    const row = rows[0];
+    if (rows.length !== 1 || row === undefined) {
+      check(`doc row for Bun ${bun}`, false, `expected one runtime row, found ${rows.length}`);
       continue;
     }
     for (const [osRunner, mapped] of mappings) {
@@ -172,45 +189,50 @@ function main() {
         continue;
       }
       const mark = row[idx];
-      check(`cell ${osRunner}/${bun} green`, mark === "✅", mark ?? "(empty)");
+      check(`cell ${osRunner}/${bun} configured`, mark === "CI", mark || "(empty)");
     }
   }
   for (const cells of rawRows) {
-    const m = cells[1]?.match(/\*\*([^*]+)\*\*/);
-    const v = m?.[1];
-    if (v && !declaredBuns.has(v)) {
-      check(`doc row ${v} matches workflow matrix`, false, `not in [${[...declaredBuns].join(", ")}]`);
+    const v = cells[1]?.match(/^\*\*([^*]+)\*\*$/)?.[1];
+    if (v === undefined || !declaredBuns.has(v)) {
+      check(`doc row ${cells[1]} matches workflow matrix`, false, `not in [${[...declaredBuns].join(", ")}]`);
     }
   }
 
   // ------------------------------------------------------------------
   // 3. Exact lock-resolved versions — no hard-coded pins (#294).
   // ------------------------------------------------------------------
+  const tableRow = (label: string) => lines.filter((line) => line.startsWith("|")).map(parseRow)
+    .find((cells) => cells[0] === label);
   const typescriptLock = lockResolved(lock, "typescript");
   const zodLock = lockResolved(lock, "zod");
   const valibotLock = lockResolved(lock, "valibot");
   const specLock = lockResolved(lock, "@standard-schema/spec");
+  const bunTypesLock = lockResolved(lock, "@types/bun");
+  check("Bun types match the primary pin in package, lockfile and docs",
+    pkg.devDependencies?.["@types/bun"] === primary && bunTypesLock === primary &&
+    doc.includes(`| \`@types/bun\` | **${primary}**`), bunTypesLock ?? "?");
 
   check(
     "doc states exact lock-resolved TypeScript",
-    typescriptLock !== undefined && doc.includes(typescriptLock),
+    typescriptLock !== undefined && tableRow("TypeScript")?.[1]?.startsWith(`**${typescriptLock}** `) === true,
     typescriptLock ?? "?",
   );
   const rangeZod = pkg.devDependencies?.zod ?? "";
   check(
     "doc states lock-resolved zod",
-    zodLock !== undefined && doc.includes(zodLock),
+    zodLock !== undefined && tableRow("Zod")?.[2] === zodLock,
     `${rangeZod} → ${zodLock ?? "?"}`,
   );
   const rangeValibot = pkg.devDependencies?.valibot ?? "";
   check(
     "doc states lock-resolved valibot",
-    valibotLock !== undefined && doc.includes(valibotLock),
+    valibotLock !== undefined && tableRow("Valibot")?.[2] === valibotLock,
     `${rangeValibot} → ${valibotLock ?? "?"}`,
   );
   check(
     "doc states Standard Schema contract version",
-    specLock !== undefined && doc.includes(specLock),
+    specLock !== undefined && tableRow("Any Standard Schema v1 implementation")?.[2] === specLock,
     specLock ?? "?",
   );
 
@@ -232,16 +254,6 @@ function main() {
   ];
   const broadHits = broadPatterns.filter((re) => re.test(doc)).length;
   check("no broad semver Bun claims", broadHits === 0, `${broadHits} pattern hit(s)`);
-
-  // "1.4.x" may appear only annotated with "patch"/"latest" (selector usage),
-  // never as a standalone support claim.
-  const standalone14x = (doc.match(/1\.4\.x/g) ?? []).length;
-  const annotated14x = (doc.match(/1\.4\.x[^a-zA-Z]{0,3}(patch|latest)/g) ?? []).length;
-  check(
-    "'1.4.x' appears only as an annotated selector",
-    standalone14x === annotated14x,
-    `${standalone14x} occurrence(s), annotated: ${annotated14x}`,
-  );
 
   if (failures > 0) {
     console.error(`\nFAIL: ${failures} compatibility-doc mismatch(es)`);

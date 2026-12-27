@@ -15,7 +15,7 @@ generated:
 
 ## v0.1 beta scope
 
-- Bun 1.4.x baseline and Bun-native `Bun.serve` composition.
+- Bun-native `Bun.serve` composition on the [supported Bun lines](../decisions/0040-bun-runtime-support.md), with Bun 1.5.0 primary.
 - Named modules containing full-path route maps.
 - Native route passthrough and Lugas route descriptors.
 - Typed native response helpers.

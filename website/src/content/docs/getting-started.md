@@ -5,21 +5,21 @@ description: "Install Lugas and build your first typed Bun API."
 ## Install
 
 ```bash
-bun add lugas@beta
+bun add --exact lugas@0.1.0-beta.8
 ```
 
-Lugas requires [Bun](https://bun.sh) 1.4.x. TypeScript 7.0.2 is the verified toolchain for the full compile-time contract experience.
+Use [Bun](https://bun.sh) **1.5.0**, the primary runtime for `main`. The stable core range is `>=1.4.0 <1.6.0`; Bun 1.4 remains temporarily supported, but some features require newer patches or 1.5.0. See the [feature floors](/lugas/compatibility/#feature-floors) and [version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md) for released versions. TypeScript 7.0.2 is the verified compiler.
 
-> Pre-release builds are published under npm `beta`; `latest` intentionally lags at the newest stable-marked build. `bun add lugas@beta` installs the newest **published** prerelease. Check [npm](https://www.npmjs.com/package/lugas) for the current resolution.
+> The docs on `main` may describe unreleased APIs. See [version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md) for what's available in each version. As of 2026-12-27, `bun add lugas@beta` resolves to `0.1.0-beta.8` and `lugas@latest` resolves to `0.1.0-beta.4`. In production, pin the exact version you qualified rather than using a floating dist-tag.
 >
-> Run that install before the first import. When a project has no `node_modules` yet, Bun installs a package it cannot find by itself on first import and takes the version behind `latest`, not the newest prerelease (observed on Bun 1.4.4). The program then runs an older Lugas, and nothing reports it.
+> Run the install before the first import. When a project has no `node_modules` yet, Bun installs a package it cannot find by itself on first import and takes the version behind `latest`, not the newest prerelease (observed on Bun 1.4.4). The program then runs an older Lugas, and nothing reports it.
 
 ## Type checking
 
 Bun runs the `.ts` sources directly — a typechecker is optional but recommended, since the whole point of Lugas is the compile-time contract. Two settings are load-bearing:
 
 ```bash
-bun add -d typescript @types/bun
+bun add -d typescript@7.0.2 @types/bun@1.5.0
 ```
 
 ```jsonc
@@ -39,7 +39,7 @@ bun add -d typescript @types/bun
 }
 ```
 
-Then `bunx tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. Verified with `@types/bun` 1.4.x.
+Then `bunx tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
 
 ## Hello world
 
