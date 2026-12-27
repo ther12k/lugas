@@ -309,7 +309,6 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
 
         // Phase 2: drain in-flight requests and tracked tasks under the deadline.
         let drained = false;
-        let sawWork = false;
         let sawRequests = false;
         let requestsDoneAt = 0;
         for (;;) {
@@ -326,17 +325,17 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
           }
           if (requestsDone && tasksDone) {
             // Work that only finished after the deadline is expiry, not
-            // cooperation — unless there was never work to drain (the
-            // zero-deadline no-work case stays successful). Tracked-task
-            // completion is judged by its recorded settlement time, so a
-            // stall-delayed polling observation cannot falsely expire
-            // timely work; request completion has no such timestamp and
-            // is judged at observation.
+            // cooperation. Tracked-task completion is judged by its
+            // recorded settlement time, so a stall-delayed polling
+            // observation cannot falsely expire timely work — and overdue
+            // work that settled before the first drain observation cannot
+            // masquerade as no work. Both timestamps default to zero, so
+            // the no-work / zero-deadline case stays successful. Request
+            // completion is judged at its observed transition to none.
             const completedAt = Math.max(requestsDoneAt, lastTrackedSettledAt);
-            drained = !sawWork || completedAt <= deadline;
+            drained = completedAt <= deadline;
             break;
           }
-          sawWork = true;
           const remaining = deadline - Date.now();
           if (remaining <= 0) break;
           await Bun.sleep(Math.min(DRAIN_POLL_MS, remaining));

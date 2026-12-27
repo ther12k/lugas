@@ -914,6 +914,31 @@ describe("#517 production lifecycle qualification", () => {
     expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted during the block
     expect(outcome.disposalCompleted).toBe(false);
   });
+
+  test("overdue tracked work settling before first drain observation is expiry, not no-work success", async () => {
+    for (const reject of [false, true]) {
+      const app = defineApp({
+        routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+      });
+      const server: LugasServer = app.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        shutdown: { drainDeadlineMs: 30 },
+      });
+      await server.lugasLifecycle.ready;
+      server.lugasLifecycle.track(
+        Promise.resolve().then(() => {
+          Bun.sleepSync(75); // settles ~75ms into a 30ms budget, before drain observes
+          if (reject) throw new Error("late tracked failure");
+        }),
+      );
+      const outcome = await server.lugasLifecycle.shutdown();
+      expect(outcome.trackedWorkCompleted).toBe(false);
+      expect(outcome.deadlineExpired).toBe(true);
+      expect(outcome.cooperated).toBe(false);
+      expect(outcome.disposalCompleted).toBe(false);
+    }
+  });
 });
 
 /**
