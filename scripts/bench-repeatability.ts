@@ -234,9 +234,11 @@ export function evaluateVerdict(
     ? "host-mismatch: not baseline-v4 qualification, does not count toward #519 repeatability"
     : !canonicalConfig
       ? "non-canonical config: does not count toward #519 repeatability"
-      : countsTowardRepeatability
-        ? "baseline-v4 session: 0 blocking / 0 alert, counts toward #519 repeatability"
-        : "baseline-v4 host but blocking/alert/errors present: does not count toward #519 repeatability";
+      : env.worktreeClean !== true
+        ? "worktree not proven clean: measured tree may differ from env.commit, does not count toward #519 repeatability"
+        : countsTowardRepeatability
+          ? "baseline-v4 session: 0 blocking / 0 alert, counts toward #519 repeatability"
+          : "baseline-v4 host but blocking/alert/errors present: does not count toward #519 repeatability";
   return {
     baselineVersion: baseline.version,
     hostMatch,
