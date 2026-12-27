@@ -237,8 +237,12 @@ describe("lugas client-tree CLI", () => {
         // fail (EPIPE) and the CLI must report it with a nonzero exit.
         await proc.stdout.cancel();
         const [exitCode, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
-        expect(exitCode).not.toBe(0);
-        expect(stderr).not.toContain("Unhandled");
+        // Exact contract: reported EPIPE + exit 1. The pre-fix code also
+        // exited nonzero (unhandled rejection stack), so nonzero alone
+        // does not discriminate.
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain(command === "client-tree" ? "error: client-tree:" : "error: writing stdout:");
+        expect(stderr).toContain("EPIPE");
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
