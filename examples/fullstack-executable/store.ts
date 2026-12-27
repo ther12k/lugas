@@ -172,55 +172,71 @@ export class NoteStore {
   #writeProbeProblem(): string | null {
     const cookie = this.#db.query("PRAGMA schema_version").get() as { schema_version: number };
     if (this.#probedSchemaVersion === cookie.schema_version) return null;
-    const id = `note_${crypto.randomUUID()}`;
+    const ids = [`note_${crypto.randomUUID()}`, `note_${crypto.randomUUID()}`];
     const createdAt = new Date().toISOString();
     const maxTitle = "x".repeat(120);
     let problem: string | null = null;
+    const readBack = (id: string): NoteRow | null =>
+      this.#db
+        .query("SELECT id, title, done, created_at FROM notes WHERE id = ?")
+        .get(id) as NoteRow | null;
+    // Every persisted field must match what the API wrote: a trigger
+    // rewriting created_at (or id) would make PATCH responses lie
+    // about stored state (Astra P2 #528).
+    const expectRow = (id: string, title: string, done: number): void => {
+      if (problem !== null) return;
+      const row = readBack(id);
+      if (row?.id !== id || row.title !== title || row.done !== done || row.created_at !== createdAt) {
+        problem = `probe row ${id} read-back mismatch`;
+      }
+    };
+    // A DEFERRABLE FK default pointing at a missing parent only fails
+    // at commit, after the probe row would be deleted; surface the
+    // pending violation while the row exists (Astra P2 #528).
+    const expectNoFkViolation = (): void => {
+      if (problem !== null) return;
+      const violations = this.#db.query("PRAGMA foreign_key_check(notes)").all();
+      if (violations.length > 0) problem = "probe row violates a foreign key";
+    };
+    const step = (sql: string, params: Array<string | number>): void => {
+      if (problem !== null) return;
+      const result = this.#db.run(sql, params);
+      if (result.changes !== 1) problem = `probe write changed ${result.changes} rows: ${sql}`;
+    };
     try {
       this.#db.run("SAVEPOINT lugas_write_probe");
       try {
-        const inserted = this.#db.run(
-          "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
-          [id, maxTitle, createdAt],
-        );
-        if (inserted.changes !== 1) problem = "probe insert changed no rows";
-        const readBack = (): NoteRow | null =>
-          this.#db
-            .query("SELECT id, title, done, created_at FROM notes WHERE id = ?")
-            .get(id) as NoteRow | null;
-        if (problem === null) {
-          const row = readBack();
-          if (row?.title !== maxTitle || row.done !== 0 || row.created_at !== createdAt) {
-            problem = "probe insert read-back mismatch";
-          }
-        }
-        if (problem === null) {
-          const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
-            "x",
-            1,
+        // Two identical notes: duplicate title/done/created_at must be
+        // allowed, so UNIQUE(title) under REPLACE (silently deletes
+        // the first), IGNORE (201 for a nonexistent note), or ABORT
+        // (500) all surface here (Astra P1 #528).
+        for (const id of ids) {
+          step("INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)", [
             id,
-          ]);
-          const row = readBack();
-          if (updated.changes !== 1 || row?.title !== "x" || row.done !== 1) {
-            problem = "probe update to done=1 did not take effect";
-          }
-        }
-        if (problem === null) {
-          const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
             maxTitle,
-            0,
-            id,
+            createdAt,
           ]);
-          const row = readBack();
-          if (updated.changes !== 1 || row?.title !== maxTitle || row.done !== 0) {
-            problem = "probe update to done=0 did not take effect";
-          }
+          expectRow(id, maxTitle, 0);
+          expectNoFkViolation();
         }
-        if (problem === null) {
-          const deleted = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
-          if (deleted.changes !== 1 || readBack() !== null) {
-            problem = "probe delete did not take effect";
-          }
+        expectRow(ids[0] as string, maxTitle, 0);
+        for (const id of ids) {
+          step("UPDATE notes SET title = ?, done = ? WHERE id = ?", ["x", 1, id]);
+          expectRow(id, "x", 1);
+          expectNoFkViolation();
+        }
+        expectRow(ids[0] as string, "x", 1);
+        step("UPDATE notes SET title = ?, done = ? WHERE id = ?", [maxTitle, 0, ids[0] as string]);
+        expectRow(ids[0] as string, maxTitle, 0);
+        step("DELETE FROM notes WHERE id = ?", [ids[0] as string]);
+        if (problem === null && readBack(ids[0] as string) !== null) {
+          problem = "probe delete did not take effect";
+        }
+        // Deleting one note must not take the other with it.
+        expectRow(ids[1] as string, "x", 1);
+        step("DELETE FROM notes WHERE id = ?", [ids[1] as string]);
+        if (problem === null && readBack(ids[1] as string) !== null) {
+          problem = "probe delete did not take effect";
         }
       } catch (error) {
         problem = error instanceof Error ? error.message : String(error);
@@ -238,7 +254,7 @@ export class NoteStore {
       problem = error instanceof Error ? error.message : String(error);
     }
     if (problem !== null) {
-      return `notes schema is not write-compatible (CHECK/default/trigger): ${problem}`;
+      return `notes schema is not write-compatible (CHECK/default/trigger/unique/FK): ${problem}`;
     }
     this.#probedSchemaVersion = cookie.schema_version;
     return null;

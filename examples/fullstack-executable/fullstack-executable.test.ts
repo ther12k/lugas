@@ -259,6 +259,49 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
       ["trigger-insert-ignore", [base, "CREATE TRIGGER skip_insert BEFORE INSERT ON notes BEGIN SELECT RAISE(IGNORE); END"]],
       ["trigger-update-abort", [base, "CREATE TRIGGER no_update BEFORE UPDATE ON notes BEGIN SELECT RAISE(ABORT, 'no updates'); END"]],
       ["trigger-delete-abort", [base, "CREATE TRIGGER no_delete BEFORE DELETE ON notes BEGIN SELECT RAISE(ABORT, 'no deletes'); END"]],
+      // Astra delta variants: UNIQUE(title) conflict policies would
+      // silently delete / fake-create / 500 on a duplicate title; a
+      // deferred-FK default only fails at real commit; an AFTER UPDATE
+      // trigger rewriting created_at makes PATCH responses lie.
+      [
+        "unique-title-replace",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL UNIQUE ON CONFLICT REPLACE,
+             done INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+        ],
+      ],
+      [
+        "unique-title-ignore",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL UNIQUE ON CONFLICT IGNORE,
+             done INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+        ],
+      ],
+      [
+        "unique-title-abort",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL UNIQUE,
+             done INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+        ],
+      ],
+      [
+        "deferred-fk-default",
+        [
+          "CREATE TABLE parents (id INTEGER PRIMARY KEY)",
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL,
+             done INTEGER NOT NULL, created_at TEXT NOT NULL,
+             parent_id INTEGER NOT NULL DEFAULT 999
+               REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)`,
+        ],
+      ],
+      [
+        "trigger-rewrite-created-at",
+        [
+          base,
+          `CREATE TRIGGER rewrite_ts AFTER UPDATE ON notes
+             BEGIN UPDATE notes SET created_at = '1999-01-01T00:00:00.000Z' WHERE id = NEW.id; END`,
+        ],
+      ],
     ] as const) {
       for (const stamped of [0, 1]) {
         const path = join(workDir, `write-incompatible-${name}-${stamped}.db`);
