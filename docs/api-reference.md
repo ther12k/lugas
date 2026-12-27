@@ -1,5 +1,7 @@
 # Lugas API Reference
 
+> This reference describes `main`. See [version alignment](./version-alignment.md) for availability in npm releases and the beta.9 candidate.
+
 ## Root subpath (`lugas`)
 
 | Export | Kind | Status |
@@ -8,9 +10,9 @@
 | `defineModule(config)` | function | stable |
 | `route(config)` | function | stable |
 | `guard(config)` | function | stable |
-| `csrfGuard({ trustedOrigins })` | guard factory for unsafe browser requests | new (SEC-002) |
-| `websocketOriginGuard({ trustedOrigins })` | guard factory for pre-upgrade WebSocket requests | new (SEC-003) |
-| `TrustedOriginsConfig` | shared origin guard config type | new (SEC-002 / SEC-003) |
+| `csrfGuard({ trustedOrigins })` | guard factory for unsafe browser requests | beta.9 candidate and `main` only; not in beta.8 (SEC-002) |
+| `websocketOriginGuard({ trustedOrigins })` | guard factory for pre-upgrade WebSocket requests | beta.9 candidate and `main` only; not in beta.8 (SEC-003) |
+| `TrustedOriginsConfig` | shared origin guard config type | beta.9 candidate and `main` only; not in beta.8 (SEC-002 / SEC-003) |
 | `bindServices<TServices>()` | factory → `{ route, guard }` | new (RF-1) |
 | `service(config)` | function | stable (M7-004) |
 | `drizzleService(config)` | `lugas/drizzle` function | new (M9-001) |
@@ -42,6 +44,8 @@ Opt-in same-origin hosting of a built frontend: explicit navigation ownership, a
 
 ### Body budgets (ADR-0019)
 
+The 1 MiB default described here starts with the beta.9 candidate; it is not in beta.8.
+
 For a declared JSON or multipart `body`, Lugas selects the first configured byte limit from `route({ budget })` and `defineApp({ bodyBudget })`, falling back to 1 MiB. Use an explicit budget for larger uploads. Lugas clamps the selected budget per request to any explicit `serve({ maxRequestBodySize })` ceiling. Only explicit above-ceiling budgets fail at `serve()` (`LUGAS_BODY_003`); a route budget without a declared body fails with `LUGAS_BODY_002`. Exceeding the parser budget returns `413` Problem Details (`BODY_BUDGET_EXCEEDED`) before body validation or handler execution; Bun's transport rejection is a separate bare `413`.
 
 ### CORS (ADR-0022)
@@ -49,6 +53,8 @@ For a declared JSON or multipart `body`, Lugas selects the first configured byte
 `defineApp({ cors })` enables the first-party, opt-in, app-level CORS policy: `origin` (exact string, allowlist, `"*"`, or sync/async callback), `methods`, `allowedHeaders`, `exposedHeaders`, `credentials`, `maxAge`. When configured, every response carries `Vary: Origin`; allowed origins receive `Access-Control-Allow-Origin` (+ credentials/exposed headers as configured); preflights are answered `204` before application handlers (denied preflights get `204` with `Vary` only, so the browser fails them). Pipeline-bypass route kinds (static `Response`, `Bun.file`, `{ dir }`) and `assets` are rejected at startup when `cors` is configured (`LUGAS_CORS_004`). Absent `cors`, behavior is unchanged. Details: [`docs/cors.md`](cors.md).
 
 ### Cookies (ADR-0027)
+
+The null-prototype result and stricter attribute validation described here start with the beta.9 candidate.
 
 `parseCookies(request)` reads the request's `Cookie` header into a null-prototype `Record<string, string>`, including for missing or empty input. Malformed pairs are skipped; Lugas keeps the last occurrence of duplicate names. Use `Object.hasOwn(cookies, name)` to check membership. `cookie(name, value, attrs?)` serializes a `Set-Cookie` entry that composes with typed response helpers through `init.headers` as `[name, value][]` for multiple cookies. Invalid name/value tokens throw `LUGAS_COOKIE_001`; unknown own keys, invalid attribute values, and invalid combinations (including prefix and `Secure` requirements) throw `LUGAS_COOKIE_002`. No session defaults, signing, session store, or auth API. See the [attribute grammar](cookies.md#setting-cookies) and [host-only session recipe](cookies.md#host-only-session-cookie).
 
@@ -62,7 +68,7 @@ Place `csrfGuard({ trustedOrigins })` or `websocketOriginGuard({ trustedOrigins 
 
 ### Compression and ETag (ADR-0033)
 
-`defineApp({ compression })` negotiates br/gzip/deflate (native codecs, zero dependencies; brotli explicit opt-in via `encodings`, default gzip/deflate) with q-values, wildcard, and server-order tie-breaks, structural skips (SSE, pre-encoded, ranged, tiny, non-compressible), and `Vary: Accept-Encoding` on compressible responses. `defineApp({ etag })` computes strong-by-default SHA-1 validators over uncompressed GET/HEAD bodies; matching `If-None-Match` (tokens, lists, `*`) answers `304` before compression runs. Application-set etags win; skipped responses are byte-identical. Details: [`docs/compression.md`](compression.md).
+`defineApp({ compression })` negotiates br/gzip/deflate (native codecs, zero dependencies; Brotli is `main` only and requires explicit opt-in via `encodings`; default gzip/deflate) with q-values, wildcard, and server-order tie-breaks, structural skips (SSE, pre-encoded, ranged, tiny, non-compressible), and `Vary: Accept-Encoding` on compressible responses. `defineApp({ etag })` computes strong-by-default SHA-1 validators over uncompressed GET/HEAD bodies; matching `If-None-Match` (tokens, lists, `*`) answers `304` before compression runs. Application-set etags win; skipped responses are byte-identical. Details: [`docs/compression.md`](compression.md).
 
 `rateLimit({ limit, windowMs, store, key?, keyPrefix?, message? })` is a first-party guard factory: under the limit it enriches the context with `{ rateLimit: { limit, remaining, resetAt } }`; at limit+1 it short-circuits `429` with `Retry-After`, `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, and an RFC 9457 body. Storage is application-owned behind a structural two-method interface — no store client is imported or bundled; `createMemoryRateLimitStore()` is a non-durable single-process reference for tests and examples. Details: [`docs/rate-limit.md`](rate-limit.md).
 
@@ -144,7 +150,7 @@ Types: `LugasClient`, `ClientConfig`, `MethodCallInput`, `ClientCallResult`, `Cl
 
 | Export | Kind | Status |
 |---|---|---|
-| `bunFetchSession(options?)` | function — explicit `Bun.FetchSession` transport for `createClient({ fetch })`; Bun >= 1.4.3, fail-closed when unavailable | new |
+| `bunFetchSession(options?)` | function — explicit `Bun.FetchSession` transport for `createClient({ fetch })`; Bun >= 1.4.3, fail-closed when unavailable | `main` only (unreleased); not in the beta.9 candidate or beta.8 |
 
 Types: `BunFetchSession`, `BunFetchSessionOptions`, `BunFetchSessionTls`
 

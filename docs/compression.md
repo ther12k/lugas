@@ -11,6 +11,8 @@ tags:
 
 # Compression and ETag
 
+> **Availability:** gzip/deflate are available in the published beta.4 and beta.8 releases. Brotli is opt-in and unreleased (`main` only); it is not in the beta.9 candidate or beta.8. See [version alignment](./version-alignment.md).
+
 Two opt-in response policies make an API bandwidth- and round-trip-efficient: `compression` negotiates br/gzip/deflate over pipeline responses using native codecs (Bun gzip/deflate, built-in zlib brotli — zero dependencies), and `etag` computes content validators and answers conditional requests with `304`. Both follow the `secureHeaders` pattern — app-level, declaration-time validated, byte-identical passthrough when a skip rule applies. See [ADR-0033](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0033-compression-etag.md).
 
 ## Compression

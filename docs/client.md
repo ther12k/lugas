@@ -12,6 +12,8 @@ tags:
 
 `lugas/client` turns your **application type** into a browser-safe HTTP client without code generation or a runtime `Proxy`. Explicit method calls with path strings are the canonical API. For dot autocomplete, an opt-in `routeTree()` façade binds selected path/verb pairs to that same client.
 
+> **Availability:** `routeTree()` is in the unpublished beta.9 candidate and `main`, not in beta.8. `bunFetchSession()` is unreleased (`main` only). See [version alignment](./version-alignment.md).
+
 ## From app type to client
 
 ```ts
@@ -53,6 +55,8 @@ const r3 = await api.post("/invoices", {
 Unsupported paths and methods are **compile errors** — `api.get("/nope")` does not type-check. For genuinely dynamic calls there is a typed escape hatch, `api.request(method, path)`, which returns the raw `Response` and never weakens the canonical methods.
 
 ## Optional route tree
+
+**Availability:** beta.9 candidate and `main` only. On beta.8, use the explicit `createClient()` methods above.
 
 ```ts
 import { createClient, routeTree } from "lugas/client";
@@ -141,6 +145,8 @@ What `result.data` says is **wire truth**, derived from the server handler's `js
 
 ### Framework-generated failures in the union
 
+The 1 MiB default parser budget and the JSON-schema `413` branch described here apply to the beta.9 candidate and `main`, not beta.8.
+
 The union is not only handler and guard outcomes. Routes that **declare schemas** can be rejected by the framework before any handler runs, and those outcomes are part of the contract:
 
 | Route declares… | Added to the union |
@@ -191,6 +197,8 @@ The client's own failures are typed classes, distinct from HTTP failures:
 These cover *client-side* faults. An HTTP error response (`4xx`/`5xx`) is **not** an exception — it is the `ok: false` branch. Redaction and parsing rules for error bodies are specified in [`client-error-semantics.md`](./client-error-semantics.md).
 
 ## Bun server-side sessions (`lugas/client/bun`)
+
+**Availability:** `main` only (unreleased); the subpath is absent from the beta.9 candidate and beta.8.
 
 `lugas/client` itself is platform-neutral. When the caller runs on Bun and
 needs an isolated connection pool, a proxy, or per-session TLS settings, opt

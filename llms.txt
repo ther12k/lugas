@@ -119,6 +119,7 @@ See docs/diagnostics.md.
 - docs/toolchain.md — verified toolchain versions
 - docs/uploads.md — form() multipart uploads
 - docs/validation.md — Standard Schema validation slots
+- docs/version-alignment.md
 - docs/websockets.md — websocket() routes, close-1001
 - docs/wire-honest-types.md — Jsonify wire truth
 - examples/README.md — runnable example index
