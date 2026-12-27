@@ -114,6 +114,43 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       context: { key: "maxRequestBodySize" },
     });
   }
+  // #517: an invalid shutdown deadline must fail closed before bind/init.
+  // NaN/Infinity would make every deadline comparison false (drain never
+  // expires); a non-object `shutdown` or non-boolean `signals` would be
+  // silently ignored. Same pre-bind discipline as the ceiling check above.
+  const shutdownOptions: unknown = options.shutdown;
+  // Snapshot the validated primitives: the coordinator must never re-read
+  // the caller's mutable object (a getter/mutation after validation could
+  // otherwise swap in a NaN deadline or leak signal listeners, #517).
+  let shutdownSnapshot: ShutdownOptions | undefined;
+  if (shutdownOptions !== undefined) {
+    const invalid = (key: string): never => {
+      throw diagnostic("LUGAS_SERVE_006", `serve(): 'shutdown.${key}' is invalid`, {
+        hint: "shutdown is an object; drainDeadlineMs is a non-negative integer number of milliseconds and signals is a boolean",
+        context: { key: `shutdown.${key}` },
+      });
+    };
+    if (typeof shutdownOptions !== "object" || shutdownOptions === null || Array.isArray(shutdownOptions)) {
+      throw diagnostic("LUGAS_SERVE_006", "serve(): 'shutdown' must be an object", {
+        hint: "shutdown is an object; drainDeadlineMs is a non-negative integer number of milliseconds and signals is a boolean",
+        context: { key: "shutdown" },
+      });
+    }
+    for (const key of Object.keys(shutdownOptions)) {
+      if (key !== "drainDeadlineMs" && key !== "signals") invalid(key);
+    }
+    const { drainDeadlineMs, signals } = shutdownOptions as ShutdownOptions;
+    if (drainDeadlineMs !== undefined && (typeof drainDeadlineMs !== "number" || !Number.isSafeInteger(drainDeadlineMs) || drainDeadlineMs < 0)) {
+      invalid("drainDeadlineMs");
+    }
+    if (signals !== undefined && typeof signals !== "boolean") {
+      invalid("signals");
+    }
+    shutdownSnapshot = Object.freeze({
+      ...(drainDeadlineMs !== undefined ? { drainDeadlineMs } : {}),
+      ...(signals !== undefined ? { signals } : {}),
+    });
+  }
   if (typeof ceiling === "number") {
     const over: string[] = [];
     if (prepared.budgets.appDefault !== undefined && prepared.budgets.appDefault > ceiling) {
@@ -239,7 +276,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     serverRef,
     services: prepared.lifecycleServices,
     serviceSlots: prepared.serviceSlots,
-    options: options.shutdown,
+    options: shutdownSnapshot,
     // ADR-0028: close open sockets before draining; they do not finish on
     // their own. Scoped to this server's connections, not the shared hub.
     onStopAccepting: wsHub === null
@@ -261,7 +298,13 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
           if (wsHub.serverRef.current === server) wsHub.serverRef.current = undefined;
         },
     onStartupFailure: (error) => {
-      console.error(`[lugas] service initialization failed: ${error instanceof Error ? error.message : String(error)}`);
+      let message: string;
+      try {
+        message = error instanceof Error ? error.message : String(error);
+      } catch {
+        message = "unprintable error value";
+      }
+      console.error(`[lugas] service initialization failed: ${message}`);
     },
   });
   // SEC-001 (Dot review): bind the ceiling to THIS listener only, after

@@ -108,6 +108,12 @@
     "hint": "upgrade Bun to 1.4.1 or newer (Lugas HTTP/2 evidence is on Bun 1.5.0), or omit http2"
   },
   {
+    "code": "LUGAS_SERVE_006",
+    "thrownBy": "serve()",
+    "meaning": "invalid shutdown configuration",
+    "hint": "shutdown is an object; drainDeadlineMs is a non-negative integer number of milliseconds and signals is a boolean"
+  },
+  {
     "code": "LUGAS_CORS_001",
     "thrownBy": "defineApp()",
     "meaning": "invalid cors configuration",
