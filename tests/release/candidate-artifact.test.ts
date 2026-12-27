@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { sha256Hex, verifyBinding } from "../../scripts/release/verify-candidate-artifact";
+import { parseTarballArg, verifyBinding } from "../../scripts/release/verify-candidate-artifact";
 
 const beta = join(import.meta.dir, "../../docs/releases/beta");
 const provenance = () => JSON.parse(readFileSync(join(beta, "provenance.json"), "utf8"));
@@ -17,10 +17,19 @@ describe("candidate artifact binding (#516)", () => {
   test("tarball bytes mismatch rejected", () => {
     expect(() => verifyBinding(provenance(), evidence(), new TextEncoder().encode("not the tarball"))).toThrow("mismatch");
   });
-  test("matching fixture bytes accepted when evidence sha is fixture", () => {
-    const bytes = new TextEncoder().encode("fixture");
-    const ev = evidence(); ev.tarballSha256 = sha256Hex(bytes);
-    expect(verifyBinding(provenance(), ev, bytes).tarballSha256).toBe(ev.tarballSha256);
+  test("real tracked beta.9 tarball bytes verify; beta.8 rejected", () => {
+    const real = readFileSync(join(beta, "lugas-0.1.0-beta.9.tgz"));
+    expect(verifyBinding(provenance(), evidence(), real).packageVersion).toBe("0.1.0-beta.9");
+    const old = readFileSync(join(beta, "lugas-0.1.0-beta.8.tgz"));
+    expect(() => verifyBinding(provenance(), evidence(), old)).toThrow("mismatch");
+    const p = provenance(); p.packageVersion = "0.1.0-beta.8";
+    expect(() => verifyBinding(p, evidence(), real)).toThrow("expected candidate");
+  });
+  test("CLI arg parsing fail-closed", () => {
+    expect(parseTarballArg(["--tarball=x.tgz"])).toBe("x.tgz");
+    expect(parseTarballArg(["--tarball", "x.tgz"])).toBe("x.tgz");
+    expect(() => parseTarballArg(["--bogus"])).toThrow("unknown");
+    expect(() => parseTarballArg(["--tarball"])).toThrow("needs path");
   });
   test("wrong source / version / drift rejected", () => {
     const ev = evidence(); ev.packageSourceCommit = "0".repeat(40);
