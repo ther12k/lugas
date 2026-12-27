@@ -96,8 +96,9 @@ bunx lugas client-tree ./app.ts \
   --only /health --only /notes --only /notes/:id \
   --out ./route-tree.generated.ts
 
-# CI drift gate: same flags, --check instead of --out. A route added on
-# the server fails this until the descriptor is regenerated.
+# CI drift gate: same flags, --check instead of --out. Drift is
+# selection-scoped: a verb added to a selected path fails this until
+# regeneration; routes outside the selection intentionally do not.
 bunx lugas client-tree ./app.ts \
   --only /health --only /notes --only /notes/:id \
   --check ./route-tree.generated.ts
@@ -109,7 +110,7 @@ import { generatedRouteTreeDescriptor } from "./route-tree.generated";
 const api = routeTree(client, generatedRouteTreeDescriptor);
 ```
 
-Without `--only`, every representable explicit-method route is emitted — measure type cost before adopting that for a large API (below). Only explicit method rows are generated: any-method routes (a bare `route()` descriptor, native `Response`, websocket upgrade) are reported as skipped, never expanded by guessing verbs, because the manifest cannot distinguish contract `ALL` from `GET`-only. Wildcard, reserved-segment, and other unrepresentable paths skip the same way; `--strict` turns any skip into a failure. The generated file is ordinary checked-in code: the descriptor is still type-checked against `API` at the call site, so a stale file naming a removed route is a compile error even before `--check` runs. See `examples/reference-app/` for a committed generated descriptor.
+Without `--only`, every representable explicit-method route is emitted — measure type cost before adopting that for a large API (below). Only explicit method rows are generated: any-method routes (a bare `route()` descriptor, native `Response`, bare websocket) are reported as skipped, never expanded by guessing verbs, because the manifest cannot distinguish contract `ALL` from `GET`-only. An explicit-method websocket route (`GET: websocket(...)`) is indistinguishable from HTTP in the manifest and does generate a leaf (calling it returns the 426 upgrade rejection); exclude it via `--only` selection. Wildcard, reserved-segment, and other unrepresentable paths skip the same way; `--strict` turns any skip into a failure. The generated file is ordinary checked-in code: the descriptor is still type-checked against `API` at the call site, so a stale file naming a removed route is a compile error even before `--check` runs. See `examples/reference-app/` for a committed generated descriptor.
 
 Eden Treaty builds a Proxy tree from Elysia's app type without requiring a route list. Lugas offers similarly short call sites with plain, enumerable nodes and no Proxy or runtime discovery; the path/verb list it needs is generated from the manifest instead of declared twice. Both Lugas client styles use the same validator-agnostic Standard Schema contract and return the same status-discriminated results. Use the tree for selected groups of routes, not as a default for large APIs: registering all routes in the 1,000-route fixture took 1.52× as many TypeScript instantiations as explicit calls for the same pairs, while measured stratified subsets of about a tenth of the contract were near or below explicit cost for the selected pairs (0.79–1.00× across 25–1,000-route fixtures, one sample per cell) ([ADR-0039 measurements](https://github.com/ther12k/lugas/blob/main/docs/okf/decisions/0039-explicit-route-tree-facade.md#type-cost)). Coverage share alone does not bound the cost — selection composition matters — so measure a large descriptor before adopting it. Prefer the explicit client for broad coverage.
 

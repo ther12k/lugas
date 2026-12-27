@@ -4,7 +4,7 @@
  * instantiate the same verb's return type using either the explicit path
  * or the tree leaf. No server, network, or generated files kept in the repo.
  *
- * Usage: bun run scripts/benchmark-route-tree-types.ts [--smoke | --subset]
+ * Usage: bun run scripts/benchmark-route-tree-types.ts [--smoke | --subset] [--generated]
  *
  * --subset measures the opt-in case ADR-0039 recommends: the contract keeps
  * all 25/100/500/1,000 routes, but the descriptor (and, for a fair
@@ -18,6 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { arch, cpus, platform } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { generateClientTreeDescriptor } from "../src/cli/client-tree";
 
 const root = resolve(import.meta.dir, "..");
 const tsc = join(root, "node_modules", ".bin", "tsc");
@@ -69,14 +70,19 @@ function subset(routes: Route[], fraction: number): Route[] {
   return routes.filter((route) => picked.has(route));
 }
 
-function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode, selected: Route[] = routes): string {
+function entry({ name, routes }: ReturnType<typeof fixture>, mode: Mode, selected: Route[] = routes, generated = false): string {
   const lines = [
     `import app from "../../tests/type-performance/fixtures/${name}";`,
     `import { createClient${mode === "tree" ? ", routeTree" : ""} } from "../../src/client/index";`,
     'import type { AppContract } from "../../src/core/contract";',
     'const client = createClient<AppContract<typeof app>>({ baseUrl: "https://bench.test" });',
   ];
-  if (mode === "tree") {
+  if (mode === "tree" && generated) {
+    // Descriptor rendered by the real generator (ADR-0041) into a sibling
+    // module, imported exactly as user code imports the checked-in file.
+    lines.splice(2, 0, 'import { generatedRouteTreeDescriptor } from "./descriptor";');
+    lines.push("const tree = routeTree(client, generatedRouteTreeDescriptor);");
+  } else if (mode === "tree") {
     lines.push("const tree = routeTree(client, {");
     for (const { path, verb } of selected) lines.push(`  ${JSON.stringify(path)}: [${JSON.stringify(verb)}],`);
     lines.push("} as const);");
@@ -103,9 +109,10 @@ function metric(text: string, pattern: RegExp): string {
 }
 
 const args = Bun.argv.slice(2);
-if (args.length > 1 || args.some((arg) => arg !== "--smoke" && arg !== "--subset")) {
-  throw new Error("usage: benchmark-route-tree-types.ts [--smoke | --subset]");
+if (args.length > 2 || args.some((arg) => arg !== "--smoke" && arg !== "--subset" && arg !== "--generated")) {
+  throw new Error("usage: benchmark-route-tree-types.ts [--smoke | --subset] [--generated]");
 }
+const generatedMode = args.includes("--generated");
 const subsetMode = args.includes("--subset");
 const sizes = args.includes("--smoke") ? [25] : subsetMode ? [25, 100, 500, 1000] : [100, 500, 1000];
 const fractions = subsetMode ? [0.1, 0.25, 0.5, 1] : [1];
@@ -130,7 +137,14 @@ try {
       const selected = subset(input.routes, fraction);
       const cells = new Map<Mode, { instantiations: number; check: string; total: string }>();
       for (const mode of modes) {
-        writeFileSync(join(dir, "entry.ts"), entry(input, mode, selected));
+        if (mode === "tree" && generatedMode) {
+          const manifest = JSON.stringify({
+            format: "lugas-manifest-v1",
+            routes: selected.map(({ path, verb }) => ({ method: verb.toUpperCase(), path })),
+          });
+          writeFileSync(join(dir, "descriptor.ts"), generateClientTreeDescriptor(manifest).source);
+        }
+        writeFileSync(join(dir, "entry.ts"), entry(input, mode, selected, generatedMode));
         const diagnostics = compiler(["-p", config, "--extendedDiagnostics", "--pretty", "false"]);
         cells.set(mode, {
           instantiations: Number(metric(diagnostics, /^Instantiations:\s+(\d+)/m)),

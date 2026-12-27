@@ -149,7 +149,10 @@ function renderSource(
     // Keep skipped identity in the checked bytes so adding/removing an
     // unrepresentable route is drift too, not a silent no-op. Escape the
     // comment terminator inside JSON strings.
-    const encoded = JSON.stringify(skipped).replaceAll("*/", "*\\/");
+    const encoded = JSON.stringify(skipped)
+      .replaceAll("*/", "*\\/")
+      .replaceAll("\u2028", "\\u2028")
+      .replaceAll("\u2029", "\\u2029");
     lines.push(`// Skipped unrepresentable routes: ${encoded}`);
   }
   lines.push("export const generatedRouteTreeDescriptor = {");

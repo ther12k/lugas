@@ -118,6 +118,21 @@ describe("generateClientTreeDescriptor()", () => {
     ).toThrow(/conflicting param siblings ':id' \(\/a\/:id\) and ':slug' \(\/a\/:slug\/b\)/);
   });
 
+  test("U+2028/U+2029 in skipped paths cannot break the generated module", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "GET", path: "/ok" },
+        { method: "*", path: "/bad\u2028a" },
+        { method: "*", path: "/bad\u2029b" },
+      ]),
+    );
+    expect(generation.source).not.toContain("\u2028");
+    expect(generation.source).not.toContain("\u2029");
+    // The generated module must transpile.
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    expect(() => transpiler.transformSync(generation.source)).not.toThrow();
+  });
+
   test("invalid manifests and empty results fail closed", () => {
     expect(() => generateClientTreeDescriptor("not json")).toThrow(/not valid JSON/);
     expect(() => generateClientTreeDescriptor("{}")).toThrow(/lugas-manifest-v1/);
@@ -192,10 +207,26 @@ describe("lugas client-tree CLI", () => {
     }
   });
 
+  test("large stdout generation is not truncated by process exit", () => {
+    const routes = Array.from({ length: 2000 }, (_, i) => `"/resource-number-${i}/detail-view": { GET: () => new Response("ok") }`).join(", ");
+    const { dir, entry } = fixture(routes);
+    const out = join(dir, "route-tree.generated.ts");
+    try {
+      expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
+      const stdout = cli(["client-tree", entry]);
+      expect(stdout.exitCode).toBe(0);
+      expect(stdout.stdout).toBe(readFileSync(out, "utf8"));
+      expect(stdout.stdout.length).toBeGreaterThan(65_536);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("usage errors exit 3; missing check file exits 1", () => {
     const { dir, entry } = fixture(`"/health": { GET: () => new Response("ok") }`);
     try {
       expect(cli(["client-tree", entry, "--bogus"]).exitCode).toBe(3);
+      expect(cli(["--chek", join(dir, "x.ts"), "client-tree", entry, "--only", "/health"]).exitCode).toBe(3);
       expect(cli(["client-tree", entry, "--out", join(dir, "a.ts"), "--check", join(dir, "a.ts")]).exitCode).toBe(3);
       expect(cli(["client-tree", entry, "--check", join(dir, "missing.ts")]).exitCode).toBe(1);
       expect(cli(["client-tree"]).exitCode).toBe(3);

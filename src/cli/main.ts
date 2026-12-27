@@ -76,6 +76,7 @@ function flagValue(argv: string[], index: number, flag: string): { value: string
 
 function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = { command: "help", only: [], strict: false };
+  const pendingUnknown: string[] = [];
   let i = 0;
   while (i < argv.length) {
     const arg = argv[i]!;
@@ -136,7 +137,13 @@ function parseArgs(argv: string[]): CliArgs {
       throw new UsageError(`unknown argument '${arg}'`);
     }
     // routes/inspect historically ignore unknown tokens; keep that contract.
+    // Remember them: if the command turns out to be client-tree, they are
+    // usage errors wherever they appeared.
+    pendingUnknown.push(arg);
     i++;
+  }
+  if (args.command === "client-tree" && pendingUnknown.length > 0) {
+    throw new UsageError(`unknown argument '${pendingUnknown[0]}'`);
   }
   if (args.command !== "client-tree" && (args.only.length > 0 || args.out !== undefined || args.check !== undefined || args.strict)) {
     throw new UsageError("--only/--out/--check/--strict belong to the client-tree command");
@@ -194,7 +201,14 @@ function writeAtomic(path: string, source: string): void {
   }
 }
 
-function runClientTree(args: CliArgs, manifestJson: string): number {
+/** Await pipe drain: process.exit() after a bare write truncates large stdout. */
+function writeStdout(text: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(text, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+async function runClientTree(args: CliArgs, manifestJson: string): Promise<number> {
   let generation;
   try {
     generation = generateClientTreeDescriptor(manifestJson, {
@@ -232,7 +246,7 @@ function runClientTree(args: CliArgs, manifestJson: string): number {
       console.error(`client-tree: wrote ${args.out}`);
       return 0;
     }
-    process.stdout.write(generation.source);
+    await writeStdout(generation.source);
     return 0;
   } catch (error) {
     console.error(`error: client-tree: ${error instanceof Error ? error.message : String(error)}`);
@@ -281,13 +295,11 @@ export function main(argv: string[]): void {
         break;
       }
       if (args.command === "routes") {
-        console.log(renderHuman(result.manifestJson));
-        process.exit(0);
+        void writeStdout(`${renderHuman(result.manifestJson)}\n`).then(() => process.exit(0));
       } else if (args.command === "inspect") {
-        console.log(result.manifestJson);
-        process.exit(0);
+        void writeStdout(`${result.manifestJson}\n`).then(() => process.exit(0));
       } else {
-        process.exit(runClientTree(args, result.manifestJson));
+        void runClientTree(args, result.manifestJson).then((code) => process.exit(code));
       }
       break;
     }
