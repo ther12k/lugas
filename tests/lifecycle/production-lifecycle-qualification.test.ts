@@ -25,7 +25,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { defineApp, json, route, service } from "../../src";
+import { defineApp, json, route, service, sse } from "../../src";
 import type { LugasServer } from "../../src/internal/serve";
 
 const ROOT = resolve(import.meta.dir, "../..");
@@ -938,6 +938,44 @@ describe("#517 production lifecycle qualification", () => {
       expect(outcome.cooperated).toBe(false);
       expect(outcome.disposalCompleted).toBe(false);
     }
+  });
+
+  test("overdue SSE completion before first drain observation is expiry, not clean shutdown", async () => {
+    let writerRef: { close: () => void } | undefined;
+    const app = defineApp({
+      routes: {
+        "/events": {
+          GET: route({
+            handler: () =>
+              sse({
+                start: (writer) => {
+                  writerRef = writer;
+                  writer.send({ event: "init", data: "open" });
+                },
+              }),
+          }),
+        },
+      },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 30 },
+    });
+    await server.lugasLifecycle.ready;
+    const stream = await fetch(`http://127.0.0.1:${server.port}/events`);
+    const reader = stream.body!.getReader();
+    const first = await reader.read();
+    expect(new TextDecoder().decode(first.value!)).toContain("event: init");
+    const shutdown = server.lugasLifecycle.shutdown();
+    Bun.sleepSync(75); // SSE still open past the 30ms deadline, unobserved
+    writerRef!.close();
+    const outcome = await shutdown;
+    expect(outcome.trackedWorkCompleted).toBe(false);
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.cooperated).toBe(false);
+    expect(outcome.disposalCompleted).toBe(false);
+    await reader.cancel().catch(() => undefined);
   });
 });
 

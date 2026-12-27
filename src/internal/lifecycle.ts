@@ -267,6 +267,11 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
       const shutdown = Promise.withResolvers<ShutdownOutcome>();
       shutdownPromise = shutdown.promise;
       void (async (): Promise<ShutdownOutcome> => {
+        // Capture pending-request state synchronously at entry, before
+        // stop-accepting and before awaiting initialization: a request
+        // that finishes after the deadline but before the first drain
+        // observation must not masquerade as no work.
+        const pendingAtEntry = pendingRequestCount(input.serverRef.current);
         // Opt-in signal listeners ride the same path; remove them at shutdown.
         if (signalsEnabled) {
           process.off("SIGINT", signalHandler);
@@ -309,7 +314,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
 
         // Phase 2: drain in-flight requests and tracked tasks under the deadline.
         let drained = false;
-        let sawRequests = false;
+        let sawRequests = pendingAtEntry > 0;
         let requestsDoneAt = 0;
         for (;;) {
           const requestsDone = pendingRequestCount(input.serverRef.current) === 0;
