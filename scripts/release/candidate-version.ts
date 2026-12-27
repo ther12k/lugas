@@ -33,5 +33,9 @@
  * for baseline-v4 Oracle qualification. Selecting the candidate is not
  * qualification: strict packet (0 blocking / 0 alerts, exact identities)
  * plus Dot+Gemini gate95 and a separate owner publish decision still apply.
+ *
+ * S9 selects beta.10 from main 4ba9e0c. The beta.9 packet and its
+ * checksums stay at docs/releases/beta/ as historical evidence.
  */
-export const CANDIDATE_VERSION = "0.1.0-beta.9";
+export const CANDIDATE_VERSION = "0.1.0-beta.10";
+export const CANDIDATE_DIR = `docs/releases/${CANDIDATE_VERSION}`;

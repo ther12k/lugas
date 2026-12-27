@@ -1,8 +1,10 @@
 name: CI
 
 on:
+  # RC pushes check out the actual candidate SHA, independently of the
+  # synthetic merge commit that pull_request checks continue to exercise.
   push:
-    branches: [main]
+    branches: [main, 'agent/*-rc']
   pull_request:
     branches: [main]
 

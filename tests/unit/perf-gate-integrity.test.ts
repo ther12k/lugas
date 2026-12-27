@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { CANDIDATE_DIR } from "../../scripts/release/candidate-version";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -598,7 +599,7 @@ describe("perf gate integrity (M6R2)", () => {
    * publish, so this test pins the refusal.
    */
   function writeAttestedEvidence(withAttestation: string | null): void {
-    const dir = join(ROOT, "docs", "releases", "beta");
+    const dir = join(ROOT, CANDIDATE_DIR);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, "release-evidence.json");
     writeFileSync(path, JSON.stringify({
@@ -610,8 +611,8 @@ describe("perf gate integrity (M6R2)", () => {
 
   test("release mode refuses to overwrite an attested evidence file for a different commit", () => {
     const sb = buildSandbox();
-    const evidencePath = join(sb.root, "docs", "releases", "beta", "release-evidence.json");
-    mkdirSync(join(sb.root, "docs", "releases", "beta"), { recursive: true });
+    const evidencePath = join(sb.root, CANDIDATE_DIR, "release-evidence.json");
+    mkdirSync(join(sb.root, CANDIDATE_DIR), { recursive: true });
     writeFileSync(evidencePath, JSON.stringify({
       format: "lugas-release-evidence-v2",
       attestationCommit: "attested-commit-sha",
@@ -642,8 +643,8 @@ describe("perf gate integrity (M6R2)", () => {
 
   test("LUGAS_PERF_REPLACE_ATTESTED=1 allows deliberate replacement", () => {
     const sb = buildSandbox();
-    const evidencePath = join(sb.root, "docs", "releases", "beta", "release-evidence.json");
-    mkdirSync(join(sb.root, "docs", "releases", "beta"), { recursive: true });
+    const evidencePath = join(sb.root, CANDIDATE_DIR, "release-evidence.json");
+    mkdirSync(join(sb.root, CANDIDATE_DIR), { recursive: true });
     writeFileSync(evidencePath, JSON.stringify({
       format: "lugas-release-evidence-v2",
       attestationCommit: "attested-commit-sha",

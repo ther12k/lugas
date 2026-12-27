@@ -1,7 +1,7 @@
 /**
  * Beta release packet builder (M6-010).
  *
- * Assembles the owner-reviewable beta release packet in docs/releases/beta/:
+ * Assembles the owner-reviewable beta release packet in docs/releases/<version>/:
  * - RELEASE_PACKET.md: Complete release candidate review packet.
  * - CHECKLIST.md: Pre-publication release checklist.
  * - SHA256SUMS: Cryptographic manifest over all beta release artifacts.
@@ -29,14 +29,14 @@
  */
 import { createHash } from "node:crypto";
 import { execSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { CANDIDATE_VERSION } from "./candidate-version";
+import { CANDIDATE_DIR, CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
 import { renderPerfTableRows, type PacketBaseline } from "./packet-perf-table";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const OUT_DIR = resolve(ROOT, "docs", "releases", "beta");
+const OUT_DIR = resolve(ROOT, CANDIDATE_DIR);
 const BETA_VERSION = CANDIDATE_VERSION;
 
 function sha256(data: Buffer | string): string {
@@ -49,7 +49,9 @@ function argValue(name: string): string | undefined {
 }
 
 function main() {
-  if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
+  if (existsSync(resolve(OUT_DIR, "RELEASE_PACKET.md"))) {
+    throw new Error(`Refusing to overwrite the frozen ${CANDIDATE_DIR} packet.`);
+  }
 
   const commit = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim();
   const shortCommit = commit.slice(0, 7);
@@ -233,7 +235,7 @@ function main() {
   if (rehearsal.packageSourceCommit !== PACKAGE_SOURCE_SHA) {
     fail(`rehearsal bound to source ${rehearsal.packageSourceCommit ?? "?"} ≠ required ${PACKAGE_SOURCE_SHA}`);
   }
-  if (rehearsal.checksPassed !== rehearsal.checksTotal) {
+  if (!rehearsal.checksTotal || rehearsal.checksPassed !== rehearsal.checksTotal) {
     fail(`rehearsal incomplete: ${rehearsal.checksPassed}/${rehearsal.checksTotal} checks`);
   }
   if (!rehearsal.dryRunPublishPassed) fail("rehearsal did not pass dry-run publication");
@@ -258,10 +260,15 @@ function main() {
   const provenancePath = resolve(OUT_DIR, "provenance.json");
   if (!existsSync(provenancePath)) fail("provenance.json missing");
   const provenance = JSON.parse(readFileSync(provenancePath, "utf8")) as {
+    packageName?: string;
+    packageVersion?: string;
     sourceCommit?: string;
     gitTreeHash?: string;
     publishedToRegistry?: boolean;
   };
+  if (provenance.packageName !== "lugas" || provenance.packageVersion !== BETA_VERSION) {
+    fail("provenance package name or version mismatch");
+  }
   if (provenance.sourceCommit !== PACKAGE_SOURCE_SHA) {
     fail(`provenance sourceCommit ${provenance.sourceCommit ?? "?"} ≠ package source ${PACKAGE_SOURCE_SHA}`);
   }
@@ -456,9 +463,9 @@ function main() {
 
 ## 1. Executive Summary
 
-This packet contains the complete source, package, evidence, and governance artifacts for the **LugasJS v${BETA_VERSION}** release candidate. All milestones (M0–M9, the complete ODR-0010 battery sequence) are complete with ${PERF_DEFERRED ? `one recorded deferral: the release-mode performance gate is DEFERRED by ${evidence.deferralRef} (see §4 — full gate runs on the quiet baseline host before general-availability promotion)` : "zero waivers"}; the full verification gate was executed by the packet builder at assembly time, and the tracker was last verified free of open P0/P1 defects at packet assembly (the owner re-verifies at publication — see CHECKLIST.md).
+This packet binds **LugasJS v${BETA_VERSION}** to the frozen tarball and the local release verification below. ${PERF_DEFERRED ? `Performance qualification was deferred by ${evidence.deferralRef}.` : "The performance gate covers one baseline-host qualification. Cross-day repeatability is tracked separately in #519."} Check exact-source and artifact CI, open defects, consumer results and owner sign-off before publication.
 
-Publication remains strictly gated on owner approval in **M8-GATE**.
+**HOLD** for separate owner approval of this exact version and digest. Stable 0.1.0 remains a separate decision (#451).
 
 ---
 
@@ -482,8 +489,8 @@ Publication remains strictly gated on owner approval in **M8-GATE**.
 ${gateFiles.map((f) => `- [\`docs/reports/gates/${f}\`](../../reports/gates/${f})`).join("\n")}
 
 ### Candidate Evidence (canonical for THIS candidate)
-- [\`docs/releases/beta/release-evidence.json\`](release-evidence.json) — \`lugas-release-evidence-v2\`; two-identity bindings (\`packageSourceCommit\` + \`attestationCommit\`), measured medians, tarball hash
-- [\`docs/releases/beta/package-rehearsal.json\`](package-rehearsal.json) — \`lugas-package-rehearsal-v1\`; rehearsal checks and dry-run publication result
+- [\`${CANDIDATE_DIR}/release-evidence.json\`](release-evidence.json) — \`lugas-release-evidence-v2\`; two-identity bindings (\`packageSourceCommit\` + \`attestationCommit\`), measured medians, tarball hash
+- [\`${CANDIDATE_DIR}/package-rehearsal.json\`](package-rehearsal.json) — \`lugas-package-rehearsal-v1\`; rehearsal checks and dry-run publication result
 - [\`docs/reports/gates/M6.md\`](../../reports/gates/M6.md) — M6 GO verdict + M6R1–M6R6 post-GATE addenda (attestation procedure)
 
 ### M6 Candidate Review Reports (history)
@@ -515,7 +522,7 @@ ${perfRows}
 
 ## 5. Security Architecture & Invariants
 
-- **Redacted Error Policies:** Zero framework leaks in production; custom \`onError\` and \`notFound\` policies fail closed to redacted 500/404 Problem Details.
+- **Redacted Error Policies:** In production, custom \`onError\` and \`notFound\` policies fail closed to redacted 500/404 Problem Details.
 - **Header & Payload Sanitization:** Auth headers, cookies, and internal stacks scrubbed from validation problem details.
 - **Prototype Pollution Defense:** Null-prototype objects (\`Object.create(null)\`) employed across all context dictionary transforms.
 - **Deep Immutability:** Guard chains and route descriptor graphs are frozen at app preparation time.
@@ -537,7 +544,7 @@ ${perfRows}
 - **Production Dependencies:** **0** (zero runtime dependencies).
 - **Tarball Entry Count:** **${rehearsal.entryCount}** files (strict whitelist; no tests/benchmarks/worktrees).
 - **Publication Dry-Run:** Validated via \`npm publish --dry-run --access public --tag beta\`.
-- **Artifact Manifest:** Checksums and provenance recorded in \`docs/releases/beta/SHA256SUMS\`.
+- **Artifact Manifest:** Checksums and provenance recorded in \`${CANDIDATE_DIR}/SHA256SUMS\`.
 
 ---
 
@@ -551,10 +558,10 @@ ${perfRows}
 
 ## 9. Publication Authorization (Owner Decision)
 
-To publish this release candidate to npm after M8-GATE approval:
+To publish this release candidate to npm after explicit owner approval of these bytes:
 
 \`\`\`bash
-npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
+npm publish ./${CANDIDATE_DIR}/lugas-${BETA_VERSION}.tgz \\
   --access public \\
   --tag beta \\
   --registry=https://registry.npmjs.org/
@@ -573,6 +580,7 @@ npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
 |---|---|
 | Package Source Commit | \`${PACKAGE_SOURCE_SHA}\` (tag must point here) |
 | Attestation Commit | \`${attestationSha}\` (checkout that ran the gate + builder) |
+| Tarball SHA-256 | \`${actualTarballHash}\` |
 | Target Package | \`lugas@${BETA_VERSION}\` |
 | Registry Target | \`https://registry.npmjs.org/\` with tag \`beta\` |
 
@@ -586,7 +594,7 @@ npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
     ? `**DEFERRED by ${evidence.deferralRef}** — not executed at assembly; the pinned baseline host was occupied and loaded-host measurements are void per \`docs/performance-gates.md\`. \`release-evidence.json\` records \`perfGate: "deferred"\` with null measurements, 0 blocking failures, 0 alerts, bound to the commits above. The full gate plus a fresh ≥5-run typecheck calibration run on the quiet baseline host before general-availability promotion; published versions are immutable, so a failing gate forces a successor version.`
     : "release-mode gate executed during assembly; `release-evidence.json` records 0 blocking failures, 0 alerts, bound to the commits above."}
 - [x] **Package Rehearsal:** \`release:package:rehearse\` passed ${rehearsal.checksPassed}/${rehearsal.checksTotal} checks with dry-run publication validated (\`package-rehearsal.json\`).
-- [x] **Clean-Room Proof:** independent clean-room suite ran inside the builder-executed verify (\`bun test\`).
+- [x] **Consumer suites:** staged package consumers ran inside the builder-executed verify. Verify the frozen tarball independently before sign-off.
 - [x] **Owner Decisions Recorded:** \`docs/owner-decisions/naming-assets.md\` (ODR-0001), \`docs/owner-decisions/license-governance.md\` (ODR-0002) — presence checked by the builder.
 - [x] **Legal & Attribution:** \`LICENSE\` (full Apache-2.0), \`NOTICE\`, \`SECURITY.md\`, \`GOVERNANCE.md\` — presence checked by the builder.
 - [x] **Two-Identity Attestation:** \`release-evidence.json\` (\`lugas-release-evidence-v2\`) binds \`packageSourceCommit\` and \`attestationCommit\`; the builder re-proved both bindings and the tarball hash at assembly time.
@@ -594,11 +602,12 @@ npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
 
 ## Owner Checks (not provable offline by the builder — verify before publishing)
 
+- [ ] **Exact artifact:** verify the digest above and the independent installed upgrade and rollback probes on the reviewed head.
 - [ ] **Compatibility Matrix:** CI \`.github/workflows/compatibility.yml\` green across all 6 OS/Bun cells on the artifact commit.
 - [ ] **No Open P0/P1:** issue tracker free of open P0/P1 defects at publication time.
 - [ ] **Owner Release Gate Sign-Off:** ${PERF_DEFERRED
     ? `owner approval for publishing THIS candidate recorded at publication time (perf-gate deferral authorized by ${evidence.deferralRef}; owner executes the publication sequence personally)`
-    : "M8-GATE approval recorded in `docs/reports/gates/M8.md` (GO verdict + post-GATE addenda)."}
+    : "Record a new owner decision for the exact source and tarball SHA-256 above. Historical milestone approvals do not authorize publication."}
 
 ---
 
@@ -610,8 +619,8 @@ npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
 set -euo pipefail
 BETA_VERSION='${BETA_VERSION}'
 REGISTRY='https://registry.npmjs.org/'
-( cd docs/releases/beta && sha256sum --check SHA256SUMS )
-npm whoami >/dev/null                            # must be authenticated as the owner
+( cd ${CANDIDATE_DIR} && sha256sum --check SHA256SUMS )
+npm whoami --registry="$REGISTRY" >/dev/null                            # must be authenticated as the owner
 
 # Successor-release check (beta.2+): the PACKAGE name is already claimed;
 # what must be free is THIS VERSION. A successful, well-formed version-list
@@ -639,23 +648,23 @@ git tag -a "v${BETA_VERSION}" "${PACKAGE_SOURCE_SHA}" -m "LugasJS v${BETA_VERSIO
 git push origin "v${BETA_VERSION}"
 
 # 2. Publish the exact attested tarball
-npm publish ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \\
+npm publish ./${CANDIDATE_DIR}/lugas-${BETA_VERSION}.tgz \\
   --access public \\
   --tag beta \\
   --registry=https://registry.npmjs.org/
 
 # 3. Post-publication verification
 npm view lugas@${BETA_VERSION} version dist.integrity dist.tarball --registry=https://registry.npmjs.org/
-npm dist-tag ls lugas   # REQUIRED: beta -> ${BETA_VERSION} AND latest unchanged (verify the prior latest)
+npm dist-tag ls lugas --registry="$REGISTRY"   # REQUIRED: beta -> ${BETA_VERSION} AND latest unchanged (verify the prior latest)
 
 # 4. GitHub release with the attested artifacts
 gh release create "v${BETA_VERSION}" \
-  ./docs/releases/beta/lugas-${BETA_VERSION}.tgz \
-  ./docs/releases/beta/SHA256SUMS \
-  ./docs/releases/beta/provenance.json \
-  ./docs/releases/beta/sbom.json \
+  ./${CANDIDATE_DIR}/lugas-${BETA_VERSION}.tgz \
+  ./${CANDIDATE_DIR}/SHA256SUMS \
+  ./${CANDIDATE_DIR}/provenance.json \
+  ./${CANDIDATE_DIR}/sbom.json \
   --title "v${BETA_VERSION}" \
-  --notes-file ./docs/releases/beta/RELEASE_PACKET.md \
+  --notes-file ./${CANDIDATE_DIR}/RELEASE_PACKET.md \
   --prerelease
 
 # 5. Registry acceptance (post-publication) — execute the installed package,
@@ -671,7 +680,7 @@ bun -e 'const l = require("lugas"); if (typeof l.defineApp !== "function") proce
 bun -e 'const c = require("lugas/client"); if (typeof c.createClient !== "function") process.exit(1); console.log("client export OK");'
 bunx lugas --version                          # must print: lugas v${BETA_VERSION}
 npm view "lugas@${BETA_VERSION}" version         # ${BETA_VERSION}
-npm dist-tag ls lugas                          # beta -> ${BETA_VERSION}; latest unchanged (verify the prior latest)
+npm dist-tag ls lugas --registry="$REGISTRY"                          # beta -> ${BETA_VERSION}; latest unchanged (verify the prior latest)
 cd - >/dev/null
 \`\`\`
 
@@ -723,7 +732,7 @@ historical artifacts live in \`docs/releases/history/\`.
   writeFileSync(resolve(OUT_DIR, "SHA256SUMS"), sums.join("\n") + "\n");
   console.log(`✓ SHA256SUMS updated (${sums.length} entries)`);
 
-  console.log(`\nBeta release packet successfully assembled in docs/releases/beta/`);
+  console.log(`\nBeta release packet successfully assembled in ${CANDIDATE_DIR}/`);
   console.log(`Separation enforced: no publication executed.`);
 }
 

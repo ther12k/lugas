@@ -22,10 +22,10 @@
 
 Lugas uses the `beta` dist-tag for prerelease builds. Check [npm](https://www.npmjs.com/package/lugas) or [GitHub Releases](https://github.com/ther12k/lugas/releases) for the currently available version.
 
-For published beta builds:
+This README describes the **0.1.0-beta.10** release candidate. As of 2026-12-27 the published beta is **0.1.0-beta.8**. Check [version alignment](https://github.com/ther12k/lugas/blob/main/docs/version-alignment.md) before using newer features. For the published build:
 
 ```bash
-bun add lugas@beta
+bun add --exact lugas@0.1.0-beta.8
 ```
 
 On `main`, use [Bun](https://bun.sh) **1.5.0**. The stable core range is `>=1.4.0 <1.6.0` with temporary Bun 1.4 compatibility; see the [feature floors](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md#feature-floors). TypeScript 7.0.2 is the verified compiler.
@@ -155,7 +155,7 @@ Types describe the wire. A handler returning `json(200, { createdAt: new Date() 
 | Multipart uploads (`form()` body codec, budget-bounded) | Shipped (M9-005) |
 | Telemetry hooks (`onRequestStart`/`onRequestEnd`, OTel recipe) | Shipped (M9-006) |
 | Compression + ETag (`compression`, `etag`; native gzip/deflate, 304) | Shipped (M9-007) |
-| Brotli (`br`) compression opt-in; browser origin guards (`csrfGuard()`, `websocketOriginGuard()`); client `routeTree()` (`lugas/client`) and `bunFetchSession()` (`lugas/client/bun`) | Unreleased (not in published beta) |
+| Brotli (`br`) compression opt-in; browser origin guards (`csrfGuard()`, `websocketOriginGuard()`); client `routeTree()` (`lugas/client`) and `bunFetchSession()` (`lugas/client/bun`) | Unreleased in beta.8, included in the beta.10 candidate |
 | Rate limiting (`rateLimit()` guard, application-owned storage, 429 + Retry-After) | Shipped (M9-008) |
 
 ## Examples

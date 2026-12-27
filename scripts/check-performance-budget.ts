@@ -26,7 +26,7 @@
  *   evidence carries `perfGate: "deferred"`, null measurements, and no
  *   measurement is recorded that a loaded host would invalidate.
  */
-import { CANDIDATE_VERSION } from "./release/candidate-version";
+import { CANDIDATE_DIR, CANDIDATE_VERSION } from "./release/candidate-version";
 import { execSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -193,6 +193,10 @@ function main() {
     process.exit(1);
   }
 
+  if (RELEASE_MODE && existsSync(resolve(ROOT, CANDIDATE_DIR, "RELEASE_PACKET.md"))) {
+    throw new Error(`Refusing to rewrite a frozen packet in ${CANDIDATE_DIR}. Run on the package-source checkout.`);
+  }
+
   // ODR-0020 deferral: explicit, referenced, and never a pass. The deferral
   // exists only in release mode and must name the owner decision authorizing
   // it; the evidence binds the candidate (commits + rehearsal tarball hash)
@@ -208,7 +212,7 @@ function main() {
     }
     console.log(`=== Performance Budget Check (RELEASE MODE — DEFERRED) ===\n`);
     console.log(`Performance gate DEFERRED by ${DEFERRAL_REF}: budgets not evaluated, no measurement recorded.`);
-    const tgz = resolve(ROOT, "docs", "releases", "beta", `lugas-${CANDIDATE_VERSION}.tgz`);
+    const tgz = resolve(ROOT, CANDIDATE_DIR, `lugas-${CANDIDATE_VERSION}.tgz`);
     if (!existsSync(tgz)) {
       console.error(`✗ deferred evidence requires the rehearsal tarball: ${tgz} — run 'bun run release:package:rehearse' first`);
       process.exit(1);
@@ -237,13 +241,13 @@ function main() {
       blockingFailures: 0,
       alerts: 0,
     };
-    mkdirSync(resolve(ROOT, "docs", "releases", "beta"), { recursive: true });
+    mkdirSync(resolve(ROOT, CANDIDATE_DIR), { recursive: true });
     writeFileSync(
-      resolve(ROOT, "docs", "releases", "beta", "release-evidence.json"),
+      resolve(ROOT, CANDIDATE_DIR, "release-evidence.json"),
       JSON.stringify(evidence, null, 2) + "\n",
     );
     console.log(`DEFERRED: 0 blocking failure(s), 0 alert(s) — gate not executed, not passed (${DEFERRAL_REF})`);
-    console.log(`Release evidence written to docs/releases/beta/release-evidence.json`);
+    console.log(`Release evidence written to ${CANDIDATE_DIR}/release-evidence.json`);
     return;
   }
 
@@ -545,7 +549,7 @@ function main() {
   // success — the packet builder fails closed without it.
   if (RELEASE_MODE) {
     let tarballHash: string | null = null;
-    const tgz = resolve(ROOT, "docs", "releases", "beta", `lugas-${CANDIDATE_VERSION}.tgz`);
+    const tgz = resolve(ROOT, CANDIDATE_DIR, `lugas-${CANDIDATE_VERSION}.tgz`);
     if (existsSync(tgz)) {
       const { createHash } = require("node:crypto") as typeof import("node:crypto");
       tarballHash = createHash("sha256").update(readFileSync(tgz)).digest("hex");
@@ -581,14 +585,14 @@ function main() {
       blockingFailures: failures,
       alerts,
     };
-    mkdirSync(resolve(ROOT, "docs", "releases", "beta"), { recursive: true });
+    mkdirSync(resolve(ROOT, CANDIDATE_DIR), { recursive: true });
     // Attested-evidence guard (2026-12-03): this write silently replaced the
     // COMMITTED attestation file during an unrelated release-mode run — the
     // new file described the running HEAD instead of the attested commit, and
     // nothing forced anyone to re-check SHA256SUMS before publishing. Refuse
     // unless the existing file already belongs to this attestation, or the
     // run explicitly asks to replace an attested set.
-    const evidenceOutPath = resolve(ROOT, "docs", "releases", "beta", "release-evidence.json");
+    const evidenceOutPath = resolve(ROOT, CANDIDATE_DIR, "release-evidence.json");
     if (existsSync(evidenceOutPath) && process.env.LUGAS_PERF_REPLACE_ATTESTED !== "1") {
       let previousAttestation: string | null = null;
       try {
@@ -601,7 +605,7 @@ function main() {
       if (previousAttestation !== null && previousAttestation !== nowAttestation) {
         console.error(
           `✗ refusing to overwrite attested release evidence: file records attestationCommit ${previousAttestation}, this run would write ${nowAttestation ?? "(none)"}.\n` +
-          `  That file is part of the committed attested set (docs/releases/beta/SHA256SUMS).\n` +
+          `  That file is part of the committed attested set (${CANDIDATE_DIR}/SHA256SUMS).\n` +
           `  Run the gate on the attested commit, re-run the rehearsal + packet builder to mint a new set,\n` +
           `  or set LUGAS_PERF_REPLACE_ATTESTED=1 to replace it deliberately.`,
         );
@@ -612,7 +616,7 @@ function main() {
       evidenceOutPath,
       JSON.stringify(evidence, null, 2) + "\n",
     );
-    console.log(`Release evidence written to docs/releases/beta/release-evidence.json`);
+    console.log(`Release evidence written to ${CANDIDATE_DIR}/release-evidence.json`);
   }
 }
 

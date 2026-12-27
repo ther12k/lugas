@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { resolvePerfGatePlan } from "../../scripts/perf-gate-plan";
-import { CANDIDATE_VERSION } from "../../scripts/release/candidate-version";
+import { CANDIDATE_DIR, CANDIDATE_VERSION } from "../../scripts/release/candidate-version";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
@@ -94,7 +94,7 @@ describe("checker deferral contract (--defer-perf, ODR-0020)", () => {
     mkdirSync(join(root, "scripts", "release"), { recursive: true });
     mkdirSync(join(root, "benchmarks", "baselines"), { recursive: true });
     mkdirSync(join(root, "benchmarks", "results"), { recursive: true });
-    mkdirSync(join(root, "docs", "releases", "beta"), { recursive: true });
+    mkdirSync(join(root, CANDIDATE_DIR), { recursive: true });
     const src = readFileSync(join(ROOT, "scripts", "check-performance-budget.ts"), "utf8");
     writeFileSync(
       join(root, "scripts", "check-performance-budget.ts"),
@@ -108,7 +108,7 @@ describe("checker deferral contract (--defer-perf, ODR-0020)", () => {
       join(root, "benchmarks", "baselines", "m5-accepted.json"),
       readFileSync(join(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
     );
-    writeFileSync(join(root, "docs", "releases", "beta", `lugas-${CANDIDATE_VERSION}.tgz`), "tarball-bytes");
+    writeFileSync(join(root, CANDIDATE_DIR, `lugas-${CANDIDATE_VERSION}.tgz`), "tarball-bytes");
     return root;
   }
 
@@ -163,7 +163,7 @@ describe("checker deferral contract (--defer-perf, ODR-0020)", () => {
       expect(exitCode).toBe(0);
       expect(out).toContain("DEFERRED");
       expect(out).toContain("not passed");
-      const evidence = JSON.parse(readFileSync(join(root, "docs", "releases", "beta", "release-evidence.json"), "utf8"));
+      const evidence = JSON.parse(readFileSync(join(root, CANDIDATE_DIR, "release-evidence.json"), "utf8"));
       expect(evidence.perfGate).toBe("deferred");
       expect(evidence.deferralRef).toBe("ODR-0020");
       expect(evidence.packageSourceCommit).toBe("abc123");

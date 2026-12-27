@@ -38,6 +38,8 @@ jobs:
           path: website/dist
 
   deploy:
+    # Release reviews can merge documentation while Pages is on owner hold.
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[hold-deploy]')
     needs: build
     runs-on: ubuntu-latest
     environment:

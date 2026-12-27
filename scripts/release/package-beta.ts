@@ -5,7 +5,7 @@
  * and publication command — WITHOUT publishing. Stages a versioned copy of
  * the package in a temp directory, packs it, installs the tarball into three
  * real consumers (server, browser-bundled client, testing/CLI), and emits
- * release artifacts into docs/releases/beta/:
+ * release artifacts into docs/releases/<version>/:
  *
  *   lugas-<version>.tgz      exact packed beta tarball (staged copy)
  *   SHA256SUMS               sha256 manifest of all artifacts
@@ -34,17 +34,17 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const ROOT = resolve(import.meta.dir, "../..");
-const OUT_DIR = resolve(ROOT, "docs", "releases", "beta");
-import { CANDIDATE_VERSION } from "./candidate-version";
+import { CANDIDATE_DIR, CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
 
+const ROOT = resolve(import.meta.dir, "../..");
+const OUT_DIR = resolve(ROOT, CANDIDATE_DIR);
 const BETA_VERSION = CANDIDATE_VERSION;
 
 type CheckResult = { name: string; ok: boolean; detail: string };
 const results: CheckResult[] = [];
 // M6R5: rehearsal result is machine-readable and consumed by the packet builder.
-const REHEARSAL_RESULT_PATH = resolve(ROOT, "docs", "releases", "beta", "package-rehearsal.json");
+const REHEARSAL_RESULT_PATH = resolve(OUT_DIR, "package-rehearsal.json");
 
 function check(name: string, ok: boolean, detail: string): void {
   results.push({ name, ok, detail });
@@ -70,7 +70,10 @@ function run(cmd: string, cwd: string): { code: number; stdout: string; stderr: 
 }
 
 async function main(): Promise<void> {
-  if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
+  if (existsSync(OUT_DIR) && readdirSync(OUT_DIR).length !== 0) {
+    throw new Error(`Refusing to overwrite ${CANDIDATE_DIR}. Rehearse from the clean package-source commit.`);
+  }
+  mkdirSync(OUT_DIR, { recursive: true });
 
   // ------------------------------------------------------------------
   // Stage 0: candidate integrity (#284). The candidate is the COMMITTED
@@ -452,7 +455,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   // ------------------------------------------------------------------
   const npmVersion = run("npm --version", stagePkg).stdout.trim();
   const publishDry = run(
-    `npm publish ${JSON.stringify(tgzSource)} --dry-run --access public --tag beta`,
+    `npm publish ${JSON.stringify(tgzSource)} --dry-run --access public --tag beta --registry=https://registry.npmjs.org/`,
     stagePkg,
   );
   check(
@@ -465,7 +468,6 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   // Stage 4: artifacts — checksums, SBOM, provenance, inventory.
   // ------------------------------------------------------------------
   const tgzOut = join(OUT_DIR, tgzName);
-  rmSync(tgzOut, { force: true });
   cpSync(tgzSource, tgzOut);
 
   const inventory = {
@@ -530,7 +532,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     platform: `${process.platform}-${process.arch}`,
     generatedAt: new Date().toISOString(),
     publishedToRegistry: false,
-    publishCommandDryRunValidated: true,
+    publishCommandDryRunValidated: publishDry.code === 0,
     note: "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run.",
   };
   writeFileSync(join(OUT_DIR, "provenance.json"), JSON.stringify(provenance, null, 2));
@@ -576,17 +578,16 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     dryRunPublishPassed: results.some((r) => r.name.includes("dry-run") && r.ok),
     generatedAt: new Date().toISOString(),
   };
-  mkdirSync(resolve(ROOT, "docs", "releases", "beta"), { recursive: true });
   writeFileSync(REHEARSAL_RESULT_PATH, JSON.stringify(summary, null, 2) + "\n");
 
   console.log(`\n=== Rehearsal summary: ${results.length - failed.length}/${results.length} checks passed ===`);
-  console.log(`Rehearsal result written to docs/releases/beta/package-rehearsal.json`);
+  console.log(`Rehearsal result written to ${CANDIDATE_DIR}/package-rehearsal.json`);
 
   console.log(`
 Publication command (DOCUMENTED, NOT EXECUTED):
-    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # = validated dry-run minus --dry-run; requires owner approval
+    npm publish ./${CANDIDATE_DIR}/${tgzName} --access public --tag beta --registry=https://registry.npmjs.org/   # = validated dry-run minus --dry-run; requires owner approval
 
-Artifacts written to docs/releases/beta/: ${artifactNames.join(", ")}`);
+Artifacts written to ${CANDIDATE_DIR}/: ${artifactNames.join(", ")}`);
 
   rmSync(stage, { recursive: true, force: true });
 
