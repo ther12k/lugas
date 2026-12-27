@@ -1,3 +1,14 @@
+---
+type: Architecture Decision Record
+title: 'ADR-0042 — Observability Level 2 (Proposed, design-only, #461)'
+status: proposed
+tags:
+- adr
+- architecture
+- observability
+- '0042'
+---
+
 # ADR-0042 (PROPOSED, design-only) — Observability Level 2: successor instrumentation boundaries (#461)
 
 Status: **Proposed — not accepted.** Issue #461 is BLOCKED for implementation
