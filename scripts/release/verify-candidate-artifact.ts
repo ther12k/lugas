@@ -39,7 +39,7 @@ export function verifyBinding(
   if (tarballBytes !== undefined && sha256Hex(tarballBytes) !== sha) {
     fail("tarball bytes sha256 mismatch (not the qualified artifact)");
   }
-  return { sourceCommit: source, packageVersion: version, tarballSha256: sha };
+  return { sourceCommit: source as string, packageVersion: version as string, tarballSha256: sha as string };
 }
 
 if (import.meta.main) {
@@ -48,7 +48,7 @@ if (import.meta.main) {
   const provenance = JSON.parse(readFileSync(join(beta, "provenance.json"), "utf8"));
   const evidence = JSON.parse(readFileSync(join(beta, "release-evidence.json"), "utf8"));
   const idx = process.argv.indexOf("--tarball");
-  const bytes = idx >= 0 ? readFileSync(process.argv[idx + 1]) : undefined;
+  const bytes = idx >= 0 ? readFileSync(process.argv[idx + 1] as string) : undefined;
   const binding = verifyBinding(provenance, evidence, bytes);
   console.log(`candidate-artifact OK ${binding.packageVersion} source=${binding.sourceCommit} sha256=${binding.tarballSha256}${bytes ? " tarball-bytes=verified" : " tarball-bytes=not-supplied"}`);
 }
