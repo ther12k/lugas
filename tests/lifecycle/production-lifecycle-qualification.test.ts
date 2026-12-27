@@ -762,6 +762,76 @@ describe("#517 production lifecycle qualification", () => {
     expect(outcome.cooperated).toBe(false);
     expect(outcome.disposalCompleted).toBe(false); // withheld under continuing work
   });
+
+  test("exhausted positive budget does not grant later disposers the zero-deadline exemption", async () => {
+    const events: string[] = [];
+    const app = defineApp({
+      services: {
+        a: service({
+          name: "a",
+          value: {},
+          dispose: () => {
+            events.push("dispose:a");
+          },
+        }),
+        b: service({
+          name: "b",
+          value: {},
+          dispose: () => {
+            events.push("dispose:b");
+            Bun.sleepSync(35);
+          },
+        }),
+      },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 10 },
+    });
+    await server.lugasLifecycle.ready;
+    server.lugasLifecycle.track(Bun.sleep(1));
+    const outcome = await server.lugasLifecycle.shutdown();
+    // Whether the drain or the first disposer consumes the 10ms budget,
+    // the outcome must report expiry and the second disposer must never
+    // run under a falsely-successful outcome.
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.disposalCompleted).toBe(false);
+    expect(events).not.toContain("dispose:a");
+  });
+
+  test("timely tracked work observed late after a stall is cooperative; exhausted disposal budget stays distinct", async () => {
+    const events: string[] = [];
+    const app = defineApp({
+      services: {
+        svc: service({
+          name: "svc",
+          value: {},
+          dispose: () => {
+            events.push("dispose:svc");
+          },
+        }),
+      },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 12 },
+    });
+    await server.lugasLifecycle.ready;
+    server.lugasLifecycle.track(Bun.sleep(1)); // settles ~1ms, inside budget
+    setTimeout(() => Bun.sleepSync(30), 6); // stall delays drain observation to ~36ms
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(outcome.trackedWorkCompleted).toBe(true); // settled timely, observed late
+    expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted by observation time
+    expect(outcome.disposalCompleted).toBe(false);
+    expect(outcome.disposalFailures).toEqual([
+      { service: "svc", message: "dispose not attempted: shutdown deadline expired" },
+    ]);
+    expect(events).toEqual([]);
+  });
 });
 
 /**

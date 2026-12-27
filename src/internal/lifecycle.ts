@@ -174,6 +174,10 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         let rollbackExpired = false;
         for (let i = initialized.length - 1; i >= 0; i -= 1) {
           const done = initialized[i]!;
+          // A positive budget exhausted by an earlier phase/disposer is
+          // not the zero-deadline exemption: do not invoke further
+          // disposers, record them as not attempted.
+          if (!rollbackExpired && deadlineMs > 0 && Date.now() >= rollbackDeadline) rollbackExpired = true;
           if (rollbackExpired) {
             failures.push({ service: done.name, message: "dispose not attempted: rollback deadline expired" });
             continue;
@@ -218,6 +222,10 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
   })();
 
   const tracked = new Set<Promise<unknown>>();
+  // When the most recent tracked task actually settled, recorded in its
+  // settlement callback — drain classification uses this, not the (possibly
+  // stall-delayed) polling observation time.
+  let lastTrackedSettledAt = 0;
   let outcome: ShutdownOutcome | undefined;
   let shutdownPromise: Promise<ShutdownOutcome> | undefined;
 
@@ -231,7 +239,10 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
     track(task: Promise<unknown>): void {
       if (outcome !== undefined) return; // shutdown already finished; nothing new is accounted
       tracked.add(task);
-      void task.catch(() => undefined).then(() => tracked.delete(task));
+      void task.catch(() => undefined).then(() => {
+        tracked.delete(task);
+        lastTrackedSettledAt = Math.max(lastTrackedSettledAt, Date.now());
+      });
     },
 
     shutdown(_reason?: string): Promise<ShutdownOutcome> {
@@ -282,14 +293,21 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         // Phase 2: drain in-flight requests and tracked tasks under the deadline.
         let drained = false;
         let sawWork = false;
+        let sawRequests = false;
         for (;;) {
           const requestsDone = pendingRequestCount(input.serverRef.current) === 0;
           const tasksDone = tracked.size === 0;
+          if (!requestsDone) sawRequests = true;
           if (requestsDone && tasksDone) {
             // Work that only finished after the deadline is expiry, not
             // cooperation — unless there was never work to drain (the
-            // zero-deadline no-work case stays successful).
-            drained = !sawWork || Date.now() <= deadline;
+            // zero-deadline no-work case stays successful). Tracked-task
+            // completion is judged by its recorded settlement time, so a
+            // stall-delayed polling observation cannot falsely expire
+            // timely work; request completion has no such timestamp and
+            // is judged at observation.
+            const completedAt = sawRequests ? Date.now() : lastTrackedSettledAt;
+            drained = !sawWork || completedAt <= deadline;
             break;
           }
           sawWork = true;
@@ -320,6 +338,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         let disposalExpired = false;
         for (let i = initialized.length - 1; i >= 0; i -= 1) {
           const svc = initialized[i]!;
+          if (!disposalExpired && deadlineMs > 0 && Date.now() >= deadline) disposalExpired = true;
           if (disposalExpired) {
             disposalFailures.push({ service: svc.name, message: "dispose not attempted: shutdown deadline expired" });
             continue;
