@@ -119,6 +119,10 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   // expires); a non-object `shutdown` or non-boolean `signals` would be
   // silently ignored. Same pre-bind discipline as the ceiling check above.
   const shutdownOptions: unknown = options.shutdown;
+  // Snapshot the validated primitives: the coordinator must never re-read
+  // the caller's mutable object (a getter/mutation after validation could
+  // otherwise swap in a NaN deadline or leak signal listeners, #517).
+  let shutdownSnapshot: ShutdownOptions | undefined;
   if (shutdownOptions !== undefined) {
     const invalid = (key: string): never => {
       throw diagnostic("LUGAS_SERVE_006", `serve(): 'shutdown.${key}' is invalid`, {
@@ -142,6 +146,10 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     if (signals !== undefined && typeof signals !== "boolean") {
       invalid("signals");
     }
+    shutdownSnapshot = Object.freeze({
+      ...(drainDeadlineMs !== undefined ? { drainDeadlineMs } : {}),
+      ...(signals !== undefined ? { signals } : {}),
+    });
   }
   if (typeof ceiling === "number") {
     const over: string[] = [];
@@ -268,7 +276,7 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
     serverRef,
     services: prepared.lifecycleServices,
     serviceSlots: prepared.serviceSlots,
-    options: options.shutdown,
+    options: shutdownSnapshot,
     // ADR-0028: close open sockets before draining; they do not finish on
     // their own. Scoped to this server's connections, not the shared hub.
     onStopAccepting: wsHub === null

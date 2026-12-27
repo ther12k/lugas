@@ -24,6 +24,7 @@ const app = defineApp({
     "/slow": {
       GET: route({
         handler: async () => {
+          console.log("SLOW-STARTED");
           await Bun.sleep(350);
           console.log("SLOW-DONE");
           return json(200, { slow: true });

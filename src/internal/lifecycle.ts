@@ -72,6 +72,15 @@ function pendingRequestCount(server: Bun.Server<unknown> | undefined): number {
   return typeof count === "number" ? count : 0;
 }
 
+/** Error text that cannot throw, even for null-prototype rejection values. */
+function errorMessage(error: unknown): string {
+  try {
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return "unprintable error value";
+  }
+}
+
 /**
  * Races `promise` against an absolute deadline timestamp. On timeout the
  * result is `onDeadline()` and the underlying operation is left running —
@@ -84,16 +93,21 @@ function raceDeadline<T>(promise: PromiseLike<T>, deadline: number, onDeadline: 
     // Arm in chunks: a delay above 2^31-1 ms overflows the platform timer
     // and fires after 1ms, which would falsely expire a long deadline.
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const arm = (): void => {
+    const arm = (initial: boolean): void => {
       const remaining = deadline - Date.now();
-      // Expiry is always timer-delivered, never synchronous: work that
-      // has already settled (or settles in a microtask, e.g. a sync
-      // dispose under a zero deadline) wins over an elapsed budget.
-      timer = remaining <= 0
-        ? setTimeout(() => resolve(onDeadline()), 0)
-        : setTimeout(arm, Math.min(remaining, 2_147_483_647));
+      if (remaining <= 0) {
+        // An initially-elapsed budget (zero deadline) defers expiry to a
+        // zero timer so already-settled / microtask-settling work (a sync
+        // dispose) still wins. Expiry reached by an armed positive timer
+        // resolves directly: an extra timer turn would let overdue work
+        // that settled during an event-loop stall falsely win the race.
+        if (initial) timer = setTimeout(() => resolve(onDeadline()), 0);
+        else resolve(onDeadline());
+        return;
+      }
+      timer = setTimeout(() => arm(false), Math.min(remaining, 2_147_483_647));
     };
-    arm();
+    arm(true);
     const settle = (value: T): void => {
       if (timer !== undefined) clearTimeout(timer);
       resolve(value);
@@ -127,7 +141,10 @@ export type CoordinatorInput = {
 
 export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
   const slots = input.serviceSlots as Record<string, unknown>;
+  // Snapshot primitives once: later mutation of the caller's options
+  // object must not change the deadline or leak signal listeners (#517).
   const deadlineMs = input.options?.drainDeadlineMs ?? DEFAULT_DRAIN_DEADLINE_MS;
+  const signalsEnabled = input.options?.signals === true;
 
   let initialized: LifecycleService[] = [];
   // Startup-rollback disposal failures (#517): collected, never swallowed.
@@ -144,7 +161,10 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         // rejects, or never settles is recorded and the remaining services
         // are still attempted (or recorded as not attempted once the
         // budget expires) — no silent skip, no hanging `ready`.
-        const failures: Array<{ service: string; message: string }> = [];
+        // Record incrementally into rollbackFailures so a concurrent
+        // shutdown that times out mid-rollback still reports the failures
+        // already observed, not an empty list.
+        const failures = rollbackFailures;
         const rollbackDeadline = Date.now() + deadlineMs;
         let rollbackExpired = false;
         for (let i = initialized.length - 1; i >= 0; i -= 1) {
@@ -158,7 +178,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
               () => ({ expired: false, failure: null as { service: string; message: string } | null }),
               (disposeError: unknown) => ({
                 expired: false,
-                failure: { service: done.name, message: disposeError instanceof Error ? disposeError.message : String(disposeError) },
+                failure: { service: done.name, message: errorMessage(disposeError) },
               }),
             ),
             rollbackDeadline,
@@ -172,8 +192,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
         }
         initialized = []; // rolled back; a later shutdown must not dispose twice
         if (failures.length > 0) {
-          rollbackFailures = failures;
-          const initMessage = error instanceof Error ? error.message : String(error);
+          const initMessage = errorMessage(error);
           const aggregate = new AggregateError(
             [error, ...failures.map((f) => new Error(`dispose ${f.service}: ${f.message}`))],
             `${initMessage}; rollback disposal failed: ${failures.map((f) => `${f.service} (${f.message})`).join(", ")}`,
@@ -217,7 +236,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
       shutdownPromise = shutdown.promise;
       void (async (): Promise<ShutdownOutcome> => {
         // Opt-in signal listeners ride the same path; remove them at shutdown.
-        if (input.options?.signals === true) {
+        if (signalsEnabled) {
           process.off("SIGINT", signalHandler);
           process.off("SIGTERM", signalHandler);
         }
@@ -250,7 +269,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
             disposalCompleted: false,
             cooperated: false,
             deadlineExpired: true,
-            disposalFailures: [],
+            disposalFailures: Object.freeze([...rollbackFailures]),
           });
           return outcome;
         }
@@ -301,7 +320,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
               () => ({ expired: false, failure: null as { service: string; message: string } | null }),
               (error: unknown) => ({
                 expired: false,
-                failure: { service: svc.name, message: error instanceof Error ? error.message : String(error) },
+                failure: { service: svc.name, message: errorMessage(error) },
               }),
             ),
             deadline,
@@ -328,7 +347,7 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
   };
 
   // Signal handling is opt-in per ADR-0020; importing Lugas installs nothing.
-  if (input.options?.signals === true) {
+  if (signalsEnabled) {
     process.on("SIGINT", signalHandler);
     process.on("SIGTERM", signalHandler);
   }

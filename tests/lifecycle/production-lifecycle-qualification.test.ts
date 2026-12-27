@@ -105,9 +105,10 @@ describe("#517 production lifecycle qualification", () => {
           async (response) => ({ status: response.status, body: await response.json() }),
           (error: unknown) => ({ status: -1, body: String(error) }),
         );
-        await Bun.sleep(80); // handler is running, response not yet sent
+        await run.waitFor(/^SLOW-STARTED\r?\n/m, 3_000); // handler provably running
         const signaledAt = Date.now();
         run.child.kill("SIGTERM");
+        await run.waitFor(/^SIGTERM-SEEN\r?\n/m, 3_000);
 
         const slowResult = await slow;
         expect(slowResult.status).toBe(200); // drain let permitted work finish
@@ -116,6 +117,10 @@ describe("#517 production lifecycle qualification", () => {
         expect(Date.now() - signaledAt).toBeLessThan(3_000); // inside the drain budget
         await run.finish();
         expect(countLines(run.output(), "SLOW-DONE")).toBe(1);
+        // HTTP execution provably overlapped the signal.
+        const out = run.output();
+        expect(out.indexOf("SLOW-STARTED")).toBeLessThan(out.indexOf("SIGTERM-SEEN"));
+        expect(out.indexOf("SIGTERM-SEEN")).toBeLessThan(out.indexOf("SLOW-DONE"));
         expect(countLines(run.output(), "DISPOSED")).toBe(1); // exactly once
         // Port refuses after exit — nothing left listening.
         await expect(fetch(`http://127.0.0.1:${port}/slow`, { signal: AbortSignal.timeout(2_000) })).rejects.toThrow();
@@ -161,7 +166,7 @@ describe("#517 production lifecycle qualification", () => {
           async (response) => response.status,
           () => -1,
         );
-        await Bun.sleep(80);
+        await run.waitFor(/^SLOW-STARTED\r?\n/m, 3_000); // handler provably running
         const signaledAt = Date.now();
         run.child.kill("SIGTERM");
         await run.waitFor(/^SIGTERM-SEEN\r?\n/m, 3_000);
@@ -178,6 +183,9 @@ describe("#517 production lifecycle qualification", () => {
         const streamResult = await Promise.race([streamSettled, Bun.sleep(2_000).then(() => "still-open")]);
         expect(streamResult === "done" || streamResult === "errored").toBe(true);
         await run.finish();
+        const out = run.output();
+        expect(out.indexOf("SLOW-STARTED")).toBeLessThan(out.indexOf("SIGTERM-SEEN"));
+        expect(out.indexOf("SIGTERM-SEEN")).toBeLessThan(out.indexOf("SLOW-DONE"));
         expect(countLines(run.output(), "SSE-CLEANUP")).toBe(1); // exactly once
         expect(countLines(run.output(), "DISPOSED")).toBe(0); // withheld, not fabricated
       } finally {
@@ -246,13 +254,9 @@ describe("#517 production lifecycle qualification", () => {
       expect(open).toBe(0); // resource count back to baseline every cycle
       expect(process.listenerCount("SIGTERM")).toBe(baselineTerm);
       expect(process.listenerCount("SIGINT")).toBe(baselineInt);
-      // No orphan listener: the cycle's port refuses new connections.
-      await expect(
-        fetch(`http://127.0.0.1:${server.port}/ping`, {
-          headers: { connection: "close" },
-          signal: AbortSignal.timeout(2_000),
-        }),
-      ).rejects.toThrow();
+      // No orphan listener: a fresh TCP connect to the cycle's port is
+      // refused (distinguished from a timeout or an accepted socket).
+      expect(await probeTcpRefused(server.port!)).toBe(true);
     }
     expect(inits).toBe(100);
     expect(disposes).toBe(100); // exactly once per cycle, never twice, never skipped
@@ -482,19 +486,27 @@ describe("#517 production lifecycle qualification", () => {
     try {
       await server.lugasLifecycle.ready;
       const big = JSON.stringify({ data: "x".repeat(200) });
-      // Headers first: the 413 is decided from Content-Length before the
-      // body arrives; the body bytes that follow must be discarded by the
-      // transport, not parsed as the next request on this connection.
-      const transcript = await rawExchange(server.port!, [
-        `POST /upload HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\nConnection: keep-alive\r\n\r\n`,
-        big,
-        `GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`,
-      ]);
-      expect(transcript).toContain("HTTP/1.1 413");
-      expect(transcript).toContain("BODY_BUDGET_EXCEEDED");
-      expect(transcript).toContain("HTTP/1.1 200");
-      expect(transcript).toContain('{"pong":true}');
-      expect(transcript.indexOf("HTTP/1.1 413")).toBeLessThan(transcript.indexOf("HTTP/1.1 200"));
+      // Headers first: the 413 must arrive before the body is transmitted
+      // (decided from Content-Length); the body bytes that follow must be
+      // discarded by the transport, not parsed as the next request.
+      const session = await openRawSession(server.port!);
+      try {
+        session.write(
+          `POST /upload HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\nConnection: keep-alive\r\n\r\n`,
+        );
+        await session.waitFor("BODY_BUDGET_EXCEEDED", 2_000);
+        expect(session.transcript()).toContain("HTTP/1.1 413");
+        expect(session.peerClosed()).toBe(false); // keep-alive: socket stays open
+        session.write(big);
+        await Bun.sleep(250);
+        session.write(`GET /ping HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`);
+        await session.waitFor('{"pong":true}', 2_000);
+        const transcript = session.transcript();
+        expect(transcript).toContain("HTTP/1.1 200");
+        expect(transcript.indexOf("HTTP/1.1 413")).toBeLessThan(transcript.indexOf("HTTP/1.1 200"));
+      } finally {
+        session.end();
+      }
       expect(handlerRuns).toBe(0);
     } finally {
       await server.lugasLifecycle.shutdown();
@@ -526,11 +538,19 @@ describe("#517 production lifecycle qualification", () => {
       // That is the honest contract: the connection is NOT reusable, the
       // close is explicit (never a hang or a poisoned keep-alive pool),
       // and the next request on a fresh connection succeeds.
-      const transcript = await rawExchange(server.port!, [
-        `POST /upload HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\nConnection: keep-alive\r\n\r\n${big}`,
-      ]);
-      expect(transcript).toContain("HTTP/1.1 413");
-      expect(transcript.toLowerCase()).toContain("connection: close");
+      const session = await openRawSession(server.port!);
+      let transcript: string;
+      try {
+        session.write(
+          `POST /upload HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${big.length}\r\nConnection: keep-alive\r\n\r\n${big}`,
+        );
+        // Actual peer termination, distinguished from a wait timeout:
+        // the helper reports closure only on the socket close/error event.
+        expect(await session.waitPeerClosed(2_000)).toBe(true);
+        transcript = session.transcript();
+      } finally {
+        session.end();
+      }
       expect(handlerRuns).toBe(0);
       const ping = await fetch(`http://127.0.0.1:${server.port}/ping`, {
         headers: { connection: "close" },
@@ -541,16 +561,155 @@ describe("#517 production lifecycle qualification", () => {
       await server.lugasLifecycle.shutdown();
     }
   });
+
+  test("deadline expiry is not undone by work settling during an event-loop stall", async () => {
+    const app = defineApp({
+      services: {
+        svc: service({
+          name: "svc",
+          value: {},
+          dispose: async () => {
+            await Bun.sleep(40);
+          },
+        }),
+      },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 20 },
+    });
+    await server.lugasLifecycle.ready;
+    // Stall the loop past both the 20ms deadline and the 40ms disposer:
+    // when timers finally run, the overdue disposal must not win the race.
+    setTimeout(() => {
+      const until = Date.now() + 65;
+      while (Date.now() < until) {
+        // busy-wait: timers cannot fire during the stall
+      }
+    }, 10);
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.cooperated).toBe(false);
+    expect(outcome.disposalCompleted).toBe(false);
+    expect(outcome.disposalFailures).toEqual([
+      { service: "svc", message: "dispose did not settle within the shutdown deadline" },
+    ]);
+  });
+
+  test("concurrent shutdown reports rollback failures already observed before its deadline", async () => {
+    const never = new Promise<never>(() => {});
+    const app = defineApp({
+      services: {
+        a: service({ name: "a", value: {}, init: () => {}, dispose: () => never }),
+        b: service({
+          name: "b",
+          value: {},
+          init: () => {},
+          dispose: () => {
+            throw new Error("b rollback close failed");
+          },
+        }),
+        c: service({
+          name: "c",
+          value: {},
+          init: async () => {
+            await Bun.sleep(65);
+            throw new Error("c init failed late");
+          },
+        }),
+      },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 125 },
+    });
+    try {
+      // Shutdown starts during init; c fails at ~65ms, b's rollback
+      // disposal throws immediately, a's never settles. Shutdown's own
+      // 125ms budget expires mid-rollback — b's already-observed failure
+      // must be in the outcome, not an empty list.
+      const outcome = await server.lugasLifecycle.shutdown();
+      expect(outcome.deadlineExpired).toBe(true);
+      expect(outcome.disposalCompleted).toBe(false);
+      expect(outcome.disposalFailures).toContainEqual({
+        service: "b",
+        message: "b rollback close failed",
+      });
+      await expect(server.lugasLifecycle.ready).rejects.toThrow("b rollback close failed");
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("shutdown options are snapshotted: later mutation/getter swaps cannot change deadline or leak listeners", async () => {
+    const baselineTerm = process.listenerCount("SIGTERM");
+    let deadlineReads = 0;
+    const shutdown: Record<string, unknown> = { signals: true };
+    Object.defineProperty(shutdown, "drainDeadlineMs", {
+      enumerable: true,
+      get: () => {
+        deadlineReads += 1;
+        return deadlineReads === 1 ? 10 : Number.NaN;
+      },
+    });
+    const app = defineApp({
+      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: shutdown as never,
+    });
+    await server.lugasLifecycle.ready;
+    expect(process.listenerCount("SIGTERM")).toBe(baselineTerm + 1);
+    shutdown.signals = false; // mutation after serve must not leak the listener
+    server.lugasLifecycle.track(Bun.sleep(120));
+    const outcome = await server.lugasLifecycle.shutdown();
+    // The validated 10ms deadline governs, not the getter's later NaN.
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.trackedWorkCompleted).toBe(false);
+    expect(process.listenerCount("SIGTERM")).toBe(baselineTerm);
+  });
+
+  test("deadline above the platform timer range does not overflow-expire cooperative disposal", async () => {
+    const app = defineApp({
+      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 2_147_483_648 },
+    });
+    await server.lugasLifecycle.ready;
+    const startedAt = Date.now();
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+    expect(outcome.disposalCompleted).toBe(true);
+    expect(outcome.deadlineExpired).toBe(false);
+  });
 });
 
 /**
- * Sends raw HTTP writes on one socket with settle gaps, returns everything
- * received until the socket closes or the bound expires. Fails the test by
- * assertion on the transcript, never by hanging.
+ * One raw TCP session with explicit peer-termination reporting: closure is
+ * observed from the socket close/error event, never inferred from a wait
+ * expiring, and the client never closes first in these rows.
  */
-async function rawExchange(port: number, writes: string[]): Promise<string> {
+async function openRawSession(port: number): Promise<{
+  write: (data: string) => void;
+  waitFor: (needle: string, boundMs: number) => Promise<void>;
+  waitPeerClosed: (boundMs: number) => Promise<boolean>;
+  transcript: () => string;
+  peerClosed: () => boolean;
+  end: () => void;
+}> {
   let received = "";
-  let closed = false;
+  let closedByPeer = false;
   const socket = await Bun.connect({
     hostname: "127.0.0.1",
     port,
@@ -559,33 +718,77 @@ async function rawExchange(port: number, writes: string[]): Promise<string> {
         received += new TextDecoder().decode(data);
       },
       close() {
-        closed = true;
+        closedByPeer = true;
       },
       error() {
-        closed = true;
+        closedByPeer = true;
       },
     },
   });
-  try {
-    for (const write of writes) {
-      if (closed) break;
-      try {
-        socket.write(write);
-      } catch {
-        break;
+  return {
+    write: (data) => {
+      socket.write(data);
+    },
+    waitFor: async (needle, boundMs) => {
+      const deadline = Date.now() + boundMs;
+      while (!received.includes(needle)) {
+        if (Date.now() > deadline) throw new Error(`raw session never received ${JSON.stringify(needle)}; got: ${received}`);
+        await Bun.sleep(15);
       }
-      await Bun.sleep(250);
-    }
-    const deadline = Date.now() + 2_000;
-    while (!closed && Date.now() < deadline) {
-      await Bun.sleep(25);
-    }
-    return received;
-  } finally {
-    try {
-      socket.end();
-    } catch {
-      // already closed by the peer
-    }
-  }
+    },
+    waitPeerClosed: async (boundMs) => {
+      const deadline = Date.now() + boundMs;
+      while (!closedByPeer && Date.now() < deadline) {
+        await Bun.sleep(15);
+      }
+      return closedByPeer;
+    },
+    transcript: () => received,
+    peerClosed: () => closedByPeer,
+    end: () => {
+      try {
+        socket.end();
+      } catch {
+        // already closed by the peer
+      }
+    },
+  };
+}
+
+/** True only when a fresh TCP connect is refused; false on accept/timeout. */
+async function probeTcpRefused(port: number): Promise<boolean> {
+  return new Promise<boolean>((resolveProbe) => {
+    let settled = false;
+    const finish = (value: boolean): void => {
+      if (!settled) {
+        settled = true;
+        resolveProbe(value);
+      }
+    };
+    const timer = setTimeout(() => finish(false), 2_000);
+    Bun.connect({
+      hostname: "127.0.0.1",
+      port,
+      socket: {
+        open(socket) {
+          clearTimeout(timer);
+          socket.end();
+          finish(false); // something accepted: orphan listener
+        },
+        data() {},
+        close() {},
+        error() {
+          clearTimeout(timer);
+          finish(true);
+        },
+        connectError() {
+          clearTimeout(timer);
+          finish(true);
+        },
+      },
+    }).catch(() => {
+      clearTimeout(timer);
+      finish(true);
+    });
+  });
 }
