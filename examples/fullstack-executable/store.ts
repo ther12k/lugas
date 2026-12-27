@@ -190,18 +190,32 @@ export class NoteStore {
         problem = `probe row ${id} read-back mismatch`;
       }
     };
-    // A DEFERRABLE FK default pointing at a missing parent only fails
-    // at commit, after the probe row would be deleted; surface the
-    // pending violation while the row exists (Astra P2 #528).
+    // A DEFERRABLE FK only fails at commit: a default pointing at a
+    // missing parent, or a history trigger referencing notes(id)
+    // that breaks on DELETE. Surface pending violations after every
+    // probe write, database-wide, beyond any pre-existing baseline
+    // unrelated to this store (Astra P2 #528).
+    const fkViolations = (): Set<string> =>
+      new Set(
+        (this.#db.query("PRAGMA foreign_key_check").all() as Array<Record<string, unknown>>).map(
+          (row) => JSON.stringify(row),
+        ),
+      );
+    const fkBaseline = fkViolations();
     const expectNoFkViolation = (): void => {
       if (problem !== null) return;
-      const violations = this.#db.query("PRAGMA foreign_key_check(notes)").all();
-      if (violations.length > 0) problem = "probe row violates a foreign key";
+      for (const violation of fkViolations()) {
+        if (!fkBaseline.has(violation)) {
+          problem = "probe write leaves a deferred foreign-key violation";
+          return;
+        }
+      }
     };
     const step = (sql: string, params: Array<string | number>): void => {
       if (problem !== null) return;
       const result = this.#db.run(sql, params);
       if (result.changes !== 1) problem = `probe write changed ${result.changes} rows: ${sql}`;
+      expectNoFkViolation();
     };
     try {
       this.#db.run("SAVEPOINT lugas_write_probe");
@@ -226,6 +240,12 @@ export class NoteStore {
           expectNoFkViolation();
         }
         expectRow(ids[0] as string, "x", 1);
+        // Title-only PATCH shape: done unchanged. A BEFORE UPDATE OF
+        // done RAISE(IGNORE) trigger keyed on unchanged done would
+        // fake a 200 while the title never persists (Astra P2 #528).
+        step("UPDATE notes SET title = ?, done = ? WHERE id = ?", [maxTitle, 1, ids[0] as string]);
+        expectRow(ids[0] as string, maxTitle, 1);
+        // Done-only PATCH shape: title unchanged.
         step("UPDATE notes SET title = ?, done = ? WHERE id = ?", [maxTitle, 0, ids[0] as string]);
         expectRow(ids[0] as string, maxTitle, 0);
         step("DELETE FROM notes WHERE id = ?", [ids[0] as string]);
@@ -333,11 +353,15 @@ export class NoteStore {
       done: false,
       createdAt: new Date().toISOString(),
     };
-    this.#db.run("INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)", [
-      note.id,
-      note.title,
-      note.createdAt,
-    ]);
+    const inserted = this.#db.run(
+      "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
+      [note.id, note.title, note.createdAt],
+    );
+    // Never report success for a write the schema silently ignored
+    // or rewrote after the startup probe.
+    if (inserted.changes !== 1 || JSON.stringify(this.get(note.id)) !== JSON.stringify(note)) {
+      throw new Error("notes insert did not persist as written");
+    }
     return note;
   }
 
@@ -352,11 +376,14 @@ export class NoteStore {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.done !== undefined ? { done: patch.done } : {}),
     };
-    this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
+    const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
       next.title,
       next.done ? 1 : 0,
       id,
     ]);
+    if (updated.changes !== 1 || JSON.stringify(this.get(id)) !== JSON.stringify(next)) {
+      throw new Error("notes update did not persist as written");
+    }
     return next;
   }
 

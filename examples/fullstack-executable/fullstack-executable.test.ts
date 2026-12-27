@@ -295,6 +295,22 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
         ],
       ],
       [
+        "deferred-fk-history-trigger",
+        [
+          base,
+          "CREATE TABLE history (note_id TEXT REFERENCES notes(id) DEFERRABLE INITIALLY DEFERRED)",
+          "CREATE TRIGGER log_insert AFTER INSERT ON notes BEGIN INSERT INTO history VALUES (NEW.id); END",
+        ],
+      ],
+      [
+        "trigger-title-only-ignore",
+        [
+          base,
+          `CREATE TRIGGER skip_title_only BEFORE UPDATE OF done ON notes
+             WHEN NEW.done = OLD.done BEGIN SELECT RAISE(IGNORE); END`,
+        ],
+      ],
+      [
         "trigger-rewrite-created-at",
         [
           base,
