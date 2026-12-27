@@ -64,6 +64,8 @@ function toNote(row: NoteRow): ExecutableNote {
 export class NoteStore {
   readonly #db: Database;
   #closed = false;
+  /** `schema_version` cookie the write probe last passed against. */
+  #probedSchemaVersion: number | null = null;
 
   /**
    * Opens (creating if needed) the database at `dbPath`. Relative paths
@@ -150,6 +152,95 @@ export class NoteStore {
       .query("SELECT count(*) AS c FROM notes WHERE id IS NULL OR done NOT IN (0, 1)")
       .get() as { c: number };
     if (bad.c > 0) return "notes contains rows with NULL id or done outside (0, 1)";
+    return this.#writeProbeProblem();
+  }
+
+  /**
+   * Structural checks cannot see CHECK constraints, column defaults, or
+   * triggers: `done INTEGER NOT NULL CHECK (done IN (1, 2))` passes
+   * every check above yet the API's insert of done=0 fails (Dot P2
+   * residual, PR #528), as would an aborting trigger or an extra
+   * NOT NULL column whose default evaluates to NULL. So prove write
+   * compatibility directly: run the exact insert/update/delete shapes
+   * the API issues (boundary title lengths, done 0→1→0) inside a
+   * savepoint and roll it back, leaving no row behind. RAISE(IGNORE)
+   * triggers surface as zero changed rows; value-mutating triggers
+   * surface as a read-back mismatch. The probe re-runs only when the
+   * `schema_version` cookie moves, so readiness pings stay read-only
+   * unless the schema changed under the open store.
+   */
+  #writeProbeProblem(): string | null {
+    const cookie = this.#db.query("PRAGMA schema_version").get() as { schema_version: number };
+    if (this.#probedSchemaVersion === cookie.schema_version) return null;
+    const id = `note_${crypto.randomUUID()}`;
+    const createdAt = new Date().toISOString();
+    const maxTitle = "x".repeat(120);
+    let problem: string | null = null;
+    try {
+      this.#db.run("SAVEPOINT lugas_write_probe");
+      try {
+        const inserted = this.#db.run(
+          "INSERT INTO notes (id, title, done, created_at) VALUES (?, ?, 0, ?)",
+          [id, maxTitle, createdAt],
+        );
+        if (inserted.changes !== 1) problem = "probe insert changed no rows";
+        const readBack = (): NoteRow | null =>
+          this.#db
+            .query("SELECT id, title, done, created_at FROM notes WHERE id = ?")
+            .get(id) as NoteRow | null;
+        if (problem === null) {
+          const row = readBack();
+          if (row?.title !== maxTitle || row.done !== 0 || row.created_at !== createdAt) {
+            problem = "probe insert read-back mismatch";
+          }
+        }
+        if (problem === null) {
+          const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
+            "x",
+            1,
+            id,
+          ]);
+          const row = readBack();
+          if (updated.changes !== 1 || row?.title !== "x" || row.done !== 1) {
+            problem = "probe update to done=1 did not take effect";
+          }
+        }
+        if (problem === null) {
+          const updated = this.#db.run("UPDATE notes SET title = ?, done = ? WHERE id = ?", [
+            maxTitle,
+            0,
+            id,
+          ]);
+          const row = readBack();
+          if (updated.changes !== 1 || row?.title !== maxTitle || row.done !== 0) {
+            problem = "probe update to done=0 did not take effect";
+          }
+        }
+        if (problem === null) {
+          const deleted = this.#db.run("DELETE FROM notes WHERE id = ?", [id]);
+          if (deleted.changes !== 1 || readBack() !== null) {
+            problem = "probe delete did not take effect";
+          }
+        }
+      } catch (error) {
+        problem = error instanceof Error ? error.message : String(error);
+      } finally {
+        // Always undo the probe, pass or fail; a failed rollback is
+        // itself incompatibility (the probe row might persist).
+        try {
+          this.#db.run("ROLLBACK TO lugas_write_probe");
+          this.#db.run("RELEASE lugas_write_probe");
+        } catch (error) {
+          problem ??= `probe rollback failed: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    if (problem !== null) {
+      return `notes schema is not write-compatible (CHECK/default/trigger): ${problem}`;
+    }
+    this.#probedSchemaVersion = cookie.schema_version;
     return null;
   }
 

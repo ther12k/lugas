@@ -224,6 +224,85 @@ describe("fullstack-executable: SQLite persistence across restart", () => {
     }
   });
 
+  test("write-incompatible CHECK/default/trigger schema fails closed before readiness (Dot P2 residual #528)", () => {
+    // Each schema passes the structural checks (names/types/NOT NULL/
+    // sole PK/usable-looking default) yet an API write would fail:
+    // done CHECK excludes the inserted 0, the extra default evaluates
+    // to NULL, or a trigger aborts/ignores the write.
+    const base = `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL,
+      done INTEGER NOT NULL, created_at TEXT NOT NULL)`;
+    for (const [name, setup] of [
+      [
+        "done-check-1-2",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL,
+             done INTEGER NOT NULL CHECK (done IN (1, 2)), created_at TEXT NOT NULL)`,
+          "INSERT INTO notes VALUES ('n1', 'kept', 1, '2026-12-27T00:00:00.000Z')",
+        ],
+      ],
+      [
+        "title-check-short",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK (length(title) <= 10),
+             done INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+        ],
+      ],
+      [
+        "default-evaluates-null",
+        [
+          `CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL,
+             done INTEGER NOT NULL, created_at TEXT NOT NULL,
+             category TEXT NOT NULL DEFAULT (1 / 0))`,
+        ],
+      ],
+      ["trigger-insert-abort", [base, "CREATE TRIGGER no_insert BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'no inserts'); END"]],
+      ["trigger-insert-ignore", [base, "CREATE TRIGGER skip_insert BEFORE INSERT ON notes BEGIN SELECT RAISE(IGNORE); END"]],
+      ["trigger-update-abort", [base, "CREATE TRIGGER no_update BEFORE UPDATE ON notes BEGIN SELECT RAISE(ABORT, 'no updates'); END"]],
+      ["trigger-delete-abort", [base, "CREATE TRIGGER no_delete BEFORE DELETE ON notes BEGIN SELECT RAISE(ABORT, 'no deletes'); END"]],
+    ] as const) {
+      for (const stamped of [0, 1]) {
+        const path = join(workDir, `write-incompatible-${name}-${stamped}.db`);
+        const raw = new Database(path, { create: true });
+        for (const sql of setup) raw.run(sql);
+        raw.run(`PRAGMA user_version = ${stamped}`);
+        raw.close();
+        expect(() => new NoteStore(path)).toThrow(/not write-compatible/);
+        const check = new Database(path);
+        expect((check.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(stamped);
+        // The rolled-back probe must leave no row behind.
+        const rows = check.query("SELECT id FROM notes").all() as Array<{ id: string }>;
+        expect(rows.every((row) => row.id === "n1")).toBe(true);
+        check.close();
+      }
+    }
+  });
+
+  test("compatible CHECK/default/trigger schema adopted; probe leaves no row; ping re-probes on schema change", () => {
+    const path = join(workDir, "write-compatible.db");
+    const raw = new Database(path, { create: true });
+    raw.run(
+      `CREATE TABLE notes (
+         id TEXT PRIMARY KEY, title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+         done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),
+         created_at TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general')`,
+    );
+    raw.run("INSERT INTO notes (id, title, done, created_at) VALUES ('n1', 'kept', 1, '2026-12-27T00:00:00.000Z')");
+    raw.close();
+    const store = new NoteStore(path);
+    expect(store.ping()).toBe(true);
+    expect(store.list(undefined).map((note) => note.id)).toEqual(["n1"]);
+    expect(store.create("new note").done).toBe(false);
+    // Schema mutated under the open store: readiness must re-probe
+    // (schema_version cookie moved) and fail, then recover on drop.
+    const external = new Database(path);
+    external.run("CREATE TRIGGER no_insert BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'no inserts'); END");
+    expect(store.ping()).toBe(false);
+    external.run("DROP TRIGGER no_insert");
+    external.close();
+    expect(store.ping()).toBe(true);
+    store.close();
+  });
+
   test("compatible pre-existing notes table with data is adopted, not recreated", () => {
     const path = join(workDir, "compatible.db");
     const raw = new Database(path, { create: true });
