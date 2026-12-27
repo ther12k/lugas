@@ -42,3 +42,4 @@
 40. [ADR-0040 — Bun Runtime Support](0040-bun-runtime-support.md)
 41. [ADR-0041 — Generated Route Tree Descriptor From the Manifest](0041-generated-route-tree-descriptor.md)
 42. [ADR-0042 — Observability Level 2 (Proposed, design-only, #461)](0042-observability-level2.md)
+43. [ADR-0043 — Structural Service Adapter Contract (Proposed, design-only, #459/#460)](0043-structural-service-adapter-contract.md)
