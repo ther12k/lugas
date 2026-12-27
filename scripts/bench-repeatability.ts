@@ -1,0 +1,555 @@
+/**
+ * Repeatability session runner (#519, S5).
+ *
+ * One session = plain static/json/async/params (equivalent routes-table
+ * protocol from scripts/benchmark-plain.ts, #525) + validated POST, raw Bun
+ * control vs Lugas interleaved with alternating order, 5 runs x 2 s at
+ * concurrency 8. Every measured response must match the exact status+body
+ * contract; the first violation aborts the session and nothing is archived.
+ *
+ * Baseline-v4 (benchmarks/baselines/m5-accepted.json) was calibrated on
+ * Oracle arm64 Neoverse-N1, 2 vCPU, Bun 1.4.0. A session only counts toward
+ * the #519 ">=3 sessions across days, 0 blocking / 0 alert" acceptance when
+ * the host matches that baseline exactly (hostMatch, fail-closed), the
+ * config is canonical (5 x 2000 ms, concurrency 8), and no threshold
+ * scenario is blocking or alerting. Sessions from any other host are
+ * archived and labeled host-mismatch; they are never qualification evidence.
+ *
+ * Usage:
+ *   bun run scripts/bench-repeatability.ts
+ * Env overrides (non-canonical values label the session non-counting):
+ *   BENCH_DURATION_MS, BENCH_RUNS, BENCH_CONCURRENCY, BENCH_SESSION_INDEX,
+ *   LUGAS_BENCH_NO_ARCHIVE=1 (smoke runs; nothing written)
+ * Archive: benchmarks/results/repeatability/session-YYYYMMDD-<index>.json
+ * (refuses to overwrite an existing session file).
+ */
+import { execSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
+import { resolve } from "node:path";
+import {
+  assertContract,
+  assertRoutingEquivalence,
+  lugasApp,
+  PLAIN_SCENARIOS,
+  rawBunApp,
+  type Expectation,
+} from "./benchmark-plain";
+import { createRawValidated } from "../benchmarks/raw-bun/validated/scenarios";
+import { createLugasValidated } from "../benchmarks/lugas/validated/scenarios";
+
+const ROOT = resolve(import.meta.dir, "..");
+export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeatability");
+export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
+
+export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
+export type Baseline = {
+  version: number;
+  environment: { bunVersion: string; platform: string; arch: string; cpuModel: string; vcpus: number };
+  thresholds: Record<string, Threshold>;
+};
+
+/** Mirrors benchmarks/baselines/m5-accepted.json (baseline-v4); main() re-reads the file. */
+export const BASELINE_V4: Baseline = {
+  version: 4,
+  environment: { bunVersion: "1.4.0", platform: "linux", arch: "arm64", cpuModel: "Neoverse-N1", vcpus: 2 },
+  thresholds: {
+    "plain-static": { releaseBlockMinRps: 13_500, alertMinRps: 18_000, targetRps: 27_000 },
+    "plain-json": { releaseBlockMinRps: 9_000, alertMinRps: 12_500, targetRps: 18_000 },
+    "validated-post": { releaseBlockMinRps: 5_000, alertMinRps: 6_500, targetRps: 10_000 },
+  },
+};
+
+export type Framework = "raw-bun" | "lugas";
+export type Sample = {
+  run: number;
+  rps: number;
+  p50us: number;
+  p95us: number;
+  p99us: number;
+  total: number;
+  errors: number;
+  /** Process RSS after the run; client+server share this process. */
+  rssBytes: number;
+  cpuUserMicros: number;
+  cpuSystemMicros: number;
+};
+export type ScenarioSamples = { scenario: string; framework: Framework; samples: Sample[] };
+export type FrameworkSummary = {
+  medianRps: number;
+  medianP50us: number;
+  medianP95us: number;
+  medianP99us: number;
+  medianRssBytes: number;
+  totalErrors: number;
+};
+export type ScenarioSummary = {
+  scenario: string;
+  raw: FrameworkSummary;
+  lugas: FrameworkSummary;
+  /** (raw - lugas) / raw * 100, 1dp; negative = Lugas faster. Null if raw median is 0. */
+  overheadPct: number | null;
+};
+export type SessionEnv = {
+  bunVersion: string;
+  commit: string;
+  cpuModel: string;
+  platform: string;
+  arch: string;
+  vcpus: number;
+  loadAverageBefore: number[];
+  loadAverageAfter: number[];
+  rssBytesBefore: number;
+  rssBytesAfter: number;
+  timestamp: string;
+};
+export type Tier = "blocking" | "alert" | "pass" | "no-baseline-threshold";
+export type Verdict = {
+  baselineVersion: number;
+  hostMatch: boolean;
+  hostMismatchReasons: string[];
+  canonicalConfig: boolean;
+  tiers: { scenario: string; lugasMedianRps: number; threshold: Threshold | null; tier: Tier }[];
+  blocking: number;
+  alerts: number;
+  /** True only for a canonical, host-matching session with 0 blocking / 0 alert. */
+  countsTowardRepeatability: boolean;
+  label: string;
+};
+export type Session = {
+  schemaVersion: 1;
+  kind: "lugas-repeatability-session";
+  sessionId: string;
+  /** UTC calendar day, YYYY-MM-DD; cross-day aggregation keys on this. */
+  date: string;
+  protocol: string;
+  config: { runs: number; durationMs: number; concurrency: number };
+  env: SessionEnv;
+  runOrder: { scenario: string; run: number; order: Framework[] }[];
+  results: ScenarioSamples[];
+  summary: ScenarioSummary[];
+  verdict: Verdict;
+};
+
+export const SESSION_SCENARIOS: readonly {
+  scenario: string;
+  path: string;
+  method: string;
+  body?: string;
+  headers?: Record<string, string>;
+  expected: Expectation;
+}[] = [
+  ...PLAIN_SCENARIOS.map((s) => ({ scenario: s.scenario, path: s.path, method: "GET", expected: s.expected })),
+  {
+    scenario: "validated-post",
+    path: "/api/users",
+    method: "POST",
+    body: JSON.stringify({ name: "Ada", email: "ada@example.com" }),
+    headers: { "content-type": "application/json", authorization: "Bearer t" },
+    expected: { status: 201, bodyEquals: '{"ok":true,"name":"Ada"}' },
+  },
+];
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+export function summarize(results: ScenarioSamples[]): ScenarioSummary[] {
+  const frameworkSummary = (scenario: string, framework: Framework): FrameworkSummary => {
+    const entry = results.find((r) => r.scenario === scenario && r.framework === framework);
+    const samples = entry?.samples ?? [];
+    return {
+      medianRps: median(samples.map((s) => s.rps)),
+      medianP50us: median(samples.map((s) => s.p50us)),
+      medianP95us: median(samples.map((s) => s.p95us)),
+      medianP99us: median(samples.map((s) => s.p99us)),
+      medianRssBytes: median(samples.map((s) => s.rssBytes)),
+      totalErrors: samples.reduce((n, s) => n + s.errors, 0),
+    };
+  };
+  return SESSION_SCENARIOS.map(({ scenario }) => {
+    const raw = frameworkSummary(scenario, "raw-bun");
+    const lugas = frameworkSummary(scenario, "lugas");
+    return {
+      scenario,
+      raw,
+      lugas,
+      overheadPct: raw.medianRps > 0 ? Number((((raw.medianRps - lugas.medianRps) / raw.medianRps) * 100).toFixed(1)) : null,
+    };
+  });
+}
+
+/** Fail-closed: every baseline host field must match exactly; missing/blank never matches. */
+export function hostMismatchReasons(env: SessionEnv, baseline: Baseline = BASELINE_V4): string[] {
+  const b = baseline.environment;
+  const reasons: string[] = [];
+  if (env.platform !== b.platform) reasons.push(`platform ${env.platform || "(blank)"} != baseline ${b.platform}`);
+  if (env.arch !== b.arch) reasons.push(`arch ${env.arch || "(blank)"} != baseline ${b.arch}`);
+  if (!env.cpuModel || !env.cpuModel.includes(b.cpuModel)) {
+    reasons.push(`cpuModel ${env.cpuModel || "(blank)"} does not include baseline ${b.cpuModel}`);
+  }
+  if (env.bunVersion !== b.bunVersion) reasons.push(`bunVersion ${env.bunVersion || "(blank)"} != baseline ${b.bunVersion}`);
+  if (env.vcpus !== b.vcpus) reasons.push(`vcpus ${env.vcpus} != baseline ${b.vcpus}`);
+  return reasons;
+}
+
+export function evaluateVerdict(
+  env: SessionEnv,
+  config: Session["config"],
+  summary: ScenarioSummary[],
+  baseline: Baseline = BASELINE_V4,
+): Verdict {
+  const reasons = hostMismatchReasons(env, baseline);
+  const hostMatch = reasons.length === 0;
+  const canonicalConfig =
+    config.runs === CANONICAL.runs && config.durationMs === CANONICAL.durationMs && config.concurrency === CANONICAL.concurrency;
+  const tiers = summary.map((s) => {
+    const threshold = baseline.thresholds[s.scenario] ?? null;
+    // Zero-alert means meeting targetRps; below releaseBlockMinRps is blocking.
+    const tier: Tier =
+      threshold === null
+        ? "no-baseline-threshold"
+        : s.lugas.medianRps < threshold.releaseBlockMinRps
+          ? "blocking"
+          : s.lugas.medianRps < threshold.targetRps
+            ? "alert"
+            : "pass";
+    return { scenario: s.scenario, lugasMedianRps: s.lugas.medianRps, threshold, tier };
+  });
+  const blocking = tiers.filter((t) => t.tier === "blocking").length;
+  const alerts = tiers.filter((t) => t.tier === "alert").length;
+  const totalErrors = summary.reduce((n, s) => n + s.raw.totalErrors + s.lugas.totalErrors, 0);
+  const countsTowardRepeatability = hostMatch && canonicalConfig && blocking === 0 && alerts === 0 && totalErrors === 0;
+  const label = !hostMatch
+    ? "host-mismatch: not baseline-v4 qualification, does not count toward #519 repeatability"
+    : !canonicalConfig
+      ? "non-canonical config: does not count toward #519 repeatability"
+      : countsTowardRepeatability
+        ? "baseline-v4 session: 0 blocking / 0 alert, counts toward #519 repeatability"
+        : "baseline-v4 host but blocking/alert/errors present: does not count toward #519 repeatability";
+  return {
+    baselineVersion: baseline.version,
+    hostMatch,
+    hostMismatchReasons: reasons,
+    canonicalConfig,
+    tiers,
+    blocking,
+    alerts,
+    countsTowardRepeatability,
+    label,
+  };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** Schema + internal-consistency validation. Summary/verdict must recompute from samples/env. */
+export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const fail = (msg: string) => errors.push(msg);
+  if (!isRecord(input)) return { ok: false, errors: ["session is not an object"] };
+  if (input.schemaVersion !== 1) fail("schemaVersion != 1");
+  if (input.kind !== "lugas-repeatability-session") fail("kind != lugas-repeatability-session");
+  if (typeof input.sessionId !== "string" || !/^session-\d{8}-\d+$/.test(input.sessionId)) fail("sessionId malformed");
+  if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) {
+    fail("date malformed");
+  } else if (typeof input.sessionId === "string" && input.sessionId.slice(8, 16) !== input.date.replaceAll("-", "")) {
+    fail("sessionId date != date");
+  }
+  if (typeof input.protocol !== "string" || input.protocol.length === 0) fail("protocol missing");
+
+  const config = isRecord(input.config) ? input.config : {};
+  for (const key of ["runs", "durationMs", "concurrency"] as const) {
+    if (!isFiniteNumber(config[key]) || (config[key] as number) <= 0) fail(`config.${key} not a positive number`);
+  }
+  const env = isRecord(input.env) ? input.env : {};
+  for (const key of ["bunVersion", "commit", "cpuModel", "platform", "arch", "timestamp"] as const) {
+    if (typeof env[key] !== "string") fail(`env.${key} not a string`);
+  }
+  if (!isFiniteNumber(env.vcpus) || (env.vcpus as number) <= 0) fail("env.vcpus not positive");
+  for (const key of ["loadAverageBefore", "loadAverageAfter"] as const) {
+    if (!Array.isArray(env[key]) || env[key].length !== 3 || !env[key].every(isFiniteNumber)) fail(`env.${key} not 3 numbers`);
+  }
+  for (const key of ["rssBytesBefore", "rssBytesAfter"] as const) {
+    if (!isFiniteNumber(env[key]) || (env[key] as number) <= 0) fail(`env.${key} not positive`);
+  }
+
+  const results = Array.isArray(input.results) ? input.results : [];
+  if (!Array.isArray(input.results)) fail("results not an array");
+  const expectedKeys = SESSION_SCENARIOS.flatMap((s) => [`${s.scenario}/raw-bun`, `${s.scenario}/lugas`]);
+  const seenKeys: string[] = [];
+  for (const entry of results) {
+    if (!isRecord(entry) || typeof entry.scenario !== "string" || (entry.framework !== "raw-bun" && entry.framework !== "lugas")) {
+      fail("results entry malformed");
+      continue;
+    }
+    seenKeys.push(`${entry.scenario}/${entry.framework}`);
+    const samples = Array.isArray(entry.samples) ? entry.samples : [];
+    if (isFiniteNumber(config.runs) && samples.length !== config.runs) {
+      fail(`${entry.scenario}/${entry.framework} samples ${samples.length} != config.runs ${config.runs}`);
+    }
+    samples.forEach((sample, i) => {
+      if (!isRecord(sample)) return fail(`${entry.scenario} sample ${i} malformed`);
+      if (sample.run !== i + 1) fail(`${entry.scenario}/${entry.framework} sample run != ${i + 1}`);
+      for (const key of ["rps", "p50us", "p95us", "p99us", "total", "rssBytes"] as const) {
+        if (!isFiniteNumber(sample[key]) || (sample[key] as number) <= 0) fail(`${entry.scenario} sample ${i} ${key} not positive`);
+      }
+      for (const key of ["errors", "cpuUserMicros", "cpuSystemMicros"] as const) {
+        if (!isFiniteNumber(sample[key]) || (sample[key] as number) < 0) fail(`${entry.scenario} sample ${i} ${key} negative/missing`);
+      }
+      if (
+        isFiniteNumber(sample.p50us) && isFiniteNumber(sample.p95us) && isFiniteNumber(sample.p99us) &&
+        !(sample.p50us <= sample.p95us && sample.p95us <= sample.p99us)
+      ) fail(`${entry.scenario} sample ${i} percentiles out of order`);
+    });
+  }
+  if ([...seenKeys].sort().join(",") !== [...expectedKeys].sort().join(",")) {
+    fail(`results scenarios/frameworks mismatch: ${seenKeys.join(",")}`);
+  }
+  if (!Array.isArray(input.runOrder) || input.runOrder.length !== SESSION_SCENARIOS.length * (isFiniteNumber(config.runs) ? config.runs : -1)) {
+    fail("runOrder length != scenarios x runs");
+  }
+
+  if (errors.length === 0) {
+    const session = input as unknown as Session;
+    if (JSON.stringify(summarize(session.results)) !== JSON.stringify(session.summary)) {
+      fail("summary does not recompute from samples");
+    }
+    const verdict = evaluateVerdict(session.env, session.config, session.summary, baseline);
+    if (JSON.stringify(verdict) !== JSON.stringify(session.verdict)) fail("verdict does not recompute from env/config/summary");
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export type Aggregation = {
+  requiredDistinctDays: 3;
+  countingDays: string[];
+  countingSessionIds: string[];
+  excluded: { sessionId: string; reasons: string[] }[];
+  repeatabilityMet: boolean;
+};
+
+/** #519 acceptance: >=3 counting sessions on distinct UTC days. Invalid/host-mismatch never count. */
+export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASELINE_V4): Aggregation {
+  const countingDays = new Set<string>();
+  const countingSessionIds: string[] = [];
+  const excluded: Aggregation["excluded"] = [];
+  for (const input of sessions) {
+    const sessionId = isRecord(input) && typeof input.sessionId === "string" ? input.sessionId : "(unknown)";
+    const { ok, errors } = validateSession(input, baseline);
+    if (!ok) {
+      excluded.push({ sessionId, reasons: errors.map((e) => `invalid: ${e}`) });
+      continue;
+    }
+    const session = input as Session;
+    if (!session.verdict.countsTowardRepeatability) {
+      excluded.push({ sessionId, reasons: [session.verdict.label, ...session.verdict.hostMismatchReasons] });
+      continue;
+    }
+    if (countingDays.has(session.date)) {
+      excluded.push({ sessionId, reasons: [`duplicate day ${session.date}: cross-day aggregation counts one session per day`] });
+      continue;
+    }
+    countingDays.add(session.date);
+    countingSessionIds.push(sessionId);
+  }
+  return {
+    requiredDistinctDays: 3,
+    countingDays: [...countingDays].sort(),
+    countingSessionIds,
+    excluded,
+    repeatabilityMet: countingDays.size >= 3,
+  };
+}
+
+type BenchServer = { url: string; stop: () => void };
+function createServer(scenario: string, framework: Framework): BenchServer {
+  if (scenario === "validated-post") {
+    if (framework === "raw-bun") {
+      const server = createRawValidated();
+      return { url: server.url.origin, stop: () => server.stop(true) };
+    }
+    const server = createLugasValidated().serve({ port: 0, development: false });
+    return { url: server.url.origin, stop: () => server.stop(true) };
+  }
+  return framework === "raw-bun" ? rawBunApp() : lugasApp();
+}
+
+async function measure(
+  scenarioDef: (typeof SESSION_SCENARIOS)[number],
+  framework: Framework,
+  run: number,
+  durationMs: number,
+  concurrency: number,
+): Promise<Sample> {
+  const { url, stop } = createServer(scenarioDef.scenario, framework);
+  try {
+    const init: RequestInit = {
+      method: scenarioDef.method,
+      ...(scenarioDef.headers ? { headers: scenarioDef.headers } : {}),
+      ...(scenarioDef.body !== undefined ? { body: scenarioDef.body } : {}),
+    };
+    await assertContract(await fetch(new URL(scenarioDef.path, url), init), scenarioDef.expected);
+    const cpuStart = process.cpuUsage();
+    const deadline = Date.now() + durationMs;
+    const latencies: number[] = [];
+    let total = 0;
+    let firstError: Error | undefined;
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (Date.now() < deadline) {
+        const start = performance.now();
+        try {
+          await assertContract(await fetch(new URL(scenarioDef.path, url), init), scenarioDef.expected);
+        } catch (error) {
+          firstError ??= error as Error;
+          break;
+        }
+        latencies.push(Math.round((performance.now() - start) * 1000));
+        total++;
+      }
+    });
+    await Promise.all(workers);
+    if (firstError !== undefined) throw new Error(`${framework}-${scenarioDef.scenario} run ${run}: ${firstError.message}`);
+    if (total === 0) throw new Error(`${framework}-${scenarioDef.scenario} run ${run}: zero completed requests`);
+    latencies.sort((a, b) => a - b);
+    const pct = (p: number) => latencies[Math.min(Math.ceil((p / 100) * latencies.length) - 1, latencies.length - 1)] ?? 0;
+    const cpu = process.cpuUsage(cpuStart);
+    return {
+      run,
+      rps: Math.round(total / (durationMs / 1000)),
+      p50us: pct(50),
+      p95us: pct(95),
+      p99us: pct(99),
+      total,
+      errors: 0,
+      rssBytes: process.memoryUsage().rss,
+      cpuUserMicros: cpu.user,
+      cpuSystemMicros: cpu.system,
+    };
+  } finally {
+    stop();
+  }
+}
+
+function cpuModel(): string {
+  const fromOs = cpus()[0]?.model?.trim();
+  if (fromOs) return fromOs;
+  try {
+    return execSync("lscpu | grep 'Model name' | head -1", { encoding: "utf8" }).split(":").pop()?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function positiveIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer, got '${raw}'`);
+  return value;
+}
+
+async function main() {
+  const config = {
+    runs: positiveIntEnv("BENCH_RUNS", CANONICAL.runs),
+    durationMs: positiveIntEnv("BENCH_DURATION_MS", CANONICAL.durationMs),
+    concurrency: positiveIntEnv("BENCH_CONCURRENCY", CANONICAL.concurrency),
+  };
+  const sessionIndex = positiveIntEnv("BENCH_SESSION_INDEX", 1);
+  const noArchive = process.env.LUGAS_BENCH_NO_ARCHIVE === "1";
+  const now = new Date();
+  const date = now.toISOString().slice(0, 10);
+  const sessionId = `session-${date.replaceAll("-", "")}-${sessionIndex}`;
+  const archivePath = resolve(REPEATABILITY_DIR, `${sessionId}.json`);
+  if (!noArchive && existsSync(archivePath)) {
+    throw new Error(`archive already exists, refusing to overwrite: ${archivePath} (set BENCH_SESSION_INDEX)`);
+  }
+  const baseline = JSON.parse(readFileSync(resolve(ROOT, "benchmarks/baselines/m5-accepted.json"), "utf8")) as Baseline;
+
+  const env: SessionEnv = {
+    bunVersion: Bun.version,
+    commit: (() => { try { return execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(); } catch { return "unknown"; } })(),
+    cpuModel: cpuModel(),
+    platform: process.platform,
+    arch: process.arch,
+    vcpus: cpus().length,
+    loadAverageBefore: [...loadavg()],
+    loadAverageAfter: [],
+    rssBytesBefore: process.memoryUsage().rss,
+    rssBytesAfter: 0,
+    timestamp: now.toISOString(),
+  };
+  console.log(`Repeatability ${sessionId}: ${config.runs} runs x ${config.durationMs}ms, concurrency ${config.concurrency}`);
+  console.log(`host: ${env.platform}/${env.arch} ${env.cpuModel} vcpus=${env.vcpus} bun=${env.bunVersion} commit=${env.commit}`);
+
+  await assertRoutingEquivalence();
+
+  const results: ScenarioSamples[] = SESSION_SCENARIOS.flatMap((s) => [
+    { scenario: s.scenario, framework: "raw-bun" as Framework, samples: [] },
+    { scenario: s.scenario, framework: "lugas" as Framework, samples: [] },
+  ]);
+  const runOrder: Session["runOrder"] = [];
+  // Interleaved, alternating: framework order flips every (run + scenario) step
+  // so neither side systematically runs first on a warming/drifting host.
+  for (let run = 1; run <= config.runs; run++) {
+    for (const [scenarioIndex, scenarioDef] of SESSION_SCENARIOS.entries()) {
+      const order: Framework[] = (run + scenarioIndex) % 2 === 0 ? ["raw-bun", "lugas"] : ["lugas", "raw-bun"];
+      runOrder.push({ scenario: scenarioDef.scenario, run, order });
+      for (const framework of order) {
+        const sample = await measure(scenarioDef, framework, run, config.durationMs, config.concurrency);
+        results.find((r) => r.scenario === scenarioDef.scenario && r.framework === framework)!.samples.push(sample);
+        console.log(`${framework} ${scenarioDef.scenario} run=${run}: ${sample.rps} rps p99=${sample.p99us}us`);
+      }
+    }
+  }
+
+  env.loadAverageAfter = [...loadavg()];
+  env.rssBytesAfter = process.memoryUsage().rss;
+  const summary = summarize(results);
+  const verdict = evaluateVerdict(env, config, summary, baseline);
+  const session: Session = {
+    schemaVersion: 1,
+    kind: "lugas-repeatability-session",
+    sessionId,
+    date,
+    protocol:
+      "equivalent-routes-v2 (#519/#525) plain static/json/async/params + validated-post; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation",
+    config,
+    env,
+    runOrder,
+    results,
+    summary,
+    verdict,
+  };
+  const validation = validateSession(session, baseline);
+  if (!validation.ok) throw new Error(`generated session failed self-validation: ${validation.errors.join("; ")}`);
+
+  console.log("\n| scenario | raw median rps | lugas median rps | overhead % | lugas p50/p95/p99 us | tier |");
+  console.log("|---|---|---|---|---|---|");
+  for (const s of summary) {
+    const tier = verdict.tiers.find((t) => t.scenario === s.scenario)?.tier;
+    console.log(
+      `| ${s.scenario} | ${s.raw.medianRps} | ${s.lugas.medianRps} | ${s.overheadPct ?? "?"} | ${s.lugas.medianP50us}/${s.lugas.medianP95us}/${s.lugas.medianP99us} | ${tier} |`,
+    );
+  }
+  console.log(`\nhostMatch=${verdict.hostMatch} blocking=${verdict.blocking} alerts=${verdict.alerts}`);
+  console.log(`verdict: ${verdict.label}`);
+  for (const reason of verdict.hostMismatchReasons) console.log(`  host mismatch: ${reason}`);
+
+  if (noArchive) {
+    console.log("\n(archive skipped: LUGAS_BENCH_NO_ARCHIVE=1)");
+    return;
+  }
+  mkdirSync(REPEATABILITY_DIR, { recursive: true });
+  writeFileSync(archivePath, JSON.stringify(session, null, 2) + "\n", { flag: "wx" });
+  console.log(`\nArchived to ${archivePath}`);
+}
+
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
