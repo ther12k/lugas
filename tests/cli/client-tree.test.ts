@@ -131,7 +131,8 @@ describe("generateClientTreeDescriptor()", () => {
       only: ["/health", "/auth/register", "/notes", "/notes/:id"],
     });
     const committed = readFileSync(join(ROOT, "examples/reference-app/route-tree.generated.ts"), "utf8");
-    expect(committed).toBe(generation.source);
+    // CRLF checkouts (Windows autocrlf) are not drift.
+    expect(committed.replaceAll("\r\n", "\n")).toBe(generation.source);
   });
 });
 
@@ -169,6 +170,9 @@ describe("lugas client-tree CLI", () => {
       expect(stdout.stdout).toContain('"/health": ["get"],');
 
       expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
+      expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);
+      // CRLF checkout is not drift.
+      writeFileSync(out, readFileSync(out, "utf8").replaceAll("\n", "\r\n"));
       expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);
 
       writeFileSync(

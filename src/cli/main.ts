@@ -217,7 +217,8 @@ function runClientTree(args: CliArgs, manifestJson: string): number {
         console.error(`error: client-tree: cannot read ${args.check}; regenerate with --out ${args.check}`);
         return 1;
       }
-      if (existing !== generation.source) {
+      // Tolerate CRLF checkouts (Windows autocrlf): line endings are not drift.
+      if (existing.replaceAll("\r\n", "\n") !== generation.source) {
         console.error(
           `error: client-tree: ${args.check} is stale; regenerate with the same --only/--strict flags and --out ${args.check}`,
         );
