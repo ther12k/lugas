@@ -298,7 +298,13 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
           if (wsHub.serverRef.current === server) wsHub.serverRef.current = undefined;
         },
     onStartupFailure: (error) => {
-      console.error(`[lugas] service initialization failed: ${error instanceof Error ? error.message : String(error)}`);
+      let message: string;
+      try {
+        message = error instanceof Error ? error.message : String(error);
+      } catch {
+        message = "unprintable error value";
+      }
+      console.error(`[lugas] service initialization failed: ${message}`);
     },
   });
   // SEC-001 (Dot review): bind the ceiling to THIS listener only, after

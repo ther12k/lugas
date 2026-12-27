@@ -93,6 +93,11 @@ function raceDeadline<T>(promise: PromiseLike<T>, deadline: number, onDeadline: 
     // Arm in chunks: a delay above 2^31-1 ms overflows the platform timer
     // and fires after 1ms, which would falsely expire a long deadline.
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // An initially-elapsed budget (zero deadline) lets microtask-settling
+    // work win; a budget that was live at arm time does not: settlement
+    // observed after the absolute deadline is expiry, even if the work
+    // blocked the event loop so the timer could not fire first.
+    const initiallyElapsed = deadline - Date.now() <= 0;
     const arm = (initial: boolean): void => {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
@@ -110,7 +115,7 @@ function raceDeadline<T>(promise: PromiseLike<T>, deadline: number, onDeadline: 
     arm(true);
     const settle = (value: T): void => {
       if (timer !== undefined) clearTimeout(timer);
-      resolve(value);
+      resolve(!initiallyElapsed && Date.now() > deadline ? onDeadline() : value);
     };
     Promise.resolve(promise).then(settle, (error: unknown) => {
       // Both call sites pre-map rejections into values; reaching here means
@@ -276,15 +281,21 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
 
         // Phase 2: drain in-flight requests and tracked tasks under the deadline.
         let drained = false;
+        let sawWork = false;
         for (;;) {
           const requestsDone = pendingRequestCount(input.serverRef.current) === 0;
           const tasksDone = tracked.size === 0;
           if (requestsDone && tasksDone) {
-            drained = true;
+            // Work that only finished after the deadline is expiry, not
+            // cooperation — unless there was never work to drain (the
+            // zero-deadline no-work case stays successful).
+            drained = !sawWork || Date.now() <= deadline;
             break;
           }
-          if (Date.now() >= deadline) break;
-          await Bun.sleep(DRAIN_POLL_MS);
+          sawWork = true;
+          const remaining = deadline - Date.now();
+          if (remaining <= 0) break;
+          await Bun.sleep(Math.min(DRAIN_POLL_MS, remaining));
         }
 
         if (!drained) {

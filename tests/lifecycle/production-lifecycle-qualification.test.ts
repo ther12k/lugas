@@ -551,6 +551,8 @@ describe("#517 production lifecycle qualification", () => {
       } finally {
         session.end();
       }
+      expect(transcript).toContain("HTTP/1.1 413");
+      expect(transcript.toLowerCase()).toContain("connection: close");
       expect(handlerRuns).toBe(0);
       const ping = await fetch(`http://127.0.0.1:${server.port}/ping`, {
         headers: { connection: "close" },
@@ -678,7 +680,15 @@ describe("#517 production lifecycle qualification", () => {
 
   test("deadline above the platform timer range does not overflow-expire cooperative disposal", async () => {
     const app = defineApp({
-      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      services: {
+        svc: service({
+          name: "svc",
+          value: {},
+          dispose: async () => {
+            await Bun.sleep(30); // outlives an overflow-clamped 1ms timer
+          },
+        }),
+      },
       routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
     });
     const server: LugasServer = app.serve({
@@ -692,6 +702,65 @@ describe("#517 production lifecycle qualification", () => {
     expect(Date.now() - startedAt).toBeLessThan(2_000);
     expect(outcome.disposalCompleted).toBe(true);
     expect(outcome.deadlineExpired).toBe(false);
+  });
+
+  test("disposer blocking the event loop past the deadline reports expiry and stops further disposal", async () => {
+    const events: string[] = [];
+    const app = defineApp({
+      services: {
+        a: service({
+          name: "a",
+          value: {},
+          dispose: () => {
+            events.push("dispose:a");
+          },
+        }),
+        b: service({
+          name: "b",
+          value: {},
+          dispose: async () => {
+            events.push("dispose:b");
+            await Bun.sleep(5);
+            Bun.sleepSync(65); // blocks timers; settles ~70ms into a 20ms budget
+          },
+        }),
+      },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 20 },
+    });
+    await server.lugasLifecycle.ready;
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.cooperated).toBe(false);
+    expect(outcome.disposalCompleted).toBe(false);
+    expect(outcome.disposalFailures).toEqual([
+      { service: "b", message: "dispose did not settle within the shutdown deadline" },
+      { service: "a", message: "dispose not attempted: shutdown deadline expired" },
+    ]);
+    expect(events).toEqual(["dispose:b"]); // a not started after expiry
+  });
+
+  test("tracked work finishing after a short deadline is expiry, not cooperative drain", async () => {
+    const app = defineApp({
+      services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
+      routes: { "/x": { GET: route({ handler: () => json(200, {}) }) } },
+    });
+    const server: LugasServer = app.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      shutdown: { drainDeadlineMs: 5 },
+    });
+    await server.lugasLifecycle.ready;
+    server.lugasLifecycle.track(Bun.sleep(12));
+    const outcome = await server.lugasLifecycle.shutdown();
+    expect(outcome.deadlineExpired).toBe(true);
+    expect(outcome.trackedWorkCompleted).toBe(false);
+    expect(outcome.cooperated).toBe(false);
+    expect(outcome.disposalCompleted).toBe(false); // withheld under continuing work
   });
 });
 
@@ -777,18 +846,18 @@ async function probeTcpRefused(port: number): Promise<boolean> {
         },
         data() {},
         close() {},
-        error() {
+        error(_socket, error) {
           clearTimeout(timer);
-          finish(true);
+          finish((error as { code?: string }).code === "ECONNREFUSED");
         },
-        connectError() {
+        connectError(_socket, error) {
           clearTimeout(timer);
-          finish(true);
+          finish((error as { code?: string }).code === "ECONNREFUSED");
         },
       },
-    }).catch(() => {
+    }).catch((error: unknown) => {
       clearTimeout(timer);
-      finish(true);
+      finish((error as { code?: string }).code === "ECONNREFUSED");
     });
   });
 }
