@@ -12,6 +12,7 @@ import { resolve } from "node:path";
 import {
   aggregateSessions,
   BASELINE_V4,
+  CANONICAL_PROTOCOL,
   evaluateVerdict,
   expectedRunOrder,
   SESSION_SCENARIOS,
@@ -26,6 +27,7 @@ import {
 const BASELINE_HOST: SessionEnv = {
   bunVersion: "1.4.0",
   commit: "b7934e81234b2bb4f51cabe3bd0cdf7e1881840c",
+  worktreeClean: true,
   cpuModel: "Neoverse-N1",
   platform: "linux",
   arch: "arm64",
@@ -72,7 +74,7 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
     kind: "lugas-repeatability-session",
     sessionId: `session-${date.replaceAll("-", "")}-${index}`,
     date,
-    protocol: "test fixture",
+    protocol: CANONICAL_PROTOCOL,
     config,
     env: { ...env, timestamp: `${date}T00:00:00.000Z` },
     runOrder: expectedRunOrder(config.runs),
@@ -337,5 +339,57 @@ describe("Astra R2 validator regressions (#529)", () => {
     expect(archive.verdict.hostMatch).toBe(false);
     expect(archive.verdict.countsTowardRepeatability).toBe(false);
     expect(aggregateSessions([archive]).repeatabilityMet).toBe(false);
+  });
+});
+
+describe("Dot P1 canonical protocol + build identity (#529)", () => {
+  const OTHER_COMMIT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  test("non-canonical protocol never validates or counts", () => {
+    const sessions = ["2026-12-27", "2026-12-28", "2026-12-29"].map((d) => {
+      const s = clone(makeSession(d, 1, BASELINE_HOST));
+      s.protocol = "some-other-protocol";
+      return s;
+    });
+    expect(validateSession(sessions[0]).errors.join(" ")).toContain("protocol != canonical");
+    const agg = aggregateSessions(sessions);
+    expect(agg.repeatabilityMet).toBe(false);
+    expect(agg.countingDays).toEqual([]);
+    expect(agg.commit).toBeNull();
+  });
+  test("different measured builds do not combine into qualification", () => {
+    const agg = aggregateSessions([
+      makeSession("2026-12-27", 1, BASELINE_HOST),
+      makeSession("2026-12-28", 1, BASELINE_HOST),
+      makeSession("2026-12-29", 1, { ...BASELINE_HOST, commit: OTHER_COMMIT }),
+    ]);
+    expect(agg.repeatabilityMet).toBe(false);
+    expect(agg.countingDays).toEqual(["2026-12-27", "2026-12-28"]);
+    expect(agg.commit).toBe(BASELINE_HOST.commit);
+    expect(agg.excluded[0]!.reasons.join(" ")).toContain("different measured build");
+  });
+  test("three same-build days qualify regardless of other-build order", () => {
+    const agg = aggregateSessions([
+      makeSession("2026-12-27", 1, { ...BASELINE_HOST, commit: OTHER_COMMIT }),
+      makeSession("2026-12-28", 1, BASELINE_HOST),
+      makeSession("2026-12-29", 1, BASELINE_HOST),
+      makeSession("2026-12-30", 1, BASELINE_HOST),
+    ]);
+    expect(agg.repeatabilityMet).toBe(true);
+    expect(agg.commit).toBe(BASELINE_HOST.commit);
+    expect(agg.countingDays).toHaveLength(3);
+  });
+  test("unknown/short commit and dirty/unproven worktree never count", () => {
+    for (const commit of ["unknown", "b7934e81", ""]) {
+      const s = makeSession("2026-12-27", 1, { ...BASELINE_HOST, commit });
+      expect(validateSession(s).errors.join(" ")).toContain("40-hex");
+      expect(aggregateSessions([s]).countingDays).toEqual([]);
+    }
+    for (const worktreeClean of [false, undefined]) {
+      const s = makeSession("2026-12-27", 1, { ...BASELINE_HOST, worktreeClean });
+      expect(validateSession(s).ok).toBe(true);
+      const agg = aggregateSessions([s]);
+      expect(agg.countingDays).toEqual([]);
+      expect(agg.excluded[0]!.reasons.join(" ")).toContain("worktree not proven clean");
+    }
   });
 });

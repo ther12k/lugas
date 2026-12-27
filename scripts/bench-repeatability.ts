@@ -41,6 +41,9 @@ import { createLugasValidated } from "../benchmarks/lugas/validated/scenarios";
 const ROOT = resolve(import.meta.dir, "..");
 export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeatability");
 export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
+/** Exact protocol identity; any other string is a different protocol and never counts. */
+export const CANONICAL_PROTOCOL =
+  "equivalent-routes-v2 (#519/#525) plain static/json/async/params + validated-post; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
 
 export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
 export type Baseline = {
@@ -92,7 +95,10 @@ export type ScenarioSummary = {
 };
 export type SessionEnv = {
   bunVersion: string;
+  /** Full 40-hex measured build identity; "unknown"/short never counts. */
   commit: string;
+  /** False/absent = measured tree may differ from commit; never counts. */
+  worktreeClean?: boolean;
   cpuModel: string;
   platform: string;
   arch: string;
@@ -291,7 +297,7 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   } else if (typeof input.sessionId === "string" && input.sessionId.slice(8, 16) !== input.date.replaceAll("-", "")) {
     fail("sessionId date != date");
   }
-  if (typeof input.protocol !== "string" || input.protocol.length === 0) fail("protocol missing");
+  if (input.protocol !== CANONICAL_PROTOCOL) fail("protocol != canonical protocol");
 
   const config = isRecord(input.config) ? input.config : {};
   for (const key of ["runs", "durationMs", "concurrency"] as const) {
@@ -309,6 +315,8 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
       fail("env.timestamp UTC day != date");
     }
   }
+  if (typeof env.commit !== "string" || !/^[0-9a-f]{40}$/.test(env.commit)) fail("env.commit not a full 40-hex build identity");
+  if (env.worktreeClean !== undefined && typeof env.worktreeClean !== "boolean") fail("env.worktreeClean not boolean");
   if (!isFiniteNumber(env.vcpus) || (env.vcpus as number) <= 0) fail("env.vcpus not positive");
   for (const key of ["loadAverageBefore", "loadAverageAfter"] as const) {
     if (!Array.isArray(env[key]) || env[key].length !== 3 || !env[key].every(isFiniteNumber)) fail(`env.${key} not 3 numbers`);
@@ -380,17 +388,20 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
 
 export type Aggregation = {
   requiredDistinctDays: 3;
+  /** Measured build identity all counting sessions share; null if none count. */
+  commit: string | null;
   countingDays: string[];
   countingSessionIds: string[];
   excluded: { sessionId: string; reasons: string[] }[];
   repeatabilityMet: boolean;
 };
 
-/** #519 acceptance: >=3 counting sessions on distinct UTC days. Invalid/host-mismatch never count. */
+/** #519 acceptance: >=3 counting sessions, distinct UTC days, same canonical
+ * protocol (validateSession) and same measured build identity (full commit +
+ * clean worktree). Sessions of other builds never combine into qualification. */
 export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASELINE_V4): Aggregation {
-  const countingDays = new Set<string>();
-  const countingSessionIds: string[] = [];
   const excluded: Aggregation["excluded"] = [];
+  const candidates: Session[] = [];
   for (const input of sessions) {
     const sessionId = isRecord(input) && typeof input.sessionId === "string" ? input.sessionId : "(unknown)";
     const { ok, errors } = validateSession(input, baseline);
@@ -403,15 +414,39 @@ export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASE
       excluded.push({ sessionId, reasons: [session.verdict.label, ...session.verdict.hostMismatchReasons] });
       continue;
     }
+    if (session.env.worktreeClean !== true) {
+      excluded.push({ sessionId, reasons: ["worktree not proven clean: measured tree may differ from env.commit"] });
+      continue;
+    }
+    candidates.push(session);
+  }
+  // Group by measured build; qualify only within one build. Pick the build
+  // with most distinct days (deterministic tie-break: smallest commit).
+  const byCommit = new Map<string, Session[]>();
+  for (const c of candidates) byCommit.set(c.env.commit, [...(byCommit.get(c.env.commit) ?? []), c]);
+  const ranked = [...byCommit.entries()].sort((a, b) => {
+    const days = (g: Session[]) => new Set(g.map((s) => s.date)).size;
+    return days(b[1]) - days(a[1]) || a[0].localeCompare(b[0]);
+  });
+  const [commit, group] = ranked[0] ?? [null, [] as Session[]];
+  for (const [otherCommit, others] of ranked.slice(1)) {
+    for (const s of others) {
+      excluded.push({ sessionId: s.sessionId, reasons: [`different measured build ${otherCommit} != counting build ${commit}`] });
+    }
+  }
+  const countingDays = new Set<string>();
+  const countingSessionIds: string[] = [];
+  for (const session of group) {
     if (countingDays.has(session.date)) {
-      excluded.push({ sessionId, reasons: [`duplicate day ${session.date}: cross-day aggregation counts one session per day`] });
+      excluded.push({ sessionId: session.sessionId, reasons: [`duplicate day ${session.date}: cross-day aggregation counts one session per day`] });
       continue;
     }
     countingDays.add(session.date);
-    countingSessionIds.push(sessionId);
+    countingSessionIds.push(session.sessionId);
   }
   return {
     requiredDistinctDays: 3,
+    commit,
     countingDays: [...countingDays].sort(),
     countingSessionIds,
     excluded,
@@ -526,6 +561,7 @@ async function main() {
   const env: SessionEnv = {
     bunVersion: Bun.version,
     commit: (() => { try { return execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(); } catch { return "unknown"; } })(),
+    worktreeClean: (() => { try { return execSync("git status --porcelain", { cwd: ROOT, encoding: "utf8" }).trim() === ""; } catch { return false; } })(),
     cpuModel: cpuModel(),
     platform: process.platform,
     arch: process.arch,
@@ -568,8 +604,7 @@ async function main() {
     kind: "lugas-repeatability-session",
     sessionId,
     date,
-    protocol:
-      "equivalent-routes-v2 (#519/#525) plain static/json/async/params + validated-post; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation",
+    protocol: CANONICAL_PROTOCOL,
     config,
     env,
     runOrder,

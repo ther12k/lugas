@@ -131,3 +131,20 @@ timezone eksplisit Z/offset (verdict tidak tergantung TZ mesin validator),
 perbandingan summary/verdict/runOrder structural (urutan key JSON bebas).
 Regression test per finding + test arsip sesi-1 tetap valid host-mismatch
 di bawah validator final (arsip tidak di-rerun: timestamp Z, pair lengkap).
+
+## Dot R1 (88/100 FAIL, P1) fix round
+
+Dot direct laptop exact head `bf91846`: agregasi menerima protokol
+nonempty apa pun dan menggabungkan commit berbeda, jadi 3 sesi bisa
+false-qualify tanpa membuktikan repeatability build yang sama di bawah
+protokol ekuivalen yang disyaratkan. Fix: `CANONICAL_PROTOCOL` diekspor
+dan dipakai runner; validator menolak protokol != canonical persis;
+`env.commit` wajib full 40-hex (unknown/short invalid); runner mencatat
+`env.worktreeClean` (git status porcelain kosong) dan agregasi hanya
+menghitung sesi worktree-clean; `aggregateSessions` grouping per measured
+build — kualifikasi hanya di dalam satu commit, sesi build lain
+di-exclude dengan alasan, hasil agregasi melaporkan `commit` counting.
+Regression: 3 sesi protokol lain tidak count, 2+1 commit beda tidak met,
+3 hari same-build met walau ada sesi build lain, commit unknown/short dan
+worktree dirty/absent tidak count. Arsip sesi-1 tetap valid host-mismatch
+(protokolnya memang canonical; worktreeClean absent = tidak count).
