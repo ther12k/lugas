@@ -220,6 +220,18 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
       initialized = initialized.concat(svc);
     }
   })();
+  // When initialization (incl. rollback) actually settled, recorded
+  // directly so a stall-delayed shutdown observation cannot falsely
+  // report a timely-settled init as a deadline expiry.
+  let initSettledAt = 0;
+  void initPromise.then(
+    () => {
+      initSettledAt = Date.now();
+    },
+    () => {
+      initSettledAt = Date.now();
+    },
+  );
 
   const tracked = new Set<Promise<unknown>>();
   // When the most recent tracked task actually settled, recorded in its
@@ -273,11 +285,12 @@ export function startLifecycle(input: CoordinatorInput): LugasLifecycle {
 
         // Never dispose while initialization is still in flight; a startup
         // failure surfaces through `ready` (and its rollback disposal).
-        const initSettled = await raceDeadline(
+        const initRace = await raceDeadline(
           initPromise.then(() => true, () => true),
           deadline,
           () => false,
         );
+        const initSettled = initRace || (initSettledAt !== 0 && initSettledAt <= deadline);
         if (!initSettled) {
           // Initialization never settled within the budget: force-close and
           // report — a half-initialized service set cannot be disposed

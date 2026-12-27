@@ -818,12 +818,18 @@ describe("#517 production lifecycle qualification", () => {
     const server: LugasServer = app.serve({
       hostname: "127.0.0.1",
       port: 0,
-      shutdown: { drainDeadlineMs: 12 },
+      shutdown: { drainDeadlineMs: 60 },
     });
     await server.lugasLifecycle.ready;
-    server.lugasLifecycle.track(Bun.sleep(1)); // settles ~1ms, inside budget
-    setTimeout(() => Bun.sleepSync(30), 6); // stall delays drain observation to ~36ms
-    const outcome = await server.lugasLifecycle.shutdown();
+    let resolveTask!: () => void;
+    const task = new Promise<void>((resolve) => {
+      resolveTask = resolve;
+    });
+    server.lugasLifecycle.track(task);
+    void task.then(() => Bun.sleepSync(150)); // blocks after settlement, delaying observation
+    const shutdown = server.lugasLifecycle.shutdown();
+    resolveTask(); // settles immediately, inside the 60ms budget
+    const outcome = await shutdown;
     expect(outcome.trackedWorkCompleted).toBe(true); // settled timely, observed late
     expect(outcome.deadlineExpired).toBe(true); // disposal budget exhausted by observation time
     expect(outcome.disposalCompleted).toBe(false);
@@ -834,13 +840,22 @@ describe("#517 production lifecycle qualification", () => {
   });
 
   test("HTTP completion observed before the deadline is not invalidated by later stall-delayed observation", async () => {
+    let handlerEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      handlerEntered = resolve;
+    });
+    let releaseHandler!: () => void;
+    const released = new Promise<void>((resolve) => {
+      releaseHandler = resolve;
+    });
     const app = defineApp({
       services: { svc: service({ name: "svc", value: {}, dispose: () => {} }) },
       routes: {
         "/slow": {
           GET: route({
             handler: async () => {
-              await Bun.sleep(30);
+              handlerEntered();
+              await released;
               return json(200, { ok: true });
             },
           }),
@@ -854,7 +869,7 @@ describe("#517 production lifecycle qualification", () => {
     });
     await server.lugasLifecycle.ready;
     const response = fetch(`http://127.0.0.1:${server.port}/slow`).then((r) => r.status, () => -1);
-    await Bun.sleep(15); // request pending at shutdown start, completes ~15ms in
+    await entered; // handler provably admitted and pending at shutdown start
     let resolveTask!: () => void;
     const task = new Promise<void>((resolve) => {
       resolveTask = resolve;
@@ -864,6 +879,7 @@ describe("#517 production lifecycle qualification", () => {
     // delaying the next drain poll well past the deadline.
     void task.then(() => Bun.sleepSync(150));
     const shutdown = server.lugasLifecycle.shutdown();
+    releaseHandler();
     expect(await response).toBe(200);
     await Bun.sleep(40); // several drain polls observe zero pending requests
     resolveTask(); // tracked work settles inside the 120ms budget, then blocks
