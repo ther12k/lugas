@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { createShowcaseApp, DEMO_KEY, type ShowcaseOptions } from "./app";
 import { createShowcaseTree, runClientDemo } from "./client";
+import { startRaw } from "./bench";
 
 const AUTH = { authorization: `Bearer ${DEMO_KEY.key}` };
 const CHAT = {
@@ -343,6 +344,90 @@ describe("showcase-rawroute gateway", () => {
       expect(usage.requests).toBe(0);
     } finally {
       empty.stop();
+    }
+  });
+
+  test("usage: null is invalid upstream output, not a leaked reservation", async () => {
+    const { base, stop } = serve({
+      keys: [{ key: "sk-small", id: "small", budgetTokens: 20 }],
+      upstream: async () =>
+        Response.json({
+          id: "chatcmpl-null-usage",
+          object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: "x" }, finish_reason: "stop" }],
+          usage: null,
+        }),
+    });
+    try {
+      const res = await postChat(base, { ...CHAT, max_tokens: 1 }, { authorization: "Bearer sk-small" });
+      expect(res.status).toBe(502);
+      await res.text();
+      const usage = await usageOf(base, { authorization: "Bearer sk-small" });
+      expect(usage.used_tokens).toBe(0);
+      expect(usage.remaining_tokens).toBe(20);
+      expect(usage.requests).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  test("heartbeat/role-only/truncated frames then error: 502 refund, no commit", async () => {
+    const prefixes = [
+      ": heartbeat\n\n",
+      'data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"trunc',
+    ];
+    for (const prefix of prefixes) {
+      const { base, stop } = serve({
+        upstream: async () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(prefix));
+              },
+              pull(controller) {
+                controller.error(new Error("upstream died mid-stream"));
+              },
+            }),
+            { headers: { "content-type": "text/event-stream" } },
+          ),
+      });
+      try {
+        const res = await postChat(base, { ...CHAT, stream: true });
+        expect(res.status).toBe(502);
+        await res.text();
+        const usage = await usageOf(base);
+        expect(usage.used_tokens).toBe(0);
+        expect(usage.requests).toBe(0);
+      } finally {
+        stop();
+      }
+    }
+  });
+
+  test("bench raw twin validates like the showcase (parity probe)", async () => {
+    const raw = startRaw();
+    const { base, stop } = serve();
+    try {
+      const rawBase = String(raw.url);
+      const cases: unknown[] = [
+        { ...CHAT, messages: [{ role: "user", content: "hi", admin: true }] },
+        { ...CHAT, temperature: 9 },
+        { ...CHAT, stream: "yes" },
+        { ...CHAT, extra: 1 },
+        CHAT,
+      ];
+      for (const body of cases) {
+        const [lugasRes, rawRes] = await Promise.all([
+          postChat(base, body),
+          postChat(rawBase, body),
+        ]);
+        expect(rawRes.status).toBe(lugasRes.status);
+        await Promise.all([lugasRes.text(), rawRes.text()]);
+      }
+    } finally {
+      raw.stop(true);
+      stop();
     }
   });
 

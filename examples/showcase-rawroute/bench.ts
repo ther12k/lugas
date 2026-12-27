@@ -42,7 +42,7 @@ const CHAT_BODY = JSON.stringify({
 });
 
 /** Raw Bun.serve twin: same routes/work, no framework. */
-function startRaw() {
+export function startRaw() {
   let used = 0;
   const keyHash = createHash("sha256").update(DEMO_KEY.key, "utf8").digest();
   const secure = {
@@ -60,7 +60,11 @@ function startRaw() {
     hostname: "127.0.0.1",
     async fetch(request) {
       const url = new URL(request.url);
-      const presented = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+      const authHeader = request.headers.get("authorization") ?? "";
+      if (authHeader.length > 512) {
+        return Response.json({ error: "validation failed" }, { status: 422, headers: secure });
+      }
+      const presented = /^Bearer\s+(\S+)$/i.exec(authHeader)?.[1];
       const presentedHash = createHash("sha256").update(presented ?? "", "utf8").digest();
       if (presented === undefined || !timingSafeEqual(presentedHash, keyHash)) {
         return Response.json(
@@ -82,11 +86,17 @@ function startRaw() {
           body !== null &&
           Object.keys(body).every((k) => allowed.has(k)) &&
           typeof body.model === "string" &&
+          body.model.length >= 1 &&
+          body.model.length <= 128 &&
+          (body.stream === undefined || typeof body.stream === "boolean") &&
+          (body.temperature === undefined ||
+            (typeof body.temperature === "number" && body.temperature >= 0 && body.temperature <= 2)) &&
           Array.isArray(messages) &&
           messages.length >= 1 &&
           messages.length <= 32 &&
           messages.every(
             (m) =>
+              Object.keys(m).every((k) => k === "role" || k === "content") &&
               ["system", "user", "assistant"].includes(m.role) &&
               typeof m.content === "string" &&
               m.content.length >= 1 &&
@@ -124,8 +134,9 @@ function startRaw() {
         const id = `chatcmpl-mock-${createHash("sha256").update(reply, "utf8").digest("hex").slice(0, 12)}`;
         const actual = Math.min(reserved, prompt + Math.ceil(completion * model.multiplier));
         used += actual - reserved;
-        return Response.json(
-          {
+        // Mirror the showcase path: mock upstream serializes JSON,
+        // gateway parses it, then re-serializes the response.
+        const upstreamWire = JSON.stringify({
             id,
             object: "chat.completion",
             created: Math.floor(Date.now() / 1000),
@@ -134,9 +145,8 @@ function startRaw() {
               { index: 0, message: { role: "assistant", content: reply }, finish_reason: "stop" },
             ],
             usage: { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion },
-          },
-          { headers: budgetHeaders() },
-        );
+        });
+        return Response.json(JSON.parse(upstreamWire) as unknown, { headers: budgetHeaders() });
       }
       return Response.json({ error: "not found" }, { status: 404, headers: secure });
     },
@@ -173,6 +183,7 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 }
 
+if (import.meta.main) {
 const lugasServer = createShowcaseApp({
   keys: [{ ...DEMO_KEY, budgetTokens: BENCH_BUDGET }],
 }).serve({ port: 0, hostname: "127.0.0.1", development: false });
@@ -226,4 +237,5 @@ try {
 } finally {
   lugasServer.stop(true);
   rawServer.stop(true);
+}
 }

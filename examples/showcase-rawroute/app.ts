@@ -408,7 +408,7 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
               const payload = (await upstreamResponse.json().catch(() => null)) as {
                 usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
               } | null;
-              if (payload === null) {
+              if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
                 refund();
                 return json(
                   502,
@@ -418,7 +418,9 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
               }
               if (
                 payload.usage !== undefined &&
-                (!validTokenCount(payload.usage.prompt_tokens) ||
+                (payload.usage === null ||
+                  typeof payload.usage !== "object" ||
+                  !validTokenCount(payload.usage.prompt_tokens) ||
                   !validTokenCount(payload.usage.completion_tokens))
               ) {
                 refund();
@@ -450,14 +452,24 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                 newline = buffered.indexOf("\n");
                 if (!line.startsWith("data:")) continue;
                 const data = line.slice(5).trim();
-                if (data === "[DONE]" || data === "") continue;
+                if (data === "[DONE]") {
+                  streamMeaningful = true;
+                  continue;
+                }
+                if (data === "") continue;
                 try {
                   const chunk = JSON.parse(data) as {
                     choices?: Array<{ delta?: { content?: unknown } }>;
                     usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
                   };
                   const content = chunk.choices?.[0]?.delta?.content;
-                  if (typeof content === "string") contentChars += content.length;
+                  if (typeof content === "string" && content.length > 0) {
+                    contentChars += content.length;
+                    streamMeaningful = true;
+                  }
+                  const finish = (chunk.choices?.[0] as { finish_reason?: unknown } | undefined)
+                    ?.finish_reason;
+                  if (typeof finish === "string" && finish.length > 0) streamMeaningful = true;
                   if (
                     validTokenCount(chunk.usage?.prompt_tokens) &&
                     validTokenCount(chunk.usage?.completion_tokens)
@@ -466,6 +478,7 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                       prompt: chunk.usage.prompt_tokens,
                       completion: chunk.usage.completion_tokens,
                     };
+                    streamMeaningful = true;
                   }
                 } catch {
                   // Non-JSON SSE data lines pass through; they just do
@@ -474,6 +487,10 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
               }
             };
             let streamCommitted = false;
+            // Commitment requires meaningful content or a valid
+            // terminal event — heartbeat comments, role-only frames,
+            // and truncated JSON do not count.
+            let streamMeaningful = false;
             const settleStream = () => {
               if (!streamCommitted) return;
               if (usageSeen !== undefined) settle(usageSeen.prompt, usageSeen.completion);
@@ -492,15 +509,22 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
             });
             const body = upstreamResponse.body.pipeThrough(accounting);
             const reader = body.getReader();
-            // Peek the first chunk before committing to a 200: an
-            // upstream stream that fails (or ends) before any content
-            // is an upstream failure — refund and 502, exactly like
-            // the JSON path. Only partial delivery settles as usage.
-            let first: { done: boolean; value?: Uint8Array | undefined };
+            // Peek until meaningful content (or a valid terminal
+            // event) before committing to a 200: an upstream stream
+            // that fails/ends after only heartbeats, role frames, or
+            // truncated JSON is an upstream failure — refund and 502,
+            // exactly like the JSON path. Pre-commit bytes are
+            // buffered and replayed untouched once committed.
+            const preCommitChunks: Uint8Array[] = [];
+            let first: { done: boolean; value?: Uint8Array | undefined } = { done: false };
             try {
-              do {
+              while (!streamMeaningful) {
                 first = await reader.read();
-              } while (!first.done && (first.value === undefined || first.value.byteLength === 0));
+                if (first.done) break;
+                if (first.value !== undefined && first.value.byteLength > 0) {
+                  preCommitChunks.push(first.value);
+                }
+              }
             } catch {
               refund();
               return json(
@@ -509,23 +533,25 @@ export function createShowcaseApp(options: ShowcaseOptions = {}) {
                 { headers: budgetHeaders(ledger) },
               );
             }
-            if (first.done || first.value === undefined) {
+            if (!streamMeaningful) {
               refund();
               await reader.cancel().catch(() => undefined);
               return json(
                 502,
-                errorBody("Upstream returned an empty stream.", "upstream_error", "upstream_invalid"),
+                errorBody(
+                  "Upstream stream ended before any content.",
+                  "upstream_error",
+                  "upstream_invalid",
+                ),
                 { headers: budgetHeaders(ledger) },
               );
             }
             streamCommitted = true;
-            const firstChunk = first.value;
-            let firstPending = true;
             const guarded = new ReadableStream<Uint8Array>({
               async pull(controller) {
-                if (firstPending) {
-                  firstPending = false;
-                  controller.enqueue(firstChunk);
+                const bufferedChunk = preCommitChunks.shift();
+                if (bufferedChunk !== undefined) {
+                  controller.enqueue(bufferedChunk);
                   return;
                 }
                 try {

@@ -67,7 +67,7 @@ No `src/`, `package.json`, `bun.lock`, tsconfig, or PR #514 files.
 ## Exact commands / results (local, Bun 1.4.4, host htch-runtime)
 
 - `bun examples/showcase-rawroute/smoke.ts` → `showcase-rawroute-SMOKE-OK`
-- `bun test examples/showcase-rawroute/showcase.test.ts` → 12 pass, 0 fail
+- `bun test examples/showcase-rawroute/showcase.test.ts` → 15 pass, 0 fail
 - `bun run build && bun run typecheck` → exit 0 (root + type-performance)
 - `bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig
   --outfile /tmp/showcase-aot/lugas-showcase-rawroute examples/showcase-rawroute/server.ts`
@@ -114,8 +114,12 @@ from overdrawing a key's budget (single-process ledger).
   workload inequivalence, typed-client claim overstated, aot-smoke env
   inheritance. All fixed with regression tests (12 pass) and bench
   rerun; delta re-review at the new head.
-- Dot + Gemini mailbox briefs posted (full diff) round 1; verdicts
-  pending at last check — posted is not a verdict.
+- Round 2 Astra High @ `abcc85c`: **82/100 FAIL** — `usage: null`
+  leaked reservation, heartbeat/role-only frames committed the
+  stream, bench validation parity incomplete. All fixed with
+  regression + parity tests (15 pass); delta re-review at new head.
+- Dot + Gemini mailbox briefs posted (full diff round 1, delta
+  round 2); verdicts pending at last check — posted is not a verdict.
 
 ## Working-tree state
 
