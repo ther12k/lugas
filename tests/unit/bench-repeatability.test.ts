@@ -385,7 +385,10 @@ describe("Dot P1 canonical protocol + build identity (#529)", () => {
       expect(aggregateSessions([s]).countingDays).toEqual([]);
     }
     for (const worktreeClean of [false, undefined]) {
-      const s = makeSession("2026-12-27", 1, { ...BASELINE_HOST, worktreeClean });
+      const env = { ...BASELINE_HOST };
+      if (worktreeClean === undefined) delete env.worktreeClean;
+      else env.worktreeClean = worktreeClean;
+      const s = makeSession("2026-12-27", 1, env);
       expect(validateSession(s).ok).toBe(true);
       expect(s.verdict.countsTowardRepeatability).toBe(false);
       expect(s.verdict.label).toContain("worktree not proven clean");
