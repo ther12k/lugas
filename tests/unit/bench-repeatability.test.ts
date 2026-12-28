@@ -505,6 +505,7 @@ describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
     // Regression (Sol final gate P2): PUT returns the updated body but the
     // store keeps the old name; only the read-back after PUT can catch this.
     const storedName = "item";
+    let deleted = false;
     const json = (status: number, value: unknown) =>
       new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
     const server = Bun.serve({
@@ -513,14 +514,22 @@ describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
       fetch: (req) => {
         const { pathname } = new URL(req.url);
         if (pathname === "/items" && req.method === "POST") return json(201, { id: 1, name: storedName });
-        if (pathname === "/items/1" && req.method === "GET") return json(200, { id: 1, name: storedName });
+        if (pathname === "/items/1" && req.method === "GET")
+          return deleted ? json(404, { error: "not found" }) : json(200, { id: 1, name: storedName });
         if (pathname === "/items/1" && req.method === "PUT") return json(200, { id: 1, name: "item-updated" });
-        if (pathname === "/items/1" && req.method === "DELETE") return json(200, { ok: true, id: 1 });
+        if (pathname === "/items/1" && req.method === "DELETE") {
+          deleted = true;
+          return json(200, { ok: true, id: 1 });
+        }
         return json(404, { error: "not found" });
       },
     });
     try {
-      await expect(executeCrudUnit(server.url.origin)).rejects.toThrow("benchmark contract violated");
+      // Specific read-back mismatch: without the read-back this fixture
+      // would pass the whole unit (DELETE + read-404 both succeed).
+      await expect(executeCrudUnit(server.url.origin)).rejects.toThrow(
+        `body '{"id":1,"name":"item"}' != '{"id":1,"name":"item-updated"}'`,
+      );
       expect(storedName).toBe("item");
     } finally {
       server.stop(true);
