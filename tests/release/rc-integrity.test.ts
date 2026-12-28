@@ -27,7 +27,14 @@
  * Counts must be positive integers (0 == 0 is not a pass), the inventory
  * file list must actually contain `tarballEntries` unique paths, and the
  * evidence/rehearsal gate fields must record a clean run, not merely agree
- * with each other. Publication, tagging, and deployment remain owner-gated
+ * with each other. Round 2 (Neon 85/100) closed the remaining substring
+ * holes: changelog candidate matching is by exact version token (beta.9 is
+ * not beta.90) with word-boundary published/unpublished checks (the old
+ * /published/ also matched "unpublished"), every BETA_VERSION= assignment
+ * must be quoted and exact (unquoted/empty copies no longer slip past a
+ * correct quoted one), and SHA256SUMS names must be bare filenames (a
+ * path-prefixed or *-marked candidate entry cannot evade the binding).
+ * Publication, tagging, and deployment remain owner-gated
  * and out of scope here.
  */
 import { describe, expect, test } from "bun:test";
@@ -99,22 +106,42 @@ describe("S9 RC integrity — candidate identity binding", () => {
     // entry for the candidate tarball carrying the pinned sha. A duplicate
     // conflicting entry (which a first-match lookup would miss) fails here.
     // Historical tarball entries are allowed and untouched.
-    const lines = readText(join(BETA, "SHA256SUMS"))
-      .split(/\r?\n/)
-      .filter((line) => line.length > 0);
+    const rawLines = readText(join(BETA, "SHA256SUMS")).split(/\r?\n/);
+    // Only the final newline may produce an empty line; a blank or
+    // whitespace-only line anywhere else is malformed, not skipped.
+    const lines = rawLines.filter(
+      (line, index) => !(line === "" && index === rawLines.length - 1),
+    );
     expect(lines.length).toBeGreaterThan(0);
     const names: string[] = [];
+    const shas: string[] = [];
     const candidateEntries: string[] = [];
     for (const line of lines) {
       const match = /^([0-9a-f]{64})  (\S+)$/.exec(line);
       expect(match).not.toBeNull();
       const [, sha, name] = match as RegExpExecArray;
+      // Bare filename only: a path-prefixed (./x, dir/x), binary-marked
+      // (*x), or otherwise decorated candidate entry must not evade the
+      // exact-name binding below while a correct entry sits beside it.
+      expect(name).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
       names.push(name as string);
+      shas.push(sha as string);
+      // Exact version token, not substring (beta.90 is not beta.9): any
+      // entry naming the candidate version must be the exact tarball name,
+      // so a decorated copy (lugas-<candidate>.tgz.bak) fails too.
+      const nameVersions = tokens(
+        name as string,
+        /(?<![0-9A-Za-z.-])\d+\.\d+\.\d+-beta\.\d+(?!\d)/g,
+      );
+      if (nameVersions.includes(CANDIDATE_VERSION)) {
+        expect(name).toBe(`lugas-${CANDIDATE_VERSION}.tgz`);
+      }
       if (name === `lugas-${CANDIDATE_VERSION}.tgz`) {
         candidateEntries.push(sha as string);
       }
     }
     expect(new Set(names).size).toBe(names.length);
+    expect(new Set(shas).size).toBe(shas.length);
     expect(candidateEntries).toEqual([EXPECTED.tarballSha256]);
   });
 
@@ -155,13 +182,17 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(checklist).toContain(`lugas@${CANDIDATE_VERSION}`);
     expect(checklist).toContain(EXPECTED.sourceCommit);
     // The executable preflight copy must agree too, not just the prose.
-    const assignments = tokens(
-      checklist,
-      /BETA_VERSION=(?:'[^']+'|"[^"]+")/g,
-    ).map((assignment) => assignment.slice("BETA_VERSION=".length + 1, -1));
+    // Capture EVERY assignment, not only well-formed quoted ones: an
+    // unquoted (BETA_VERSION=0.1.0-beta.8) or empty (BETA_VERSION= / '')
+    // copy beside a correct quoted one is a stale executable identity
+    // and must fail, not be filtered out by the capture pattern.
+    const assignments = tokens(checklist, /BETA_VERSION=[^\s`]*/g);
     expect(assignments.length).toBeGreaterThan(0);
-    for (const assigned of assignments) {
-      expect(assigned).toBe(CANDIDATE_VERSION);
+    for (const assignment of assignments) {
+      expect([
+        `BETA_VERSION='${CANDIDATE_VERSION}'`,
+        `BETA_VERSION="${CANDIDATE_VERSION}"`,
+      ]).toContain(assignment);
     }
     expectOnlyCandidateTokens(checklist);
 
@@ -195,11 +226,22 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(headings[0]).toBe("## [Unreleased]");
     // Any heading naming the candidate — bracketed or not — must explicitly
     // mark it unpublished/attested; a bare dated heading reads as released.
+    // Match by exact version TOKEN, not substring: beta.9 must not match a
+    // beta.90 heading (nor beta.9x), and a stale beta.90 "published" heading
+    // must not be judged as the candidate. Word boundaries likewise keep
+    // "unpublished" from tripping the standalone-"published" ban (the old
+    // /published/ matched inside "unpublished", contradicting the
+    // unpublished requirement).
     for (const heading of headings) {
-      if (heading.includes(CANDIDATE_VERSION)) {
-        expect(heading).not.toMatch(/published/i);
-        expect(heading).toMatch(/unpublished|attested|unreleased/i);
+      const versions = tokens(
+        heading,
+        /(?<![0-9A-Za-z.-])\d+\.\d+\.\d+-beta\.\d+(?![0-9A-Za-z.-])/g,
+      );
+      if (versions.includes(CANDIDATE_VERSION)) {
+        expect(heading).not.toMatch(/(?<!un)\bpublished\b/i);
+        expect(heading).toMatch(/\b(?:unpublished|attested|unreleased)\b/i);
       }
     }
   });
 });
+
