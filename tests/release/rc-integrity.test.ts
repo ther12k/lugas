@@ -34,6 +34,10 @@
  * must be quoted and exact (unquoted/empty copies no longer slip past a
  * correct quoted one), and SHA256SUMS names must be bare filenames (a
  * path-prefixed or *-marked candidate entry cannot evade the binding).
+ * Dot round (94/100) closed the last hole there: candidate-token
+ * extraction excluded a preceding hyphen, so lugas-<candidate>.tgz.bak
+ * evaded uniqueness — SHA256SUMS names now parse by exact artifact-name
+ * grammar (known lugas- prefix), with a mutation regression table.
  * Publication, tagging, and deployment remain owner-gated
  * and out of scope here.
  */
@@ -58,6 +62,23 @@ const rehearsal = readJson(join(BETA, "package-rehearsal.json"));
 
 const tokens = (text: string, pattern: RegExp): string[] =>
   text.match(pattern) ?? [];
+
+/**
+ * Exact artifact-name grammar for SHA256SUMS entries (Dot round: the old
+ * candidate-token extraction used a lookbehind excluding `-`, so the
+ * version inside `lugas-<candidate>.tgz.bak` — preceded by a hyphen —
+ * was never extracted and a decorated candidate copy evaded uniqueness).
+ * Parse the known prefix instead: any name carrying a beta version
+ * anywhere, or ending in .tgz, must be exactly `lugas-<version>.tgz`
+ * (historical tarballs included); every other packet file must carry no
+ * beta version at all. Returns the violation, or null when well-formed.
+ */
+const artifactNameViolation = (name: string): string | null => {
+  const carriesVersion = /\d+\.\d+\.\d+-beta\.\d+/.test(name);
+  if (!carriesVersion && !name.endsWith(".tgz")) return null;
+  if (/^lugas-\d+\.\d+\.\d+-beta\.\d+\.tgz$/.test(name)) return null;
+  return `decorated artifact name: ${name}`;
+};
 
 /**
  * Every identity-shaped token in a packet Markdown file must be THE
@@ -126,16 +147,12 @@ describe("S9 RC integrity — candidate identity binding", () => {
       expect(name).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
       names.push(name as string);
       shas.push(sha as string);
-      // Exact version token, not substring (beta.90 is not beta.9): any
-      // entry naming the candidate version must be the exact tarball name,
-      // so a decorated copy (lugas-<candidate>.tgz.bak) fails too.
-      const nameVersions = tokens(
-        name as string,
-        /(?<![0-9A-Za-z.-])\d+\.\d+\.\d+-beta\.\d+(?!\d)/g,
-      );
-      if (nameVersions.includes(CANDIDATE_VERSION)) {
-        expect(name).toBe(`lugas-${CANDIDATE_VERSION}.tgz`);
-      }
+      // Exact artifact-name grammar (see artifactNameViolation): a
+      // decorated candidate copy (lugas-<candidate>.tgz.bak,
+      // evil-lugas-<candidate>.tgz, lugas-<candidate>-copy.tgz) fails
+      // even though its version is hyphen-preceded; historical tarballs
+      // in exact grammar stay allowed.
+      expect(artifactNameViolation(name as string)).toBeNull();
       if (name === `lugas-${CANDIDATE_VERSION}.tgz`) {
         candidateEntries.push(sha as string);
       }
@@ -143,6 +160,32 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(new Set(names).size).toBe(names.length);
     expect(new Set(shas).size).toBe(shas.length);
     expect(candidateEntries).toEqual([EXPECTED.tarballSha256]);
+  });
+
+  test("artifact-name grammar rejects decorated candidate copies (mutation regression)", () => {
+    // Well-formed: candidate + historical tarballs, plain packet files.
+    for (const ok of [
+      `lugas-${CANDIDATE_VERSION}.tgz`,
+      "lugas-0.1.0-beta.8.tgz",
+      "provenance.json",
+      "release-evidence-beta5-quiet-host-verification.json",
+    ]) {
+      expect(artifactNameViolation(ok)).toBeNull();
+    }
+    // Mutations that must fail closed — each carries the candidate
+    // version hyphen-preceded, which the old token extraction missed.
+    for (const bad of [
+      `lugas-${CANDIDATE_VERSION}.tgz.bak`,
+      `evil-lugas-${CANDIDATE_VERSION}.tgz`,
+      `lugas-${CANDIDATE_VERSION}-copy.tgz`,
+      `lugas-${CANDIDATE_VERSION}.tgz2`,
+      `xlugas-${CANDIDATE_VERSION}.tgz`,
+      `lugas-${CANDIDATE_VERSION}.tar.gz`,
+      "other-0.1.0-beta.8.tgz",
+      "lugas-latest.tgz",
+    ]) {
+      expect(artifactNameViolation(bad)).not.toBeNull();
+    }
   });
 
   test("packet entry counts agree across inventory, SBOM, and rehearsal", () => {
