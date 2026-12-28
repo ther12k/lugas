@@ -152,3 +152,10 @@ Astra delta `7a026d3` 89 FAIL P2: verdict sesi dirty/absent-worktreeClean
 masih counts=true walau agregasi exclude — `evaluateVerdict` kini mensyaratkan
 `worktreeClean === true` + label non-counting eksplisit; arsip sesi-1 tetap
 valid (label host-mismatch precedence, counts sudah false).
+
+## Update S10 (2026-12-28)
+
+CRUD persistence + streaming selesai di `519-repeatability-s10.md`
+(protokol v3, schemaVersion 2). Arsip sesi-1 di atas tetap bukti historis
+host-mismatch, tetapi invalid/non-counting di bawah validator v3 karena
+protokolnya tidak lengkap (tanpa CRUD/streaming) — fail-closed, disengaja.
