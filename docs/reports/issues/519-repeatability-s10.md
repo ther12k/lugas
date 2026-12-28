@@ -10,19 +10,24 @@ deploy HOLD.
 - `scripts/bench-repeatability.ts`: dua skenario baru, raw Bun.serve control
   setara vs Lugas, interleaved alternating order yang sama, exact contract,
   abort pada pelanggaran pertama:
-  - `crud-persistence`: satu unit = create -> read -> update -> delete ->
-    read-404 terhadap `bun:sqlite` in-memory store segar per run, SQL dan
+  - `crud-persistence`: satu unit = create -> read -> update -> read-back
+    -> delete -> read-404 terhadap `bun:sqlite` in-memory store segar per
+    run, SQL dan
     routes table identik kedua sisi (`POST /items`, `GET|PUT|DELETE
     /items/:id`). Raw validasi `name` manual, Lugas zod body schema (pola
     sama dengan validated POST; invalid name 422 kedua sisi, bentuk body
     error beda dan tidak diukur). Setiap langkah assert exact status+body
-    untuk id dari create; rps = unit selesai/detik (5 request per unit),
-    bukan request/detik.
+    untuk id dari create; read-back sesudah PUT membuktikan update benar
+    ter-persist (PUT yang hanya echo nilai baru tanpa menulis gagal di
+    read-back — temuan P2 Sol final gate 87 @cc84399e). rps = unit
+    selesai/detik (6 request per unit), bukan request/detik.
   - `streaming-sse`: `GET /stream`, 10 frame SSE. Lugas memakai helper
     `sse()`, raw enqueue frame identik di `ReadableStream`; unit assert
-    exact full body + `content-type: text/event-stream; charset=utf-8` +
-    `cache-control: no-cache`, jadi drift framing `sse()` menggagalkan
-    kontrak.
+    exact full body BYTES (arrayBuffer vs TextEncoder, bukan teks
+    ter-decode — BOM UTF-8 ekstra yang lolos `Response.text()` kini gagal,
+    temuan P3 Sol final gate) + `content-type: text/event-stream;
+    charset=utf-8` + `cache-control: no-cache`, jadi drift framing `sse()`
+    menggagalkan kontrak.
   - Equivalence probe baru `assertScenarioEquivalence()`: unknown path dan
     wrong method wajib 404 di kedua server S10 kedua sisi.
 - Protokol naik ke `equivalent-routes-v3 ...` + `schemaVersion: 2`.
@@ -37,11 +42,14 @@ deploy HOLD.
 - Tidak ada threshold baseline baru yang diinvent: `crud-persistence` dan
   `streaming-sse` tier `no-baseline-threshold` (seperti plain-async/params).
   Kalibrasi threshold butuh host baseline-v4.
-- Regression tests: skenario/protocol binding, sesi v2/schemaVersion-1
-  tidak pernah validate/count walau host baseline, pair CRUD/streaming
-  hilang (satu sisi pun) invalid walau summary/verdict di-recompute, unit
-  CRUD persisten antar-request kedua sisi + invalid/missing exact, body+
-  header streaming byte-identik raw vs `sse()`, equivalence probes.
+- Regression tests: skenario/protocol binding (termasuk
+  `create/read/update/read-back/delete/read-404` + `exact bytes` di string
+  protokol), sesi v2/schemaVersion-1 tidak pernah validate/count walau host
+  baseline, pair CRUD/streaming hilang (satu sisi pun) invalid walau
+  summary/verdict di-recompute, unit CRUD persisten antar-request kedua
+  sisi + invalid/missing exact, PUT echo-tanpa-persist ditolak read-back,
+  body+header streaming byte-identik raw vs `sse()` (arrayBuffer), BOM
+  ekstra ditolak, equivalence probes.
 
 ## Sesi arsip baru — 2026-12-28 (host mismatch, BUKAN kualifikasi, tidak counting)
 
@@ -66,19 +74,22 @@ info di host ini, bukan bukti kualifikasi dan bukan klaim performa
 | crud-persistence | 5,387 | 4,904 | 9.0 | 1,110/2,813/17,769 | 858/1,898/20,952 | no-baseline-threshold |
 | streaming-sse | 20,559 | 19,455 | 5.4 | 221/595/1,637 | 232/731/3,411 | no-baseline-threshold |
 
-Errors 0 semua scenario/framework. Arsip lolos `validateSession()`;
-`aggregateSessions([sesi-20261227-1, sesi-20261228-1])` =
-`repeatabilityMet: false`, `countingDays: []` (sesi-1 invalid protokol v2,
-sesi baru host-mismatch). Progress #519 tetap 0/3 sesi counting.
-
-Commit arsip+evidence ini sesudah measured commit hanya menambah arsip dan
-dokumen; measurement path tidak berubah (verifikasi diff
-measured-commit..head PR).
+Errors 0 semua scenario/framework. Saat diukur, arsip lolos
+`validateSession()` di protokol saat itu; sesudah fix Sol final gate
+(read-back CRUD + byte-exact SSE, string protokol kanonis berubah), arsip
+ini diukur dengan unit lama (5 request, tanpa read-back) sehingga kini
+INVALID di bawah validator protokol baru — fail-closed disengaja, sama
+seperti sesi-1 protokol v2. Angka tabel di atas bukti historis host-mismatch
+saja, bukan bukti kualifikasi dan tidak sebanding rps CRUD-nya dengan unit
+6-request baru. `aggregateSessions([sesi-20261227-1, sesi-20261228-1])`
+tetap `repeatabilityMet: false`, `countingDays: []`. Progress #519 tetap
+0/3 sesi counting; sesi counting pertama harus diukur ulang dengan unit
+baru di host baseline.
 
 ## Files changed (owned)
 
 - `scripts/bench-repeatability.ts`
-- `tests/unit/bench-repeatability.test.ts` (33 test)
+- `tests/unit/bench-repeatability.test.ts` (35 test)
 - `benchmarks/results/repeatability/session-20261228-1.json` (arsip, `git add -f`)
 - `docs/reports/issues/519-repeatability-s10.md` (file ini)
 - `docs/reports/issues/519-repeatability-s1.md` (pointer update S10)
@@ -101,12 +112,12 @@ Tidak mengubah src/, package.json, baseline, atau harness lama.
 ## Commands/results
 
 - `bun install --frozen-lockfile` — ok.
-- `bun test tests/unit/bench-repeatability.test.ts` — 33 pass, 0 fail.
+- `bun test tests/unit/bench-repeatability.test.ts` — 35 pass, 0 fail (exact-head CI).
 - `BENCH_DURATION_MS=150 BENCH_RUNS=2 LUGAS_BENCH_NO_ARCHIVE=1 bun run scripts/bench-repeatability.ts`
   — smoke ok, hostMatch=false, arsip dilewati.
 - `bun run build && bun run typecheck` — pass.
 - `bun test tests/unit/bench-repeatability.test.ts tests/unit/benchmark-validity.test.ts tests/unit/perf-gate-integrity.test.ts`
-  — 61 pass, 0 fail.
+  — 63 pass, 0 fail (exact-head CI).
 - `bun run scripts/bench-repeatability.ts` — sesi canonical terarsip
   `session-20261228-1.json`, angka tabel di atas.
 - Full verify/CI: exact-head CI di PR.

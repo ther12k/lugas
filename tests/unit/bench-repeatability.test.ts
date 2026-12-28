@@ -122,7 +122,9 @@ describe("bench-repeatability baseline binding (#519)", () => {
     for (const s of SESSION_SCENARIOS) expect(typeof s.unit).toBe("function");
     expect(CANONICAL_PROTOCOL).toContain("equivalent-routes-v3");
     expect(CANONICAL_PROTOCOL).toContain("crud-persistence");
+    expect(CANONICAL_PROTOCOL).toContain("create/read/update/read-back/delete/read-404");
     expect(CANONICAL_PROTOCOL).toContain("streaming-sse");
+    expect(CANONICAL_PROTOCOL).toContain("exact bytes");
   });
 });
 
@@ -499,8 +501,34 @@ describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
     }
   });
 
+  test("CRUD unit fails when PUT echoes the update without persisting it", async () => {
+    // Regression (Sol final gate P2): PUT returns the updated body but the
+    // store keeps the old name; only the read-back after PUT can catch this.
+    const storedName = "item";
+    const json = (status: number, value: unknown) =>
+      new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      fetch: (req) => {
+        const { pathname } = new URL(req.url);
+        if (pathname === "/items" && req.method === "POST") return json(201, { id: 1, name: storedName });
+        if (pathname === "/items/1" && req.method === "GET") return json(200, { id: 1, name: storedName });
+        if (pathname === "/items/1" && req.method === "PUT") return json(200, { id: 1, name: "item-updated" });
+        if (pathname === "/items/1" && req.method === "DELETE") return json(200, { ok: true, id: 1 });
+        return json(404, { error: "not found" });
+      },
+    });
+    try {
+      await expect(executeCrudUnit(server.url.origin)).rejects.toThrow("benchmark contract violated");
+      expect(storedName).toBe("item");
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("streaming body+headers byte-identical raw vs Lugas sse()", async () => {
-    const bodies: string[] = [];
+    const bodies: Uint8Array[] = [];
     for (const framework of ["raw-bun", "lugas"] as Framework[]) {
       const { url, stop } = createScenarioServer("streaming-sse", framework);
       try {
@@ -509,14 +537,33 @@ describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
         expect(res.status).toBe(200);
         expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
         expect(res.headers.get("cache-control")).toBe("no-cache");
-        bodies.push(await res.text());
+        bodies.push(new Uint8Array(await res.arrayBuffer()));
       } finally {
         stop();
       }
     }
-    expect(bodies[0]).toBe(STREAM_EXPECTED_BODY);
-    expect(bodies[1]).toBe(STREAM_EXPECTED_BODY);
+    const expectedBytes = new TextEncoder().encode(STREAM_EXPECTED_BODY);
+    expect(bodies[0]).toEqual(expectedBytes);
+    expect(bodies[1]).toEqual(expectedBytes);
     expect(STREAM_EXPECTED_BODY.match(/^data: /gm)).toHaveLength(10);
+  });
+
+  test("streaming unit rejects an extra UTF-8 BOM (byte-exact, not decoded text)", async () => {
+    // Regression (Sol final gate P3): Response.text() strips the BOM, so a
+    // text comparison passed this body; the byte comparison must not.
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      fetch: () =>
+        new Response(`\uFEFF${STREAM_EXPECTED_BODY}`, {
+          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
+        }),
+    });
+    try {
+      await expect(executeStreamingUnit(server.url.origin)).rejects.toThrow("byte-exact");
+    } finally {
+      server.stop(true);
+    }
   });
 
   test("equivalence probes: unknown path + wrong method 404 on both S10 servers", async () => {

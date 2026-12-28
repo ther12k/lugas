@@ -8,12 +8,13 @@
  * must match the exact status+body contract; the first violation aborts the
  * session and nothing is archived.
  *
- * CRUD persistence unit (S10): one unit = create -> read -> update -> delete
- * -> read-404 against a fresh bun:sqlite in-memory store, identical SQL and
+ * CRUD persistence unit (S10): one unit = create -> read -> update ->
+ * read-back -> delete -> read-404 against a fresh bun:sqlite in-memory
+ * store, identical SQL and
  * routes on both sides (raw manual JSON/name check vs Lugas zod body schema,
  * same pattern as validated POST); rps counts completed units, not requests.
- * Streaming unit (S10): GET /stream must return the exact 10-frame SSE body
- * and content-type; Lugas uses the sse() helper, raw enqueues the identical
+ * Streaming unit (S10): GET /stream must return the exact 10-frame SSE
+ * bytes and content-type; Lugas uses the sse() helper, raw enqueues the identical
  * frames on a ReadableStream. Protocol v3 / schemaVersion 2: sessions from
  * the v2 protocol (without CRUD/streaming) are invalid under this validator
  * and can never count toward the completed #519 acceptance.
@@ -59,7 +60,7 @@ export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeata
 export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
 /** Exact protocol identity; any other string is a different protocol and never counts. */
 export const CANONICAL_PROTOCOL =
-  "equivalent-routes-v3 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/delete/read-404 unit) + streaming-sse (10 frames, exact body+content-type); raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
+  "equivalent-routes-v3 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
 
 export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
 export type Baseline = {
@@ -183,10 +184,12 @@ async function expectExact(
 const JSON_HEADERS = { "content-type": "application/json" } as const;
 
 /**
- * CRUD persistence unit (#519 S10): create -> read -> update -> delete ->
- * read-404. The server-assigned id is the only variable; every step asserts
- * the exact body for that id, so a store that does not persist (or deletes
- * the wrong row) violates the contract and aborts the session.
+ * CRUD persistence unit (#519 S10): create -> read -> update -> read-back ->
+ * delete -> read-404. The server-assigned id is the only variable; every
+ * step asserts the exact body for that id. The read-back after PUT proves
+ * the update was persisted (a PUT that only echoes the new value without
+ * writing fails here), and a store that deletes the wrong row likewise
+ * violates the contract and aborts the session.
  */
 export async function executeCrudUnit(url: string): Promise<void> {
   const created = await fetch(new URL("/items", url), {
@@ -211,6 +214,9 @@ export async function executeCrudUnit(url: string): Promise<void> {
     `{"id":${id},"name":"item-updated"}`,
     JSON_HEADERS,
   );
+  // Read-back: the updated value must be what the store now returns, not
+  // just what the PUT response claimed.
+  await expectExact(await fetch(new URL(`/items/${id}`, url)), 200, `{"id":${id},"name":"item-updated"}`, JSON_HEADERS);
   await expectExact(
     await fetch(new URL(`/items/${id}`, url), { method: "DELETE" }),
     200,
@@ -225,12 +231,27 @@ export const STREAM_CONTENT_TYPE = "text/event-stream; charset=utf-8";
 export const streamFrame = (n: number): string => `id: ${n}\nevent: tick\ndata: {"n":${n}}\n\n`;
 export const STREAM_EXPECTED_BODY = Array.from({ length: STREAM_FRAMES }, (_, i) => streamFrame(i + 1)).join("");
 
-/** Streaming unit (#519 S10): the full 10-frame SSE body + content-type, exact. */
+/**
+ * Streaming unit (#519 S10): the full 10-frame SSE body + headers, byte-exact.
+ * Compares raw bytes, not decoded text: Response.text() strips a leading
+ * UTF-8 BOM, so a text comparison would pass a body that is not identical.
+ */
 export async function executeStreamingUnit(url: string): Promise<void> {
-  await expectExact(await fetch(new URL("/stream", url)), 200, STREAM_EXPECTED_BODY, {
-    "content-type": STREAM_CONTENT_TYPE,
-    "cache-control": "no-cache",
-  });
+  const res = await fetch(new URL("/stream", url));
+  const expectedHeaders = { "content-type": STREAM_CONTENT_TYPE, "cache-control": "no-cache" } as const;
+  for (const [name, value] of Object.entries(expectedHeaders)) {
+    if (res.headers.get(name) !== value) {
+      await res.arrayBuffer();
+      throw new Error(`benchmark contract violated: header ${name} '${res.headers.get(name)}' != '${value}'`);
+    }
+  }
+  const actual = new Uint8Array(await res.arrayBuffer());
+  const expected = new TextEncoder().encode(STREAM_EXPECTED_BODY);
+  if (res.status !== 200 || actual.length !== expected.length || actual.some((byte, i) => byte !== expected[i])) {
+    throw new Error(
+      `benchmark contract violated: streaming status ${res.status} body ${actual.length} bytes != expected 200 ${expected.length} bytes (byte-exact)`,
+    );
+  }
 }
 
 export const SESSION_SCENARIOS: readonly SessionScenario[] = [
@@ -666,7 +687,7 @@ export function createCrudServer(framework: Framework): BenchServer {
 /**
  * Streaming servers (#519 S10): Lugas sse() helper vs raw ReadableStream
  * enqueueing the identical frames, same headers. The measured unit asserts
- * the exact full body, so sse() framing drift fails the contract.
+ * the exact full body bytes, so sse() framing drift fails the contract.
  */
 export function createStreamingServer(framework: Framework): BenchServer {
   if (framework === "raw-bun") {
