@@ -174,6 +174,28 @@ before and after this run. The packet/candidate `git diff --exit-code`
 against `b37dfbd` again exited 0 with no output. This evidence-only
 follow-up does not change the tested code.
 
+## Round 2 committed refusal proof
+
+Tested `799cad8fc669269513fdaae07ddea92dcc85bc1c` on
+`agent/s16-rehearsal-isolation`. The 45 guard/CLI/RC tests were rerun
+from the clean commit with the same result. For the real beta.9
+destination, ran only `bun run release:package:rehearse` without flags
+using the same 5-second `Bun.spawnSync` wrapper and staging interlock
+(`TMPDIR="$PWD/AGENTS.md"`, verified by `os.tmpdir()`). Exit **2**;
+stdout **0 bytes**. Exact stderr:
+
+```text
+$ bun run scripts/release/package-beta.ts
+Rehearsal refused: Existing 0.1.0-beta.9 provenance is bound to sourceCommit 684344648b79e4656b507936343e288bb6486779, not HEAD 799cad8fc669269513fdaae07ddea92dcc85bc1c. Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.
+```
+
+`git status --short` was empty before and after. The beta.9 tarball and
+`provenance.json` returned the same two SHA-256 values shown in the
+initial proof, byte-identical before and after this run.
+`git diff --exit-code b37dfbd HEAD -- docs/releases/beta scripts/release/candidate-version.ts`
+exited 0 with no output. The evidence-only follow-up does not change
+the tested code.
+
 ## Assumptions, security and limits
 
 - `--out-dir` resolves relative to the invoking process. Path containment
