@@ -104,8 +104,28 @@ const expectOnlyCandidateTokens = (text: string): void => {
   }
 };
 
+/**
+ * Canonical beta-version ordering (Dot R1 P2 + Astra R1 P1): compare the
+ * whole core version first, then the beta ordinal. Leading-zero components
+ * are noncanonical and rejected so "beta.010" cannot alias beta.10.
+ * Returns -1/0/1, or null for a noncanonical version.
+ */
+const parseBeta = (v: string): [number, number, number, number] | null => {
+  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.exec(v);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
+};
+const compareBeta = (a: string, b: string): number | null => {
+  const pa = parseBeta(a);
+  const pb = parseBeta(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 4; i++) {
+    if (pa[i] !== pb[i]) return (pa[i] as number) > (pb[i] as number) ? 1 : -1;
+  }
+  return 0;
+};
+
 describe("S9 RC integrity — candidate identity binding", () => {
-  test("attested packet identity agrees across verifier pin and packet metadata; candidate is same or later beta", () => {
+  test("attested packet identity agrees across verifier pin and packet metadata; candidate is strictly later beta", () => {
     expect(CANDIDATE_VERSION).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
     // The verifier pin itself must be well-formed: empty/garbage pins that
     // merely agree with equally empty packet fields are not a binding.
@@ -113,33 +133,23 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(EXPECTED.tarballSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(EXPECTED.packageName).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
     expect(EXPECTED.packageVersion).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
-    // Candidate must not go backwards from the attested packet; equality is
-    // the pre-cut state, a later beta is a cut awaiting its own packet.
-    // Full ordering (Dot R1 P2): compare the whole core version first, then
-    // the beta ordinal — suffix-only comparison would accept a lower core
-    // with a higher beta suffix. Canonical numeric form only: leading-zero
-    // components are rejected so "beta.010" cannot alias beta.10.
-    const parseBeta = (v: string): [number, number, number, number] | null => {
-      const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.exec(v);
-      return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
-    };
-    const candidateNotBeforeAttested = (candidate: string, attested: string): boolean => {
-      const c = parseBeta(candidate);
-      const a = parseBeta(attested);
-      if (!c || !a) return false;
-      for (let i = 0; i < 4; i++) {
-        if (c[i] !== a[i]) return (c[i] as number) > (a[i] as number);
-      }
-      return true;
-    };
-    expect(candidateNotBeforeAttested(CANDIDATE_VERSION, EXPECTED.packageVersion)).toBe(true);
-    // Regression table: same pin and later beta/core pass; lower core,
-    // lower ordinal, and noncanonical forms fail closed.
-    for (const ok of ["0.1.0-beta.9", "0.1.0-beta.10", "0.1.1-beta.1", "0.2.0-beta.1", "1.0.0-beta.1"]) {
-      expect(candidateNotBeforeAttested(ok, "0.1.0-beta.9")).toBe(true);
+    // GO-1 selected a successor candidate awaiting its own packet, so the
+    // candidate must be STRICTLY later than the attested packet (Astra R1
+    // P1: equality would let a silent revert to the attested version pass
+    // after selection). When a future packet is regenerated for the
+    // candidate, this fence is updated in that same reviewed change.
+    expect(compareBeta(CANDIDATE_VERSION, EXPECTED.packageVersion)).toBe(1);
+    // Regression table: later beta/core pass; same pin, lower core, lower
+    // ordinal, and noncanonical forms fail closed.
+    for (const ok of ["0.1.0-beta.10", "0.1.1-beta.1", "0.2.0-beta.1", "1.0.0-beta.1"]) {
+      expect(compareBeta(ok, "0.1.0-beta.9")).toBe(1);
     }
-    for (const bad of ["0.0.9-beta.99", "0.1.0-beta.8", "0.0.0-beta.10", "0.1.0-beta.010", "00.1.0-beta.10", "0.1.0-beta.10.1", "0.1.0"]) {
-      expect(candidateNotBeforeAttested(bad, "0.1.0-beta.9")).toBe(false);
+    expect(compareBeta("0.1.0-beta.9", "0.1.0-beta.9")).toBe(0);
+    for (const bad of ["0.0.9-beta.99", "0.1.0-beta.8", "0.0.0-beta.10"]) {
+      expect(compareBeta(bad, "0.1.0-beta.9")).toBe(-1);
+    }
+    for (const bad of ["0.1.0-beta.010", "00.1.0-beta.10", "0.1.0-beta.10.1", "0.1.0"]) {
+      expect(compareBeta(bad, "0.1.0-beta.9")).toBeNull();
     }
     expect(provenance["packageVersion"]).toBe(EXPECTED.packageVersion);
     expect(inventory["version"]).toBe(EXPECTED.packageVersion);
@@ -189,6 +199,16 @@ describe("S9 RC integrity — candidate identity binding", () => {
       expect(artifactNameViolation(name as string)).toBeNull();
       if (name === `lugas-${EXPECTED.packageVersion}.tgz`) {
         candidateEntries.push(sha as string);
+      }
+      // Astra R1 P1: the historical manifest must not gain a tarball newer
+      // than the attested packet (e.g. appending the beta.10 rehearsal
+      // entry would silently extend the attested set). Historical entries
+      // at or below the attested version remain allowed.
+      const tarballVersion = /^lugas-(\d+\.\d+\.\d+-beta\.\d+)\.tgz$/.exec(name as string)?.[1];
+      if (tarballVersion !== undefined) {
+        const cmp = compareBeta(tarballVersion, EXPECTED.packageVersion);
+        expect(cmp).not.toBeNull();
+        expect(cmp as number).toBeLessThanOrEqual(0);
       }
     }
     expect(new Set(names).size).toBe(names.length);
@@ -314,7 +334,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
         heading,
         /(?<![0-9A-Za-z.-])\d+\.\d+\.\d+-beta\.\d+(?![0-9A-Za-z.-])/g,
       );
-      if (versions.includes(CANDIDATE_VERSION)) {
+      if (versions.includes(CANDIDATE_VERSION) || versions.includes(EXPECTED.packageVersion)) {
         expect(heading).not.toMatch(/(?<!un)\bpublished\b/i);
         expect(heading).toMatch(/\b(?:unpublished|attested|unreleased)\b/i);
       }

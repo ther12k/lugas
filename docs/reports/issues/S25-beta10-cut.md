@@ -38,7 +38,7 @@ Changes in the candidate commit:
   from candidate identity. Every packet copy (provenance, inventory,
   SBOM, rehearsal, evidence, SHA256SUMS, checklist, packet README,
   release packet) must still bind exactly to `EXPECTED` (beta.9), and
-  the candidate must be the same or a strictly later beta. Drift within
+  the candidate must be a strictly later beta than the attested packet. Drift within
   the packet still fails closed; a future coherent re-cut that
   regenerates the packet for the candidate (`EXPECTED == CANDIDATE`)
   also stays green.
@@ -137,7 +137,9 @@ Unmodified stdout JSON:
 | `git diff --check` | exit 0 |
 | `git diff main -- docs/releases/beta` | empty (attested beta.9 packet preserved) |
 
-Final-head CI and Astra + Dot gate95 review are recorded on PR #549.
+Final-head CI plus Astra + Dot gate95 review are required before merge;
+verdicts are recorded in the PR #549 discussion and mailbox threads,
+not in this document.
 Merge under standing owner rule (gate95 Astra+Dot + CI exact head =
 auto-merge + Pages) does not authorize publish/tag/dist-tag.
 
