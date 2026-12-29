@@ -61,9 +61,33 @@ Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0`
 
 ## Committed refusal proof
 
-The brief requires this check after committing from a clean tree. The
-result is recorded in a follow-up evidence commit so the tested SHA and
-the exact stderr can be retained without a self-referential commit.
+Tested implementation commit `b9f1b7fd68e2e5d74532af0600064894debceef5`
+on `agent/s16-rehearsal-isolation`. `git status --short` was empty before
+and after. The only rehearsal command was `bun run release:package:rehearse`
+with no flags. A `Bun.spawnSync` wrapper captured separate stdout/stderr
+with a 5-second timeout and set `TMPDIR="$PWD/AGENTS.md"`, a regular
+file, as a staging interlock. The wrapper verified `os.tmpdir()` used
+that value: if preflight unexpectedly fell through, `mkdtempSync`
+could not create a child directory there. No staging was attempted.
+
+Exit **2**; stdout **0 bytes**. Exact stderr:
+
+```text
+$ bun run scripts/release/package-beta.ts
+Rehearsal refused: Existing 0.1.0-beta.9 provenance is bound to sourceCommit 684344648b79e4656b507936343e288bb6486779, not HEAD b9f1b7fd68e2e5d74532af0600064894debceef5. Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.
+```
+
+`sha256sum docs/releases/beta/lugas-0.1.0-beta.9.tgz docs/releases/beta/provenance.json`
+returned identical output before and after:
+
+```text
+57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c  docs/releases/beta/lugas-0.1.0-beta.9.tgz
+a272ff32e7cabe7522a77887ebec3ba413cfad639a4899bd92faca1d8c732d84  docs/releases/beta/provenance.json
+```
+
+`git diff --exit-code b37dfbd HEAD -- docs/releases/beta scripts/release/candidate-version.ts`
+exited 0 with no output. This follow-up evidence commit does not change
+the tested code.
 
 ## Assumptions, security and limits
 
