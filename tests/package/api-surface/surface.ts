@@ -184,7 +184,7 @@ export function readCliSource(cliSource: string) {
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] !== "[") continue;
     const prev = tokens[i - 1];
-    if (prev !== undefined && (identifier.test(prev) || prev === "]" || prev === ")")) continue;
+    if (prev !== undefined && ((identifier.test(prev) && !regexPrefix.has(prev)) || prev === "]" || prev === ")" || prev === "." || prev === "?")) continue;
     const names: string[] = [];
     let j = i + 1;
     while (j < tokens.length && tokens[j] !== "]") {

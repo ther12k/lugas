@@ -75,8 +75,10 @@ test("CLI inventory sees switch-case and membership-list spellings", () => {
       if (previous.arg === "--timeout") continue;
       if ("--json2" === arg) continue;
       if (allowedValues["--phantom"].includes(arg)) continue;
+      if (allowedValues?.["--phantom2"].includes(arg)) continue;
+      return ["--ndjson"].includes(arg);
       if (["--yaml"].includes(arg)) continue;
     }
   }`;
-  expect(readCliSource(cli)).toEqual({ commands: ["inspect", "serve"], flags: ["--json", "--json2", "--yaml"] });
+  expect(readCliSource(cli)).toEqual({ commands: ["inspect", "serve"], flags: ["--json", "--json2", "--ndjson", "--yaml"] });
 });
