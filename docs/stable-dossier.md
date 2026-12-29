@@ -26,7 +26,7 @@ remain in effect.
 | --- | --- |
 | Published | As recorded in the [roadmap](./roadmap.md#release-status), npm `beta` is `0.1.0-beta.8`, published 2026-12-13 from tag `v0.1.0-beta.8` (source and attestation `1e96d14`). `latest` stays `0.1.0-beta.4`. |
 | Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json) generated 2026-12-25. The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
-| Reviewed `main` | S18 merge `7d91b25ebc6134bffd6d6e798e8cee6b3e3a4fa0`: [CI](https://github.com/ther12k/lugas/actions/runs/52488900675), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52488900723) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52488900696) succeeded at that exact SHA. [S19](#s19-reviewed-main-soak-and-compatibility) records those runs and the laptop Smoke and Baseline at the same SHA. None of this selects or qualifies a stable candidate. |
+| Reviewed `main` | S18 merge `7d91b25ebc6134bffd6d6e798e8cee6b3e3a4fa0`: [CI](https://github.com/ther12k/lugas/actions/runs/52488900675), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52488900723) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52488900696) succeeded at that exact SHA. [S19](#s19-reviewed-main-soak-and-compatibility) records those runs, a laptop Smoke pass and a Baseline-duration measurement pass at the same SHA. The latter does not qualify the Baseline tier because competing lanes were active. None of this selects or qualifies a stable candidate. |
 
 Beta.9 predates these integrated slices. Neither their evidence nor the
 source changes since beta.9 are covered by its packet.
@@ -118,10 +118,12 @@ a separate owner decision per the [rollback plan](#draft-dist-tag-and-rollback-p
 ## S19 reviewed-main soak and compatibility
 
 The [S19 evidence report](./reports/issues/S19-baseline-soak-matrix.md)
-records Smoke (60 s) and Baseline (10 min) at
+records a Smoke (60 s) pass and a Baseline-duration (10 min) run at
 `7d91b25ebc6134bffd6d6e798e8cee6b3e3a4fa0` on a Linux x86-64 laptop
-with Bun 1.4.0. Both met the measurement thresholds; the host was not
-quiet. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
+with Bun 1.4.0. Both runs met their measurement thresholds, but competing
+lanes were active, so the Baseline entry criteria were not fully met. The
+10 min run is a measurement pass, not a Baseline tier qualification.
+The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
 at `c5cb78698eb3edd14ccb2abe23fc0ec37f5f9ebd` and the S18 rehearsal at
 `1602b1a` remain separate historical evidence.
 
@@ -158,7 +160,7 @@ security or correctness failures are not waiver candidates.
 | --- | --- | --- |
 | [#451](https://github.com/ther12k/lugas/issues/451), open | must-complete | Keep HOLD until the exact stable artifact has a complete gate record and the owner records a decision. Closure is owner-only; a signed GO does not by itself execute publication. |
 | [#519 repeatability](./reports/issues/519-repeatability-s10.md), 0/3 | waive-candidate | Prefer completion. If the owner considers an exception, scope it only to the three separate-day repeatability sessions, never the candidate-bound strict release perf gate. Close #519 with three validated v3 baseline-host sessions across distinct days, each with equivalent raw control and 0 blocking failures/0 alerts. An explicit owner waiver could satisfy only the stable decision's repeatability requirement; the count and unfinished #519 work remain unchanged. Smoke does not count. |
-| [Baseline and RC soak](./operational-baseline.md#soak-plan) | must-complete | [S19](#s19-reviewed-main-soak-and-compatibility) completed the 10 min Baseline at reviewed `main` with all measurement thresholds met. No RC run. Need a candidate-bound 10 min Baseline pass and 1 h RC pass on the same selected SHA and Bun version, with recorded host conditions, full records, all five paths, zero errors, p99 <= 50 ms, RSS within bounds and clean drain. RC requires quiet conditions on the intended host. |
+| [Baseline and RC soak](./operational-baseline.md#soak-plan) | must-complete | [S19](#s19-reviewed-main-soak-and-compatibility) met the 10 min measurement thresholds at reviewed `main`, but did not fully meet Baseline entry criteria because competing lanes were active. No RC run. Still need a 10 min Baseline pass without competing jobs and a 1 h RC pass on the same selected SHA and Bun version, with recorded host conditions, full records, all five paths, zero errors, p99 <= 50 ms, RSS within bounds and clean drain. RC requires quiet conditions on the intended host. |
 | [#459 Bun SQL](https://github.com/ther12k/lugas/issues/459), design-only | defer | [ADR-0043](./okf/decisions/0043-structural-service-adapter-contract.md) is proposed. After stable closure, #457/#458 and owner dispatch, require accepted contract and Bun SQL conformance and lifecycle evidence. |
 | [#460 Redis/S3](https://github.com/ther12k/lugas/issues/460), design-only | defer | After stable closure, #459 and dispatch, require separately accepted Redis and S3 evidence against the [structural contract](./okf/decisions/0043-structural-service-adapter-contract.md), including ownership and disposal behavior. |
 | [#461 observability](https://github.com/ther12k/lugas/issues/461), design-only | defer | After stable closure, #460 and dispatch, require accepted [ADR-0042](./okf/decisions/0042-observability-level2.md) with redaction, exporter isolation, lifecycle and measured overhead evidence. |
@@ -194,9 +196,10 @@ owner-gated follow-through, not authorization to act now.
    counting sessions or an explicit owner waiver limited to repeatability;
    do not record waived sessions as passes.
 6. **Operations lane, soak:** Run Smoke on the selected revision, then
-   Baseline and RC with the same candidate SHA and Bun for the longer
-   tiers, preserving failures and recording host conditions. Do not overlap
-   with benchmark qualification or borrow these laptop results for RC.
+   Baseline without competing jobs and RC on a quiet intended host, using
+   the same candidate SHA and Bun for the longer tiers. Preserve failures
+   and record host conditions. Do not overlap with benchmark qualification
+   or substitute these laptop results for candidate soak evidence.
 7. **Release editor and reviewers, release notes and packet:** Bind the
    notes to the exact artifact. Summarize stabilization changes and supported
    versions, migration and rollback, outstanding risks and any proposed
@@ -244,9 +247,9 @@ not automatic rollback. Report security issues privately via
 - Green source CI and a historical attestation cannot be combined into
   artifact-specific qualification. Beta.9's thin repeat-run margins and
   zero counting days for #519 leave cross-day stability unproven.
-- S19's laptop loopback Smoke and Baseline are not quiet-host RC evidence,
-  production SLOs, or release performance results. RSS is sampled for
-  client and server together; drain starts after requests settle.
+- S19's laptop loopback runs do not qualify the Baseline or RC tier and
+  are not production SLOs or release performance results. RSS is sampled
+  for client and server together; drain starts after requests settle.
 - No selected artifact means no final support matrix, exact-consumer
   proof, signed approval, or verified registry bytes for stable. macOS
   remains outside the support claim.

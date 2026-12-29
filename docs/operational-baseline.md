@@ -29,11 +29,13 @@ runs. It does not certify a production deployment.
 ## Open gaps
 
 - The [S19 laptop runs](./reports/issues/S19-baseline-soak-matrix.md)
-  met the Smoke (60 s) and Baseline (10 min) measurement thresholds at
-  clean `7d91b25e` on Bun 1.4.0, both at concurrency 8. Other lanes were
-  active; this was neither an uncontended run nor candidate evidence.
-  The release-candidate (1 h) tier has not been run and still requires a
-  selected candidate and a quiet host. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
+  passed Smoke (60 s) and met the Baseline-duration (10 min) measurement
+  thresholds at clean `7d91b25e` on Bun 1.4.0, both at concurrency 8.
+  Competing lanes were active, so the Baseline entry criteria were not
+  fully met. The measurement pass does not qualify the Baseline tier;
+  an uncontended Baseline run on the selected SHA is still required.
+  The release-candidate (1 h) tier has not been run and requires quiet
+  conditions on the intended host. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
   at `c5cb786` is historical; the [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
   was an execution check, not a completed tier.
 - Performance repeatability qualification is incomplete:
@@ -63,10 +65,9 @@ RSS growth is measured relative to `rss.startBytes` (1 MiB = 1,048,576 bytes).
 | Tier | Entry criteria | Duration | Error rate | p99 | RSS growth bound | Drain |
 | --- | --- | ---: | ---: | ---: | --- | --- |
 | Smoke | Local checkout of the intended revision and a supported Bun runtime | 60 s | 0 | <= 100 ms | end <= 128 MiB above start; peak <= 192 MiB above start | Clean outcome, <= 10 s |
-| Baseline | Smoke passed; reserve enough time to finish, and record a pinned commit, Bun version, host and any competing jobs | 10 min | 0 | <= 50 ms | end <= 128 MiB above start; peak <= 192 MiB above start | Clean outcome, <= 10 s |
+| Baseline | Smoke passed; record a pinned commit, Bun version and host, with enough time to run without competing jobs | 10 min | 0 | <= 50 ms | end <= 128 MiB above start; peak <= 192 MiB above start | Clean outcome, <= 10 s |
 | Release candidate | Baseline passed for the same candidate SHA and Bun version; reserve and record quiet conditions on the intended host | 1 h | 0 | <= 50 ms | end <= 128 MiB above start; peak <= 192 MiB above start | Clean outcome, <= 10 s |
 
-Avoid competing jobs where possible for Baseline and disclose any overlap.
 For a release-candidate soak, apply the [quiet-host rules](./performance-gates.md#measurement-conditions)
 before starting and do not overlap with benchmark qualification. Record and
 rerun a disturbed measurement; do not relax thresholds to rescue it.
