@@ -39,6 +39,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
+import { captureRehearsalCommand, packRehearsalTarball } from "./rehearsal-pack";
 import {
   ATTESTED_PACKET_MARKERS,
   decideRehearsalOutDir,
@@ -65,20 +66,6 @@ function check(name: string, ok: boolean, detail: string): void {
 
 function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-function run(cmd: string, cwd: string): { code: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execSync(cmd, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    return { code: 0, stdout, stderr: "" };
-  } catch (error) {
-    const err = error as { status?: number; stdout?: string; stderr?: string };
-    return {
-      code: err.status ?? 1,
-      stdout: err.stdout ?? "",
-      stderr: err.stderr ?? String(error),
-    };
-  }
 }
 
 // Resolve existing ancestors even when the destination does not exist yet.
@@ -160,8 +147,6 @@ async function main(): Promise<void> {
     console.error(`Rehearsal refused: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { outDir, attested, commit } = output;
-
   // ------------------------------------------------------------------
   // Stage 0: candidate integrity (#284). The candidate is the COMMITTED
   // tree, not the working directory — a dirty tracked tree refuses to run.
@@ -173,17 +158,31 @@ async function main(): Promise<void> {
     statusProc.exitCode === 0 ? new TextDecoder().decode(statusProc.stdout).trim() : "<git failed>";
   check("candidate worktree is clean", porcelain === "", porcelain === "" ? "no uncommitted changes" : porcelain.split("\n").slice(0, 5).join(" | "));
   if (porcelain !== "") process.exit(1);
-  mkdirSync(outDir, { recursive: true });
+  mkdirSync(output.outDir, { recursive: true });
+  const stage = mkdtempSync(join(tmpdir(), "lugas-beta-stage-"));
+  try {
+    if (!await rehearseCandidate(output, stage)) process.exitCode = 1;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+async function rehearseCandidate(
+  { outDir, attested, commit }: ReturnType<typeof prepareRehearsal>,
+  stage: string,
+): Promise<boolean> {
+  const run = (argv: string[], cwd: string) => captureRehearsalCommand(argv, cwd, stage);
 
   // ------------------------------------------------------------------
   // Stage 1: stage the same committed tree the guard approved (#284).
   // ------------------------------------------------------------------
-  const stage = mkdtempSync(join(tmpdir(), "lugas-beta-stage-"));
   const stagePkg = join(stage, "package");
   mkdirSync(stagePkg, { recursive: true });
-  const archive = run(`git archive ${commit} | tar -x -C ` + JSON.stringify(stagePkg), ROOT);
-  check("staged from committed git tree (git archive)", archive.code === 0, archive.code === 0 ? "tracked files only" : archive.stderr.slice(0, 200));
-  if (archive.code !== 0) process.exit(1);
+  const archivePath = join(stage, "candidate.tar");
+  const archive = run(["git", "archive", `--output=${archivePath}`, commit], ROOT);
+  const staged = archive.code === 0 ? run(["tar", "-xf", archivePath], stagePkg) : archive;
+  check("staged from committed git tree (git archive)", staged.code === 0, staged.code === 0 ? "tracked files only" : staged.stderr.slice(0, 200));
+  if (staged.code !== 0) return false;
   const pkgJsonPath = join(stagePkg, "package.json");
   type StagedPkg = {
     name: string;
@@ -295,19 +294,17 @@ async function main(): Promise<void> {
   // ------------------------------------------------------------------
   // Stage 2: pack the exact beta tarball.
   // ------------------------------------------------------------------
-  const pack = run("npm pack --json", stagePkg);
-  check("npm pack succeeds from staged beta candidate", pack.code === 0, pack.code === 0 ? `${BETA_VERSION}` : pack.stderr.slice(0, 200));
-  if (pack.code !== 0) process.exit(1);
-  const packOut = JSON.parse(pack.stdout) as Array<{ filename: string; files: Array<{ path: string }> }>;
-  const tgzName = packOut[0]!.filename;
-  if (tgzName !== TARBALL_NAME) throw new Error(`Expected packed filename ${TARBALL_NAME}, got ${tgzName}.`);
-  const entryCount = packOut[0]!.files.length;
+  const { source: tgzSource, files, usedArchiveFallback } = packRehearsalTarball(
+    stagePkg, stage, { filename: TARBALL_NAME, name: pkg.name, version: BETA_VERSION }, run,
+  );
+  check("npm pack succeeds from staged beta candidate", true, usedArchiveFallback
+    ? `${BETA_VERSION} (npm JSON unavailable; verified inventory from tarball)`
+    : `${BETA_VERSION} (npm JSON matches tarball)`);
+  const entryCount = files.length;
 
   // ------------------------------------------------------------------
   // Stage 3: consumer installs — server, client, testing/CLI.
   // ------------------------------------------------------------------
-  const tgzSource = join(stagePkg, tgzName);
-
   function makeConsumer(name: string): string {
     const dir = join(stage, name);
     mkdirSync(dir, { recursive: true });
@@ -315,7 +312,10 @@ async function main(): Promise<void> {
       join(dir, "package.json"),
       JSON.stringify({ name, private: true, dependencies: {} }, null, 2),
     );
-    run("bun install --no-save " + JSON.stringify(tgzSource), dir);
+    const install = run(["bun", "install", "--no-save", tgzSource], dir);
+    if (install.code !== 0) {
+      throw new Error(`${name}: bun install exited ${install.code}: ${install.stderr.trim().slice(0, 300) || "(no stderr)"}`);
+    }
     return dir;
   }
 
@@ -329,7 +329,7 @@ async function main(): Promise<void> {
 const app = defineApp({ routes: { "/ping": { GET: route({ handler: () => json(200, { pong: true }) } ) } } });
 console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.manifest.frameworkVersion);`,
   );
-  const serverRun = run("bun run app.ts", serverConsumer);
+  const serverRun = run(["bun", "run", "app.ts"], serverConsumer);
   check(
     "server consumer runs from tarball",
     serverRun.code === 0 &&
@@ -370,7 +370,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
   // identity must hold in every mode.
   // ------------------------------------------------------------------
   const resolveDefault = run(
-    'bun -e \'console.log(Bun.resolveSync("lugas", process.cwd()))\'',
+    ["bun", "-e", 'console.log(Bun.resolveSync("lugas", process.cwd()))'],
     serverConsumer,
   );
   check(
@@ -379,7 +379,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
     resolveDefault.stdout.trim() || resolveDefault.stderr.slice(0, 200),
   );
   const resolveDist = run(
-    'bun --conditions=lugas-dist -e \'console.log(Bun.resolveSync("lugas", process.cwd()))\'',
+    ["bun", "--conditions=lugas-dist", "-e", 'console.log(Bun.resolveSync("lugas", process.cwd()))'],
     serverConsumer,
   );
   check(
@@ -388,7 +388,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
     resolveDist.stdout.trim() || resolveDist.stderr.slice(0, 200),
   );
   const resolveClientDist = run(
-    'bun --conditions=lugas-dist -e \'console.log(Bun.resolveSync("lugas/client", process.cwd()))\'',
+    ["bun", "--conditions=lugas-dist", "-e", 'console.log(Bun.resolveSync("lugas/client", process.cwd()))'],
     serverConsumer,
   );
   check(
@@ -397,7 +397,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
     resolveClientDist.stdout.trim() || resolveClientDist.stderr.slice(0, 200),
   );
   const resolveNode = run(
-    'node -e "console.log(require.resolve(\'lugas\'))"',
+    ["node", "-e", 'console.log(require.resolve("lugas"))'],
     serverConsumer,
   );
   check(
@@ -405,7 +405,7 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
     resolveNode.code === 0 && resolveNode.stdout.trim().endsWith("dist/index.js"),
     resolveNode.stdout.trim() || resolveNode.stderr.slice(0, 200),
   );
-  const compiledRun = run("bun --conditions=lugas-dist run app.ts", serverConsumer);
+  const compiledRun = run(["bun", "--conditions=lugas-dist", "run", "app.ts"], serverConsumer);
   check(
     "server consumer runs from tarball in compiled mode (lugas-dist → dist)",
     compiledRun.code === 0 &&
@@ -450,7 +450,7 @@ console.log("CLIENT-CONSUMER-OK");`,
     bundle.success ? `${readdirSync(bundleOut).filter((f) => f.endsWith(".js")).length} output file(s)` : String(bundle.logs),
   );
   if (bundle.success) {
-    const nodeSmoke = run(`node -e "globalThis.fetch=async()=>new Response('{}');import('./' + 'dist/' + require('fs').readdirSync('dist').find(f=>f.endsWith('.js'))).then(()=>console.log('NODE-RUN-OK')).catch(e=>{console.error(e);process.exit(1)})"`, clientConsumer);
+    const nodeSmoke = run(["node", "-e", "globalThis.fetch=async()=>new Response('{}');import('./' + 'dist/' + require('fs').readdirSync('dist').find(f=>f.endsWith('.js'))).then(()=>console.log('NODE-RUN-OK')).catch(e=>{console.error(e);process.exit(1)})"], clientConsumer);
     check("bundled client executes under Node (no Bun global)", nodeSmoke.code === 0 && nodeSmoke.stdout.includes("NODE-RUN-OK"), nodeSmoke.stdout.trim() || nodeSmoke.stderr.slice(0, 200));
   }
 
@@ -471,7 +471,7 @@ console.log("CLIENT-CONSUMER-OK");`,
   );
   if (artifactPresent) {
     const artifactSmoke = run(
-      `node -e "globalThis.fetch=async()=>new Response('{}');import('./node_modules/lugas/build/lugas-client.esm.js').then(m=>{const c=m.createClient({baseUrl:'https://x.test'});if(typeof c.get!=='function')throw new Error('bad client');console.log('ARTIFACT-RUN-OK')}).catch(e=>{console.error(e);process.exit(1)})"`,
+      ["node", "-e", "globalThis.fetch=async()=>new Response('{}');import('./node_modules/lugas/build/lugas-client.esm.js').then(m=>{const c=m.createClient({baseUrl:'https://x.test'});if(typeof c.get!=='function')throw new Error('bad client');console.log('ARTIFACT-RUN-OK')}).catch(e=>{console.error(e);process.exit(1)})"],
       artifactConsumer,
     );
     check("prebuilt artifact executes under Node (no bundler, no Bun global)", artifactSmoke.code === 0 && artifactSmoke.stdout.includes("ARTIFACT-RUN-OK"), artifactSmoke.stdout.trim() || artifactSmoke.stderr.slice(0, 200));
@@ -491,7 +491,7 @@ if (res.status !== 200 || body.hello !== "world") throw new Error("test server m
 await server.stop();
 console.log("TESTING-CONSUMER-OK");`,
   );
-  const testRun = run("bun run probe.ts", testConsumer);
+  const testRun = run(["bun", "run", "probe.ts"], testConsumer);
   check(
     "testing consumer (createTestServer round-trip) runs from tarball",
     testRun.code === 0 && testRun.stdout.includes("TESTING-CONSUMER-OK"),
@@ -506,7 +506,7 @@ console.log("TESTING-CONSUMER-OK");`,
 if (typeof drizzleService !== "function") throw new Error("bad drizzleService");
 console.log("DRIZZLE-CONSUMER-OK");`,
   );
-  const drizzleRun = run("bun run probe.ts", drizzleConsumer);
+  const drizzleRun = run(["bun", "run", "probe.ts"], drizzleConsumer);
   check(
     "drizzle consumer (drizzleService) runs from tarball",
     drizzleRun.code === 0 && drizzleRun.stdout.includes("DRIZZLE-CONSUMER-OK"),
@@ -523,13 +523,13 @@ console.log("DRIZZLE-CONSUMER-OK");`,
     `import { defineApp, route, text } from "lugas";
 export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(200, "ok") }) } } });`,
   );
-  const cliRun = run(`./node_modules/.bin/lugas routes ./fixture-app.ts`, cliConsumer);
+  const cliRun = run(["./node_modules/.bin/lugas", "routes", "./fixture-app.ts"], cliConsumer);
   check(
     "CLI consumer executes real 'lugas routes' command from tarball",
     cliRun.code === 0 && cliRun.stdout.includes("lugas-manifest") && cliRun.stdout.includes("/x"),
     cliRun.code === 0 ? "route table rendered" : cliRun.stderr.slice(0, 200),
   );
-  const cliVersion = run(`./node_modules/.bin/lugas --version`, cliConsumer);
+  const cliVersion = run(["./node_modules/.bin/lugas", "--version"], cliConsumer);
   check(
     "CLI consumer reports candidate version from installed tarball",
     cliVersion.code === 0 && cliVersion.stdout.includes(BETA_VERSION),
@@ -540,9 +540,13 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   // Stage 3b: validate publish metadata using --dry-run only (#278).
   // Isolated rehearsals do not print a publication command.
   // ------------------------------------------------------------------
-  const npmVersion = run("npm --version", stagePkg).stdout.trim();
+  const npmVersionResult = run(["npm", "--version"], stagePkg);
+  const npmVersion = npmVersionResult.stdout.trim();
+  if (npmVersionResult.code !== 0 || !npmVersion) {
+    throw new Error(`Cannot capture npm version (exit ${npmVersionResult.code}): ${npmVersionResult.stderr.trim().slice(0, 300) || "(no stderr)"}`);
+  }
   const publishDry = run(
-    `npm publish ${JSON.stringify(tgzSource)} --dry-run --access public --tag beta`,
+    ["npm", "publish", tgzSource, "--dry-run", "--access", "public", "--tag", "beta"],
     stagePkg,
   );
   const publishCommandDryRunValidated = publishDry.code === 0;
@@ -555,7 +559,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   // ------------------------------------------------------------------
   // Stage 4: artifacts — checksums, SBOM, provenance, inventory.
   // ------------------------------------------------------------------
-  const tgzOut = join(outDir, tgzName);
+  const tgzOut = join(outDir, TARBALL_NAME);
   rmSync(tgzOut, { force: true });
   cpSync(tgzSource, tgzOut);
 
@@ -564,7 +568,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     packageName: pkg.name,
     version: BETA_VERSION,
     tarballEntries: entryCount,
-    files: packOut[0]!.files.map((f) => f.path).sort(),
+    files,
     generatedArtifacts: [
       {
         path: ARTIFACT_PACKAGE_PATH,
@@ -676,19 +680,20 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   if (attested) {
     console.log(`
 Publication command (DOCUMENTED, NOT EXECUTED):
-    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # ${publishCommandDryRunValidated ? "= validated dry-run minus --dry-run" : "dry-run validation failed"}; requires owner approval`);
+    npm publish ./docs/releases/beta/${TARBALL_NAME} --access public --tag beta   # ${publishCommandDryRunValidated ? "= validated dry-run minus --dry-run" : "dry-run validation failed"}; requires owner approval`);
   } else {
     console.log(`Isolated rehearsal at ${outDir}; no publish command for this directory.`);
   }
 
   console.log(`Artifacts written to ${outDir}: ${ARTIFACT_NAMES.join(", ")}`);
 
-  rmSync(stage, { recursive: true, force: true });
-
   if (failed.length > 0) {
     console.error(`\nFAILED checks:\n${failed.map((f) => `- ${f.name}: ${f.detail}`).join("\n")}`);
-    process.exit(1);
   }
+  return failed.length === 0;
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(`Rehearsal failed: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+});
