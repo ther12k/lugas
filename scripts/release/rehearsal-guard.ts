@@ -1,9 +1,22 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 export const ATTESTED_PACKET_MARKERS = ["release-evidence.json", "RELEASE_PACKET.md"] as const;
-export const REHEARSAL_OUTPUT_NAMES: readonly string[] = [
-  "inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS",
-];
+export const PROVENANCE_NAME = "provenance.json";
+export const REHEARSAL_OUTPUT_NAMES = [
+  "inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS", PROVENANCE_NAME,
+] as const;
+
+const markerNames = new Set(ATTESTED_PACKET_MARKERS.map((name) => name.toLowerCase()));
+const outputNames = new Set(REHEARSAL_OUTPUT_NAMES.map((name) => name.toLowerCase()));
+
+export function findAttestedPacketMarker(entries: readonly string[]): string | undefined {
+  return entries.find((name) => markerNames.has(name.toLowerCase()));
+}
+
+function isRehearsalOutput(name: string): boolean {
+  const folded = name.toLowerCase();
+  return outputNames.has(folded) || (folded.startsWith("lugas-") && folded.endsWith(".tgz"));
+}
 
 type RehearsalArgs = {
   outDir?: string;
@@ -34,7 +47,7 @@ type RehearsalInput = {
   repoRoot: string;
   outDir: string;
   attestedPacketDir: string;
-  attestedPacketMarker: (typeof ATTESTED_PACKET_MARKERS)[number] | null;
+  attestedPacketMarker: string | null;
   outDirEntries: readonly string[];
   headCommit: string;
   provenanceText: string | null;
@@ -86,13 +99,11 @@ export function decideRehearsalOutDir(input: RehearsalInput): RehearsalDecision 
   const attestedRemedy = "Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.";
   const canOverwrite = attested && input.overwriteAttestedPacket;
   if (input.provenanceText === null) {
-    const outputEntry = input.outDirEntries.find((name) =>
-      REHEARSAL_OUTPUT_NAMES.includes(name) || (name.startsWith("lugas-") && name.endsWith(".tgz")),
-    );
+    const outputEntry = input.outDirEntries.find(isRehearsalOutput);
     if (outputEntry !== undefined && !canOverwrite) {
       return {
         ok: false,
-        reason: `Output directory ${outDir} contains partial rehearsal output ${JSON.stringify(outputEntry)} without provenance.json. ${attested ? attestedRemedy : isolatedRemedy}`,
+        reason: `Output directory ${outDir} contains partial rehearsal output ${JSON.stringify(outputEntry)} without ${PROVENANCE_NAME} at its canonical path. ${attested ? attestedRemedy : isolatedRemedy}`,
       };
     }
     return { ok: true };

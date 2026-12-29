@@ -82,13 +82,39 @@ at `c6a4b296196a5f18f58e955a8c53c991d39faa5c`.
   fixture file is the child's temp path, so a regression cannot reach
   staging or installs. No real sibling worktree is accessed.
 
+## Third review delta fix
+
+Dot R3 scored **100 / PASS**; Astra R3 scored **94 / FAIL** (P2).
+Round 3 started clean on `agent/s16-rehearsal-isolation` at
+`f64b5c75a1c75e50ac23370d5ba855f2894b48e6`.
+
+- Mixed-case names such as `Inventory.json`, `sha256sums` and
+  `LUGAS-0.1.0-beta.9.TGZ` can already occupy canonical write targets on
+  case-insensitive filesystems. The guard now matches fixed output names,
+  `lugas-*.tgz` and attested marker names case-insensitively on every
+  filesystem. It reports the detected spelling without renaming files.
+- The caller keeps canonical `lstat` hits as well as directory entry
+  names and still checks that existing canonical write targets are
+  unshared regular files. If the canonical `provenance.json` lookup
+  resolves a case alias, the caller reads it and normal provenance
+  validation applies. Otherwise, a provenance case variant counts
+  as partial output, not a fresh directory. Isolated mode cannot
+  override a marker or unproven partial output. Only an explicit
+  overwrite in the active attested destination can allow partial output.
+- Unit tests cover mixed-case names in both modes, with and without
+  overwrite. The CLI refusal fixtures also cover mixed-case markers,
+  inventory, tarball and provenance; the provenance fixture checks the
+  appropriate refusal for the host lookup behavior. These tests ran
+  locally on Linux with synthetic mixed-case names, not on Windows
+  or macOS.
+
 ## Files and acceptance
 
 | File | Ownership | Acceptance |
 | --- | --- | --- |
-| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Reject unsafe paths, isolated packet markers, invalid provenance, and partial output without provenance unless explicitly overriding the active attested destination. |
-| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight lists resolved output entries and checks markers before writes, staging and installs; archive the approved commit; report the actual dry-run result. |
-| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Argument and path cases; provenance and partial output in both modes; sibling worktree markers and overwrite scope; read-only CLI refusals using temp fixtures. |
+| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Classify output and marker names case-insensitively; reject unsafe paths, invalid provenance, isolated packet markers, and partial output without provenance unless explicitly overriding the active attested destination. |
+| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight passes listed and canonical filesystem entries before writes, staging and installs; archive the approved commit; report the actual dry-run result. |
+| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Argument and path cases; provenance and mixed-case partial output in both modes; sibling worktree markers and overwrite scope; read-only CLI refusals using temp fixtures. |
 | `docs/reports/issues/S16-rehearsal-isolation.md` | Owned | Scoped verification, refusal and handoff evidence. |
 
 No adjacent files, protected files, public exports, dependencies,
@@ -117,6 +143,20 @@ Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0` (`34cbb9a40`).
 | Command | Result |
 | --- | --- |
 | `bun test tests/release/rehearsal-guard.test.ts tests/release/rc-integrity.test.ts` | Exit 0: 45 pass, 0 fail, 753 `expect()` calls across 2 files (36 guard/parser unit tests, 3 CLI preflight tests, 6 RC integrity tests). |
+| `bun test tests/docs` | Exit 0: 34 pass, 0 fail, 97 `expect()` calls across 4 files. |
+| `bun run verify:docs` | Exit 0: `verify:docs passed: 0 error(s), 0 warning(s)`. |
+| `git diff --check` / `git diff --cached --check` | Exit 0, no output. |
+| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four owned paths in the implementation delta. |
+| `bun run scripts/generate-llms.ts --check` | Skipped: the nested evidence file does not change the guide inventory. |
+| `bun run typecheck` | Not attempted: `node_modules/.bin/tsc` is absent and `tsc` is not on the selected `PATH`. No install; CI is the full gate. |
+
+## Verification (round 3)
+
+Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0` (`34cbb9a40`).
+
+| Command | Result |
+| --- | --- |
+| `bun test tests/release/rehearsal-guard.test.ts tests/release/rc-integrity.test.ts` | Exit 0: 61 pass, 0 fail, 859 `expect()` calls across 2 files (47 guard/parser unit tests, 8 CLI preflight tests, 6 RC integrity tests). |
 | `bun test tests/docs` | Exit 0: 34 pass, 0 fail, 97 `expect()` calls across 4 files. |
 | `bun run verify:docs` | Exit 0: `verify:docs passed: 0 error(s), 0 warning(s)`. |
 | `git diff --check` / `git diff --cached --check` | Exit 0, no output. |

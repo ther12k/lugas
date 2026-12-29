@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { decideRehearsalOutDir, parseRehearsalArgs } from "../../scripts/release/rehearsal-guard";
+import { decideRehearsalOutDir, findAttestedPacketMarker, parseRehearsalArgs } from "../../scripts/release/rehearsal-guard";
 
 const repoRoot = resolve("/workspace/repo");
 const attestedPacketDir = join(repoRoot, "docs", "releases", "beta");
@@ -91,7 +91,10 @@ describe("rehearsal output guard", () => {
     })).toEqual({ ok: true });
   });
 
-  test.each(["inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS", "lugas-0.1.0-beta.8.tgz"])(
+  test.each([
+    "inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS", "lugas-0.1.0-beta.8.tgz",
+    "Inventory.json", "SBOM.JSON", "Package-Rehearsal.json", "sha256sums", "LUGAS-0.1.0-beta.9.TGZ", "Provenance.JSON",
+  ])(
     "refuses partial output without provenance (%s), except for an explicit attested overwrite",
     (name) => {
       const partial = { outDirEntries: [name], provenanceText: null };
@@ -124,28 +127,33 @@ describe("rehearsal output guard", () => {
     expect(reason).toContain(candidateVersion);
   });
 
-  const packetMarkers = ["release-evidence.json", "RELEASE_PACKET.md"] as const;
-  test.each([...packetMarkers])(
+  const packetMarkers = ["release-evidence.json", "RELEASE_PACKET.md", "Release-Evidence.JSON", "release_packet.Md"];
+  test.each(packetMarkers)(
     "refuses a different worktree's packet marked by %s, with or without override",
-    (attestedPacketMarker) => {
+    (name) => {
       const outDir = join(dirname(repoRoot), "other-worktree", "docs", "releases", "beta");
+      const attestedPacketMarker = findAttestedPacketMarker(["notes.txt", name]) ?? null;
       for (const provenanceText of [null, provenance(previousCommit)]) {
         for (const overwriteAttestedPacket of [false, true]) {
           const reason = refusal({ outDir, attestedPacketMarker, provenanceText, overwriteAttestedPacket });
           expect(reason).toContain(outDir);
-          expect(reason).toContain(`attested packet marker ${attestedPacketMarker}`);
+          expect(reason).toContain(`attested packet marker ${name}`);
           expect(reason).toContain("--overwrite-attested-packet applies only to the active checkout");
         }
       }
     },
   );
 
-  test("a marker does not block the active attested directory's same-HEAD or explicit overwrite paths", () => {
-    const attestedPacketMarker = "release-evidence.json";
-    expect(decide({ attestedPacketMarker })).toEqual({ ok: true });
-    expect(decide({ attestedPacketMarker, provenanceText: provenance(previousCommit), overwriteAttestedPacket: true }))
-      .toEqual({ ok: true });
-  });
+  test.each(packetMarkers)(
+    "active attested output with marker %s still requires same HEAD or explicit overwrite",
+    (name) => {
+      const attestedPacketMarker = findAttestedPacketMarker([name]) ?? null;
+      const mismatched = { attestedPacketMarker, provenanceText: provenance(previousCommit) };
+      expect(decide({ attestedPacketMarker })).toEqual({ ok: true });
+      expect(refusal(mismatched)).toContain(previousCommit);
+      expect(decide({ ...mismatched, overwriteAttestedPacket: true })).toEqual({ ok: true });
+    },
+  );
 
   test("refuses other in-repo paths even with overwrite and no provenance", () => {
     expect(refusal({
@@ -174,6 +182,11 @@ describe("package-beta CLI preflight", () => {
     ["release-evidence.json", "attested packet marker release-evidence.json"],
     ["RELEASE_PACKET.md", "attested packet marker RELEASE_PACKET.md"],
     ["lugas-0.1.0-beta.8.tgz", 'partial rehearsal output "lugas-0.1.0-beta.8.tgz" without provenance.json'],
+    ["Release-Evidence.JSON", "attested packet marker Release-Evidence.JSON"],
+    ["release_packet.Md", "attested packet marker release_packet.Md"],
+    ["Inventory.json", 'partial rehearsal output "Inventory.json" without provenance.json'],
+    ["LUGAS-0.1.0-beta.9.TGZ", 'partial rehearsal output "LUGAS-0.1.0-beta.9.TGZ" without provenance.json'],
+    ["Provenance.JSON", 'partial rehearsal output "Provenance.JSON" without provenance.json'],
   ];
   test.each(cases)("refuses an isolated destination containing %s without writes", (name, reason) => {
     const fixture = mkdtempSync(join(tmpdir(), "lugas-rehearsal-preflight-"));
@@ -182,6 +195,9 @@ describe("package-beta CLI preflight", () => {
       mkdirSync(outDir, { recursive: true });
       const entry = join(outDir, name);
       writeFileSync(entry, "synthetic release output\n");
+      const expectedReason = name === "Provenance.JSON" && existsSync(join(outDir, "provenance.json"))
+        ? "has malformed provenance"
+        : reason;
       // A regular file cannot host staging even if the guard regresses.
       const cli = resolve(import.meta.dir, "../../scripts/release/package-beta.ts");
       const result = Bun.spawnSync([process.execPath, cli, "--out-dir", outDir, "--overwrite-attested-packet"], {
@@ -191,7 +207,7 @@ describe("package-beta CLI preflight", () => {
       expect(result.exitCode).toBe(2);
       expect(result.stdout.length).toBe(0);
       expect(result.stderr.toString()).toStartWith("Rehearsal refused:");
-      expect(result.stderr.toString()).toContain(reason);
+      expect(result.stderr.toString()).toContain(expectedReason);
       expect(readdirSync(outDir)).toEqual([name]);
       expect(readFileSync(entry, "utf8")).toBe("synthetic release output\n");
     } finally {

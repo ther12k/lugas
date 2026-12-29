@@ -42,7 +42,9 @@ import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
 import {
   ATTESTED_PACKET_MARKERS,
   decideRehearsalOutDir,
+  findAttestedPacketMarker,
   parseRehearsalArgs,
+  PROVENANCE_NAME,
   REHEARSAL_OUTPUT_NAMES,
 } from "./rehearsal-guard";
 
@@ -50,7 +52,7 @@ const ROOT = resolve(import.meta.dir, "../..");
 const ATTESTED_PACKET_DIR = resolve(ROOT, "docs", "releases", "beta");
 const BETA_VERSION = CANDIDATE_VERSION;
 const TARBALL_NAME = `lugas-${BETA_VERSION}.tgz`;
-const ARTIFACT_NAMES = [TARBALL_NAME, "inventory.json", "sbom.json", "provenance.json"];
+const ARTIFACT_NAMES = [TARBALL_NAME, "inventory.json", "sbom.json", PROVENANCE_NAME];
 const REHEARSAL_RESULT_NAME = "package-rehearsal.json";
 
 type CheckResult = { name: string; ok: boolean; detail: string };
@@ -87,19 +89,21 @@ function resolveOutputPath(path: string): string {
   return join(resolveOutputPath(parent), basename(path));
 }
 
-function readOutputProvenance(outDir: string): string | null {
+function inspectOutputEntries(outDir: string) {
   // Shared output entries could redirect writes even in an external directory.
+  const canonicalEntries: string[] = [];
   let provenanceText: string | null = null;
-  for (const name of [TARBALL_NAME, ...REHEARSAL_OUTPUT_NAMES, "provenance.json"]) {
+  for (const name of [TARBALL_NAME, ...REHEARSAL_OUTPUT_NAMES]) {
     const path = join(outDir, name);
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info) continue;
     if (!info.isFile() || info.nlink !== 1) {
       throw new Error(`Output entry ${path} is not an unshared regular file.`);
     }
-    if (name === "provenance.json") provenanceText = readFileSync(path, "utf8");
+    canonicalEntries.push(name);
+    if (name === PROVENANCE_NAME) provenanceText = readFileSync(path, "utf8");
   }
-  return provenanceText;
+  return { canonicalEntries, provenanceText };
 }
 
 function prepareRehearsal(argv: string[]) {
@@ -132,12 +136,17 @@ function prepareRehearsal(argv: string[]) {
   const outDirEntries = lstatSync(outDir, { throwIfNoEntry: false }) ? readdirSync(outDir) : [];
   const attestedPacketMarker = attested
     ? null
-    : ATTESTED_PACKET_MARKERS.find((name) => lstatSync(join(outDir, name), { throwIfNoEntry: false })) ?? null;
+    : findAttestedPacketMarker(outDirEntries)
+      ?? ATTESTED_PACKET_MARKERS.find((name) => lstatSync(join(outDir, name), { throwIfNoEntry: false }))
+      ?? null;
+  const { canonicalEntries, provenanceText } = attestedPacketMarker === null
+    ? inspectOutputEntries(outDir)
+    : { canonicalEntries: [], provenanceText: null };
   const decision = decideRehearsalOutDir({
     ...destination,
     attestedPacketMarker,
-    outDirEntries,
-    provenanceText: attestedPacketMarker === null ? readOutputProvenance(outDir) : null,
+    outDirEntries: [...outDirEntries, ...canonicalEntries],
+    provenanceText,
   });
   if (!decision.ok) throw new Error(decision.reason);
   return { outDir, attested, commit };
@@ -616,7 +625,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
       ? "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run."
       : "REHEARSAL ONLY — no registry publication occurred; publish dry-run validation failed. Real publish requires owner approval (M6-010 / M6-GATE).",
   };
-  writeFileSync(join(outDir, "provenance.json"), JSON.stringify(provenance, null, 2));
+  writeFileSync(join(outDir, PROVENANCE_NAME), JSON.stringify(provenance, null, 2));
 
   const sums = ARTIFACT_NAMES.map((name) => `${sha256File(join(outDir, name))}  ${name}`);
   writeFileSync(join(outDir, "SHA256SUMS"), sums.sort().join("\n") + "\n");
