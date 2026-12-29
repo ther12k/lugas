@@ -34,8 +34,11 @@ runs. It does not certify a production deployment.
   Competing lanes were active, so the Baseline entry criteria were not
   fully met. The measurement pass does not qualify the Baseline tier;
   an uncontended Baseline run on the selected SHA is still required.
-  The release-candidate (1 h) tier has not been run and requires quiet
-  conditions on the intended host. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
+  The later [S24 preflight](./reports/issues/S24-soak-preflight.md)
+  met the 10 min and 1 h measurement thresholds at clean `15c2ab3`
+  on Bun 1.4.0. The host was not quiet, so neither tier qualified.
+  The 1 h tier still requires quiet conditions on the intended host.
+  The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
   at `c5cb786` is historical; the [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
   was an execution check, not a completed tier.
 - Performance repeatability qualification is incomplete:
