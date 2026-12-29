@@ -26,8 +26,9 @@ merged at `2026-12-29T10:53:07Z`, `main` still pointed to `bf19d6d`, and
 before S22. #438 remains parked and design-only.
 
 The dispatcher verified that the laptop checkout at
-`~/Workspace/lugas-codex/repo` was fast-forwarded from `074a0da` to
-`bf19d6d` and confirmed HEAD and a clean worktree after sync. S22
+`~/Workspace/lugas-codex/repo` switched from `074a0da` to `main` at
+`c5d03a7`, then `main` fast-forwarded from `c5d03a7` to `bf19d6d`.
+The dispatcher confirmed HEAD at `bf19d6d` and a clean worktree after sync. S22
 records that observation and updates the dossier to the #545 source
 `main` evidence. A clean sync is not a soak or candidate check.
 
