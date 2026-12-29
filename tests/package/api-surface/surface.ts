@@ -29,32 +29,102 @@ export function readPackage() {
 
 const identifier = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
-const regexPrefix = new Set(["=", "=>", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case", "yield", "await", "void", "delete", "in", "of", "instanceof"]);
+// Keywords after which an expression (and therefore a regex literal) can
+// start. Every other word ends an expression, so a following slash divides.
+const regexPrefixWords = new Set([
+  "return", "typeof", "case", "yield", "await", "void", "delete", "in", "of",
+  "instanceof", "new", "throw", "else", "do",
+]);
 
-// Lexical scan treating comments, quoted text and regex literals as units, so
-// braces inside them cannot hide a later top-level export. A slash only opens
-// a regex where an expression can start; elsewhere it is division.
+type Token = { text: string; kind: "word" | "literal" | "punct" };
+
+// Scan a template literal as one unit, tracking ${} nesting so braces and
+// backticks inside substitutions cannot desynchronise the outer scan.
+function scanTemplate(source: string, start: number): number {
+  let i = start + 1;
+  let depth = 0;
+  while (i < source.length) {
+    const char = source[i]!;
+    if (char === "\\") { i += 2; continue; }
+    if (depth === 0 && char === "`") return i + 1;
+    if (char === "$" && source[i + 1] === "{") { depth++; i += 2; continue; }
+    if (depth > 0) {
+      if (char === "{") depth++;
+      if (char === "}") depth--;
+      if (char === '"' || char === "'") {
+        const quoted = new RegExp(`^${char}(?:\\\\.|[^${char}\\\\]|\\n)*${char}`).exec(source.slice(i))?.[0];
+        if (quoted === undefined) break;
+        i += quoted.length; continue;
+      }
+      if (char === "`") { i = scanTemplate(source, i); continue; }
+    }
+    i++;
+  }
+  throw new Error("unterminated template literal in API surface scan");
+}
+
+// Lexical scan treating comments, quoted text, templates and regex literals
+// as units, so braces inside them cannot hide a later top-level export.
+// A slash opens a regex unless the previous token can end an expression
+// (identifier, literal, ), ], }, ++, --, postfix !), in which case it
+// divides. This inverse rule covers unary/binary operators (+, -, ~, *,
+// comparisons, ...) without enumerating them. Anything the scan cannot
+// classify safely fails closed: unterminated literals/comments and
+// unbalanced brace depth throw instead of yielding a partial inventory.
 function tokenize(source: string): string[] {
-  const tokens: string[] = [];
+  const tokens: Token[] = [];
+  const canEnd = (index: number): boolean => {
+    const token = tokens[index];
+    if (token === undefined) return false;
+    if (token.kind === "literal") return true;
+    if (token.kind === "word") {
+      // A keyword-named property (c.in / 60) ends an expression.
+      const before = tokens[index - 1]?.text;
+      return before === "." || before === "?." || !regexPrefixWords.has(token.text);
+    }
+    if (token.text === "!" ) return canEnd(index - 1); // postfix assertion vs prefix not
+    return [")", "]", "}", "++", "--"].includes(token.text);
+  };
   let i = 0;
   while (i < source.length) {
     const rest = source.slice(i);
-    const skip = /^\s+|^\/\/[^\r\n]*|^\/\*[\s\S]*?\*\//.exec(rest)?.[0];
+    const skip = /^\s+|^\/\/[^\r\n]*/.exec(rest)?.[0];
     if (skip !== undefined) { i += skip.length; continue; }
-    const quoted = /^"(?:\\.|[^"\\])*"|^'(?:\\.|[^'\\])*'|^`(?:\\.|[^`\\])*`/.exec(rest)?.[0];
-    if (quoted !== undefined) { tokens.push(quoted); i += quoted.length; continue; }
-    const prev = tokens.at(-1) ?? ";";
-    const bangPrefix = prev !== "!" || (regexPrefix.has(tokens.at(-2) ?? ";") && tokens.at(-3) !== ".");
-    if (rest.startsWith("/") && regexPrefix.has(prev) && tokens.at(-2) !== "." && bangPrefix) {
-      const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
-      if (regex !== undefined) { tokens.push(regex); i += regex.length; continue; }
+    if (rest.startsWith("/*")) {
+      const end = rest.indexOf("*/", 2);
+      if (end === -1) throw new Error("unterminated block comment in API surface scan");
+      i += end + 2; continue;
     }
-    if (rest.startsWith("=>")) { tokens.push("=>"); i += 2; continue; }
+    if (rest.startsWith("`")) {
+      const end = scanTemplate(source, i);
+      tokens.push({ text: source.slice(i, end), kind: "literal" }); i = end; continue;
+    }
+    const quoted = /^"(?:\\.|[^"\\\r\n])*"|^'(?:\\.|[^'\\\r\n])*'/.exec(rest)?.[0];
+    if (quoted !== undefined) { tokens.push({ text: quoted, kind: "literal" }); i += quoted.length; continue; }
+    if (rest.startsWith("/") && !rest.startsWith("/=") && !canEnd(tokens.length - 1)) {
+      const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
+      if (regex !== undefined) { tokens.push({ text: regex, kind: "literal" }); i += regex.length; continue; }
+      throw new Error("unterminated regex literal in API surface scan");
+    }
     const word = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*/u.exec(rest)?.[0];
-    if (word !== undefined) { tokens.push(word); i += word.length; continue; }
-    tokens.push(rest[0]!); i++;
+    if (word !== undefined) { tokens.push({ text: word, kind: "word" }); i += word.length; continue; }
+    const number = /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*)?(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?n?)/.exec(rest)?.[0];
+    if (number !== undefined && number !== "" && /[\d.]/.test(rest[0]!)) {
+      tokens.push({ text: number, kind: "literal" }); i += number.length; continue;
+    }
+    const operator = /^(?:>>>=|===|!==|\*\*=|<<=|>>=|&&=|\|\|=|\?\?=|\.\.\.|=>|\+\+|--|&&|\|\||\?\?|\?\.|\*\*|<<|>>>|>>|<=|>=|==|!=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=)/.exec(rest)?.[0];
+    if (operator !== undefined) { tokens.push({ text: operator, kind: "punct" }); i += operator.length; continue; }
+    tokens.push({ text: rest[0]!, kind: "punct" }); i++;
   }
-  return tokens;
+  // Fail closed: a misclassified regex/division that swallows or invents a
+  // brace must never silently produce an incomplete inventory.
+  let braces = 0;
+  for (const { text } of tokens) {
+    if (text === "{") braces++;
+    if (text === "}" && --braces < 0) throw new Error("unbalanced braces in API surface scan");
+  }
+  if (braces !== 0) throw new Error("unbalanced braces in API surface scan");
+  return tokens.map(({ text }) => text);
 }
 
 export function readExports(source: string, path: string) {
@@ -164,15 +234,14 @@ export function readCliSource(cliSource: string) {
     }
     // Symmetric equality: "--json" === arg (direct arg, not arg.foo).
     const literal = unquote(token);
-    if (literal !== undefined && (tokens[i + 1] === "=" || tokens[i + 1] === "!") && tokens[i + 2] === "=" &&
-        (tokens[i + 3] === "=" ? tokens[i + 4] === "arg" && tokens[i + 5] !== "."
-                              : tokens[i + 3] === "arg" && tokens[i + 4] !== ".")) {
+    if (literal !== undefined && ["==", "===", "!=", "!=="].includes(tokens[i + 1] ?? "") &&
+        tokens[i + 2] === "arg" && tokens[i + 3] !== "." && tokens[i + 3] !== "?.") {
       add(literal);
       continue;
     }
-    if (token !== "arg" || tokens[i - 1] === ".") continue;
-    if ((tokens[i + 1] === "=" || tokens[i + 1] === "!") && tokens[i + 2] === "=") {
-      const name = unquote(tokens[i + 3] === "=" ? tokens[i + 4] : tokens[i + 3]);
+    if (token !== "arg" || tokens[i - 1] === "." || tokens[i - 1] === "?.") continue;
+    if (["==", "===", "!=", "!=="].includes(tokens[i + 1] ?? "")) {
+      const name = unquote(tokens[i + 2]);
       if (name !== undefined) add(name);
     }
     if (tokens[i + 1] === "." && tokens[i + 2] === "startsWith" && tokens[i + 3] === "(") {
@@ -186,7 +255,7 @@ export function readCliSource(cliSource: string) {
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] !== "[") continue;
     const prev = tokens[i - 1];
-    if (prev !== undefined && ((identifier.test(prev) && !regexPrefix.has(prev)) || prev === "]" || prev === ")" || prev === ".")) continue;
+    if (prev !== undefined && ((identifier.test(prev) && !regexPrefixWords.has(prev)) || prev === "]" || prev === ")" || prev === "." || prev === "?.")) continue;
     const names: string[] = [];
     let j = i + 1;
     while (j < tokens.length && tokens[j] !== "]") {

@@ -93,3 +93,19 @@ metadata mutations were used.
   `[...].includes(arg)` spellings, regression tests for both. Local
   api-surface suite 6 pass. Machine-specific path above redacted in
   spirit: linked-worktree index was read-only on the laptop.
+
+## Extra round (owner-approved, PR #537)
+
+- Astra delta10 at `496130b7`: 89/100, P2 regex after unary `+` could hide
+  a type export. Rizky approved one extra round: TS AST or fail-closed
+  extractor. TypeScript 7.0.2 exposes no JS AST API (`createSourceFile`
+  undefined, verified locally), so the extractor is now fail-closed:
+  regex/division classification inverted (slash divides only after a token
+  that can end an expression, covering unary/binary operators without
+  enumerating them), template literals scanned with `${}` nesting,
+  multi-char operators tokenized, and unterminated literals/comments or
+  unbalanced brace depth throw instead of yielding a partial inventory.
+- Regressions added: unary `+`/`-`/`~` and comparison before regex,
+  division after `n++`, template substitution braces, fail-closed throws.
+  Local: `bun test tests/package/api-surface` 6 pass / 23 expect;
+  `bun run verify:docs` 0 errors. Snapshot/dossier unchanged.

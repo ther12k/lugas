@@ -71,6 +71,24 @@ test("regex literals cannot hide later type exports or wildcard rejection", () =
     .toEqual(["Added"]);
   expect(() => readExports("const p = /\\{/; export type * from \"./other\";", "fixture.ts"))
     .toThrow("wildcard re-exports can hide type-only names");
+  // Unary/binary operators before a regex: the slash must not divide.
+  expect(readExports("const f = (s: string) => +/^\\s*\\{/.test(s); export type BraceFlag = ReturnType<typeof f>;", "fixture.ts").types)
+    .toEqual(["BraceFlag"]);
+  expect(readExports("const f = (s: string) => -/\\}/.test(s) + ~/\\{/.test(s); export type U = number;", "fixture.ts").types)
+    .toEqual(["U"]);
+  expect(readExports("const ok = (s: string) => s.length > /\\{/.source.length; export type C = boolean;", "fixture.ts").types)
+    .toEqual(["C"]);
+  // Division after postfix/increment/literal still divides.
+  expect(readExports("let n = 8; const q = n++ / 2; // half\n export type Q = typeof q;", "fixture.ts").types)
+    .toEqual(["Q"]);
+  expect(readExports("const t = `a${ { b: 1 } }c`; export type T = typeof t;", "fixture.ts").types)
+    .toEqual(["T"]);
+  // Fail closed: unbalanced lexical state throws instead of hiding exports.
+  expect(() => readExports("const p = /\\{/; export type Hidden = string;", "fixture.ts")).not.toThrow();
+  expect(() => readExports("function f() { export type Hidden = string;", "fixture.ts"))
+    .toThrow();
+  expect(() => readExports("const s = \"unterminated; export type Hidden = string;", "fixture.ts"))
+    .toThrow();
 });
 
 test("CLI inventory sees switch-case and membership-list spellings", () => {
