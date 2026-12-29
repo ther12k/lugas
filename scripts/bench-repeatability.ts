@@ -1,11 +1,23 @@
 /**
- * Repeatability session runner (#519, S5).
+ * Repeatability session runner (#519, S5 + S10).
  *
  * One session = plain static/json/async/params (equivalent routes-table
- * protocol from scripts/benchmark-plain.ts, #525) + validated POST, raw Bun
- * control vs Lugas interleaved with alternating order, 5 runs x 2 s at
- * concurrency 8. Every measured response must match the exact status+body
- * contract; the first violation aborts the session and nothing is archived.
+ * protocol from scripts/benchmark-plain.ts, #525) + validated POST + CRUD
+ * persistence + streaming SSE, raw Bun control vs Lugas interleaved with
+ * alternating order, 5 runs x 2 s at concurrency 8. Every measured response
+ * must match the exact status+body contract; the first violation aborts the
+ * session and nothing is archived.
+ *
+ * CRUD persistence unit (S10): one unit = create -> read -> update ->
+ * read-back -> delete -> read-404 against a fresh bun:sqlite in-memory
+ * store, identical SQL and
+ * routes on both sides (raw manual JSON/name check vs Lugas zod body schema,
+ * same pattern as validated POST); rps counts completed units, not requests.
+ * Streaming unit (S10): GET /stream must return the exact 10-frame SSE
+ * bytes and content-type; Lugas uses the sse() helper, raw enqueues the identical
+ * frames on a ReadableStream. Protocol v3 / schemaVersion 2: sessions from
+ * the v2 protocol (without CRUD/streaming) are invalid under this validator
+ * and can never count toward the completed #519 acceptance.
  *
  * Baseline-v4 (benchmarks/baselines/m5-accepted.json) was calibrated on
  * Oracle arm64 Neoverse-N1, 2 vCPU, Bun 1.4.0. A session only counts toward
@@ -35,15 +47,20 @@ import {
   rawBunApp,
   type Expectation,
 } from "./benchmark-plain";
+import { Database } from "bun:sqlite";
+import { z } from "zod";
 import { createRawValidated } from "../benchmarks/raw-bun/validated/scenarios";
 import { createLugasValidated } from "../benchmarks/lugas/validated/scenarios";
+import { defineApp } from "../src/core/app";
+import { route } from "../src/core/route";
+import { sse } from "../src/core/sse";
 
 const ROOT = resolve(import.meta.dir, "..");
 export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeatability");
 export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
 /** Exact protocol identity; any other string is a different protocol and never counts. */
 export const CANONICAL_PROTOCOL =
-  "equivalent-routes-v2 (#519/#525) plain static/json/async/params + validated-post; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
+  "equivalent-routes-v3 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
 
 export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
 export type Baseline = {
@@ -123,7 +140,8 @@ export type Verdict = {
   label: string;
 };
 export type Session = {
-  schemaVersion: 1;
+  /** 2 = protocol v3 scenario set (incl. CRUD + streaming); v1/v2-protocol sessions never validate/count. */
+  schemaVersion: 2;
   kind: "lugas-repeatability-session";
   sessionId: string;
   /** UTC calendar day, YYYY-MM-DD; cross-day aggregation keys on this. */
@@ -137,23 +155,121 @@ export type Session = {
   verdict: Verdict;
 };
 
-export const SESSION_SCENARIOS: readonly {
-  scenario: string;
-  path: string;
-  method: string;
-  body?: string;
-  headers?: Record<string, string>;
-  expected: Expectation;
-}[] = [
-  ...PLAIN_SCENARIOS.map((s) => ({ scenario: s.scenario, path: s.path, method: "GET", expected: s.expected })),
+/** One measured unit: exact-contract exchange(s) against a scenario server. */
+export type SessionScenario = { scenario: string; unit: (url: string) => Promise<void> };
+
+function singleUnit(path: string, init: RequestInit, expected: Expectation): (url: string) => Promise<void> {
+  return async (url) => {
+    await assertContract(await fetch(new URL(path, url), init), expected);
+  };
+}
+
+/** Exact status+body (and optionally exact headers); returns the body text. */
+async function expectExact(
+  res: Response,
+  status: number,
+  bodyEquals: string,
+  headers: Record<string, string> = {},
+): Promise<string> {
+  for (const [name, value] of Object.entries(headers)) {
+    if (res.headers.get(name) !== value) {
+      await res.text();
+      throw new Error(`benchmark contract violated: header ${name} '${res.headers.get(name)}' != '${value}'`);
+    }
+  }
+  await assertContract(res, { status, bodyEquals });
+  return bodyEquals;
+}
+
+const JSON_HEADERS = { "content-type": "application/json" } as const;
+
+/**
+ * CRUD persistence unit (#519 S10): create -> read -> update -> read-back ->
+ * delete -> read-404. The server-assigned id is the only variable; every
+ * step asserts the exact body for that id. The read-back after PUT proves
+ * the update was persisted (a PUT that only echoes the new value without
+ * writing fails here), and a store that deletes the wrong row likewise
+ * violates the contract and aborts the session.
+ */
+export async function executeCrudUnit(url: string): Promise<void> {
+  const created = await fetch(new URL("/items", url), {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ name: "item" }),
+  });
+  const createdText = await created.text();
+  const match = /^\{"id":(\d+),"name":"item"\}$/.exec(createdText);
+  if (created.status !== 201 || match === null) {
+    throw new Error(`benchmark contract violated: crud create status ${created.status} body '${createdText}'`);
+  }
+  const id = match[1]!;
+  await expectExact(await fetch(new URL(`/items/${id}`, url)), 200, `{"id":${id},"name":"item"}`, JSON_HEADERS);
+  await expectExact(
+    await fetch(new URL(`/items/${id}`, url), {
+      method: "PUT",
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ name: "item-updated" }),
+    }),
+    200,
+    `{"id":${id},"name":"item-updated"}`,
+    JSON_HEADERS,
+  );
+  // Read-back: the updated value must be what the store now returns, not
+  // just what the PUT response claimed.
+  await expectExact(await fetch(new URL(`/items/${id}`, url)), 200, `{"id":${id},"name":"item-updated"}`, JSON_HEADERS);
+  await expectExact(
+    await fetch(new URL(`/items/${id}`, url), { method: "DELETE" }),
+    200,
+    `{"ok":true,"id":${id}}`,
+    JSON_HEADERS,
+  );
+  await expectExact(await fetch(new URL(`/items/${id}`, url)), 404, '{"error":"not found"}', JSON_HEADERS);
+}
+
+export const STREAM_FRAMES = 10;
+export const STREAM_CONTENT_TYPE = "text/event-stream; charset=utf-8";
+export const streamFrame = (n: number): string => `id: ${n}\nevent: tick\ndata: {"n":${n}}\n\n`;
+export const STREAM_EXPECTED_BODY = Array.from({ length: STREAM_FRAMES }, (_, i) => streamFrame(i + 1)).join("");
+
+/**
+ * Streaming unit (#519 S10): the full 10-frame SSE body + headers, byte-exact.
+ * Compares raw bytes, not decoded text: Response.text() strips a leading
+ * UTF-8 BOM, so a text comparison would pass a body that is not identical.
+ */
+export async function executeStreamingUnit(url: string): Promise<void> {
+  const res = await fetch(new URL("/stream", url));
+  const expectedHeaders = { "content-type": STREAM_CONTENT_TYPE, "cache-control": "no-cache" } as const;
+  for (const [name, value] of Object.entries(expectedHeaders)) {
+    if (res.headers.get(name) !== value) {
+      await res.arrayBuffer();
+      throw new Error(`benchmark contract violated: header ${name} '${res.headers.get(name)}' != '${value}'`);
+    }
+  }
+  const actual = new Uint8Array(await res.arrayBuffer());
+  const expected = new TextEncoder().encode(STREAM_EXPECTED_BODY);
+  if (res.status !== 200 || actual.length !== expected.length || actual.some((byte, i) => byte !== expected[i])) {
+    throw new Error(
+      `benchmark contract violated: streaming status ${res.status} body ${actual.length} bytes != expected 200 ${expected.length} bytes (byte-exact)`,
+    );
+  }
+}
+
+export const SESSION_SCENARIOS: readonly SessionScenario[] = [
+  ...PLAIN_SCENARIOS.map((s) => ({ scenario: s.scenario, unit: singleUnit(s.path, { method: "GET" }, s.expected) })),
   {
     scenario: "validated-post",
-    path: "/api/users",
-    method: "POST",
-    body: JSON.stringify({ name: "Ada", email: "ada@example.com" }),
-    headers: { "content-type": "application/json", authorization: "Bearer t" },
-    expected: { status: 201, bodyEquals: '{"ok":true,"name":"Ada"}' },
+    unit: singleUnit(
+      "/api/users",
+      {
+        method: "POST",
+        body: JSON.stringify({ name: "Ada", email: "ada@example.com" }),
+        headers: { "content-type": "application/json", authorization: "Bearer t" },
+      },
+      { status: 201, bodyEquals: '{"ok":true,"name":"Ada"}' },
+    ),
   },
+  { scenario: "crud-persistence", unit: executeCrudUnit },
+  { scenario: "streaming-sse", unit: executeStreamingUnit },
 ];
 
 function median(values: number[]): number {
@@ -292,7 +408,7 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   const errors: string[] = [];
   const fail = (msg: string) => errors.push(msg);
   if (!isRecord(input)) return { ok: false, errors: ["session is not an object"] };
-  if (input.schemaVersion !== 1) fail("schemaVersion != 1");
+  if (input.schemaVersion !== 2) fail("schemaVersion != 2");
   if (input.kind !== "lugas-repeatability-session") fail("kind != lugas-repeatability-session");
   if (typeof input.sessionId !== "string" || !/^session-\d{8}-\d+$/.test(input.sessionId)) fail("sessionId malformed");
   if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) {
@@ -457,8 +573,168 @@ export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASE
   };
 }
 
-type BenchServer = { url: string; stop: () => void };
-function createServer(scenario: string, framework: Framework): BenchServer {
+export type BenchServer = { url: string; stop: () => void };
+
+type Item = { id: number; name: string };
+/** Identical bun:sqlite store + SQL on both sides; fresh per measured run. */
+function createItemStore() {
+  const db = new Database(":memory:");
+  db.run("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)");
+  return {
+    create: (name: string): Item =>
+      db.query("INSERT INTO items (name) VALUES (?) RETURNING id, name").get(name) as Item,
+    get: (id: number): Item | null =>
+      (db.query("SELECT id, name FROM items WHERE id = ?").get(id) as Item | null) ?? null,
+    update: (id: number, name: string): Item | null =>
+      (db.query("UPDATE items SET name = ? WHERE id = ? RETURNING id, name").get(name, id) as Item | null) ?? null,
+    remove: (id: number): { id: number } | null =>
+      (db.query("DELETE FROM items WHERE id = ? RETURNING id").get(id) as { id: number } | null) ?? null,
+    close: () => db.close(),
+  };
+}
+
+const jsonResponse = (status: number, value: unknown): Response =>
+  new Response(JSON.stringify(value), { status, headers: JSON_HEADERS });
+const itemNotFound = (): Response => jsonResponse(404, { error: "not found" });
+
+/**
+ * CRUD persistence servers (#519 S10): same routes table shape, same SQL,
+ * same status/body contract. Raw validates name manually; Lugas uses a zod
+ * body schema (422 on invalid name both sides, error body shape differs —
+ * unmeasured, same precedent as validated POST).
+ */
+export function createCrudServer(framework: Framework): BenchServer {
+  const store = createItemStore();
+  if (framework === "raw-bun") {
+    const readName = async (req: Request): Promise<string | null> => {
+      try {
+        const body = (await req.json()) as { name?: unknown };
+        return typeof body?.name === "string" && body.name.length >= 1 ? body.name : null;
+      } catch {
+        return null;
+      }
+    };
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      routes: {
+        "/items": {
+          POST: async (req) => {
+            const name = await readName(req);
+            return name === null ? jsonResponse(422, { issues: [] }) : jsonResponse(201, store.create(name));
+          },
+        },
+        "/items/:id": {
+          GET: (req) => {
+            const item = store.get(Number(req.params.id));
+            return item === null ? itemNotFound() : jsonResponse(200, item);
+          },
+          PUT: async (req) => {
+            const name = await readName(req);
+            if (name === null) return jsonResponse(422, { issues: [] });
+            const item = store.update(Number(req.params.id), name);
+            return item === null ? itemNotFound() : jsonResponse(200, item);
+          },
+          DELETE: (req) => {
+            const removed = store.remove(Number(req.params.id));
+            return removed === null ? itemNotFound() : jsonResponse(200, { ok: true, id: removed.id });
+          },
+        },
+      },
+      fetch: () => new Response("not found", { status: 404 }),
+    });
+    return { url: server.url.origin, stop: () => { server.stop(true); store.close(); } };
+  }
+  const nameBody = z.object({ name: z.string().min(1) });
+  const app = defineApp({
+    routes: {
+      "/items": {
+        POST: route({
+          body: nameBody,
+          handler: (ctx) => jsonResponse(201, store.create((ctx.body as { name: string }).name)),
+        }),
+      },
+      "/items/:id": {
+        GET: route({
+          handler: ({ params }: { params: Record<string, string> }) => {
+            const item = store.get(Number(params.id));
+            return item === null ? itemNotFound() : jsonResponse(200, item);
+          },
+        }),
+        PUT: route({
+          body: nameBody,
+          handler: (ctx) => {
+            const item = store.update(
+              Number((ctx.params as Record<string, string>).id),
+              (ctx.body as { name: string }).name,
+            );
+            return item === null ? itemNotFound() : jsonResponse(200, item);
+          },
+        }),
+        DELETE: route({
+          handler: ({ params }: { params: Record<string, string> }) => {
+            const removed = store.remove(Number(params.id));
+            return removed === null ? itemNotFound() : jsonResponse(200, { ok: true, id: removed.id });
+          },
+        }),
+      },
+    },
+  });
+  const server = app.serve({ port: 0, development: false });
+  return { url: server.url.origin, stop: () => { server.stop(true); store.close(); } };
+}
+
+/**
+ * Streaming servers (#519 S10): Lugas sse() helper vs raw ReadableStream
+ * enqueueing the identical frames, same headers. The measured unit asserts
+ * the exact full body bytes, so sse() framing drift fails the contract.
+ */
+export function createStreamingServer(framework: Framework): BenchServer {
+  if (framework === "raw-bun") {
+    const encoder = new TextEncoder();
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      routes: {
+        "/stream": {
+          GET: () =>
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  for (let n = 1; n <= STREAM_FRAMES; n++) controller.enqueue(encoder.encode(streamFrame(n)));
+                  controller.close();
+                },
+              }),
+              { headers: { "content-type": STREAM_CONTENT_TYPE, "cache-control": "no-cache" } },
+            ),
+        },
+      },
+      fetch: () => new Response("not found", { status: 404 }),
+    });
+    return { url: server.url.origin, stop: () => server.stop(true) };
+  }
+  const app = defineApp({
+    routes: {
+      "/stream": {
+        GET: route({
+          handler: () =>
+            sse({
+              start(writer) {
+                for (let n = 1; n <= STREAM_FRAMES; n++) writer.send({ id: n, event: "tick", data: { n } });
+                writer.close();
+              },
+            }),
+        }),
+      },
+    },
+  });
+  const server = app.serve({ port: 0, development: false });
+  return { url: server.url.origin, stop: () => server.stop(true) };
+}
+
+export function createScenarioServer(scenario: string, framework: Framework): BenchServer {
+  if (scenario === "crud-persistence") return createCrudServer(framework);
+  if (scenario === "streaming-sse") return createStreamingServer(framework);
   if (scenario === "validated-post") {
     if (framework === "raw-bun") {
       const server = createRawValidated();
@@ -470,6 +746,36 @@ function createServer(scenario: string, framework: Framework): BenchServer {
   return framework === "raw-bun" ? rawBunApp() : lugasApp();
 }
 
+/**
+ * Equivalence probe for the S10 servers: unknown path and wrong method must
+ * 404 on both sides (a catch-all answering 200 would hide non-equivalence,
+ * same failure mode as the pre-#525 plain control).
+ */
+export async function assertScenarioEquivalence(): Promise<void> {
+  const probes: { scenario: string; path: string; method: string }[] = [
+    { scenario: "crud-persistence", path: "/__no_such_route__", method: "GET" },
+    { scenario: "crud-persistence", path: "/items", method: "GET" },
+    { scenario: "streaming-sse", path: "/__no_such_route__", method: "GET" },
+    { scenario: "streaming-sse", path: "/stream", method: "POST" },
+  ];
+  for (const framework of ["raw-bun", "lugas"] as Framework[]) {
+    for (const probe of probes) {
+      const { url, stop } = createScenarioServer(probe.scenario, framework);
+      try {
+        const res = await fetch(new URL(probe.path, url), { method: probe.method });
+        await res.text();
+        if (res.status !== 404) {
+          throw new Error(
+            `benchmark equivalence violated: ${framework} ${probe.scenario} ${probe.method} ${probe.path} status ${res.status} != 404`,
+          );
+        }
+      } finally {
+        stop();
+      }
+    }
+  }
+}
+
 async function measure(
   scenarioDef: (typeof SESSION_SCENARIOS)[number],
   framework: Framework,
@@ -477,14 +783,9 @@ async function measure(
   durationMs: number,
   concurrency: number,
 ): Promise<Sample> {
-  const { url, stop } = createServer(scenarioDef.scenario, framework);
+  const { url, stop } = createScenarioServer(scenarioDef.scenario, framework);
   try {
-    const init: RequestInit = {
-      method: scenarioDef.method,
-      ...(scenarioDef.headers ? { headers: scenarioDef.headers } : {}),
-      ...(scenarioDef.body !== undefined ? { body: scenarioDef.body } : {}),
-    };
-    await assertContract(await fetch(new URL(scenarioDef.path, url), init), scenarioDef.expected);
+    await scenarioDef.unit(url);
     const cpuStart = process.cpuUsage();
     const deadline = Date.now() + durationMs;
     const latencies: number[] = [];
@@ -494,7 +795,7 @@ async function measure(
       while (Date.now() < deadline) {
         const start = performance.now();
         try {
-          await assertContract(await fetch(new URL(scenarioDef.path, url), init), scenarioDef.expected);
+          await scenarioDef.unit(url);
         } catch (error) {
           firstError ??= error as Error;
           break;
@@ -579,6 +880,7 @@ async function main() {
   console.log(`host: ${env.platform}/${env.arch} ${env.cpuModel} vcpus=${env.vcpus} bun=${env.bunVersion} commit=${env.commit}`);
 
   await assertRoutingEquivalence();
+  await assertScenarioEquivalence();
 
   const results: ScenarioSamples[] = SESSION_SCENARIOS.flatMap((s) => [
     { scenario: s.scenario, framework: "raw-bun" as Framework, samples: [] },
@@ -603,7 +905,7 @@ async function main() {
   const summary = summarize(results);
   const verdict = evaluateVerdict(env, config, summary, baseline);
   const session: Session = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "lugas-repeatability-session",
     sessionId,
     date,

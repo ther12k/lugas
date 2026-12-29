@@ -11,11 +11,16 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   aggregateSessions,
+  assertScenarioEquivalence,
   BASELINE_V4,
   CANONICAL_PROTOCOL,
+  createScenarioServer,
   evaluateVerdict,
+  executeCrudUnit,
+  executeStreamingUnit,
   expectedRunOrder,
   SESSION_SCENARIOS,
+  STREAM_EXPECTED_BODY,
   summarize,
   validateSession,
   type Framework,
@@ -46,6 +51,8 @@ const FAST_RPS: Record<string, number> = {
   "plain-async": 19_000,
   "plain-params": 18_000,
   "validated-post": 11_000,
+  "crud-persistence": 3_000,
+  "streaming-sse": 8_000,
 };
 
 function makeSession(date: string, index: number, env: SessionEnv, rps: Record<string, number> = FAST_RPS): Session {
@@ -70,7 +77,7 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
   );
   const summary = summarize(results);
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "lugas-repeatability-session",
     sessionId: `session-${date.replaceAll("-", "")}-${index}`,
     date,
@@ -102,15 +109,22 @@ describe("bench-repeatability baseline binding (#519)", () => {
     });
   });
 
-  test("scenarios are plain 4 + validated-post with exact-body contracts", () => {
+  test("scenarios are plain 4 + validated-post + crud-persistence + streaming-sse (S10)", () => {
     expect(SESSION_SCENARIOS.map((s) => s.scenario)).toEqual([
       "plain-static",
       "plain-json",
       "plain-async",
       "plain-params",
       "validated-post",
+      "crud-persistence",
+      "streaming-sse",
     ]);
-    for (const s of SESSION_SCENARIOS) expect(s.expected.bodyEquals).toBeTruthy();
+    for (const s of SESSION_SCENARIOS) expect(typeof s.unit).toBe("function");
+    expect(CANONICAL_PROTOCOL).toContain("equivalent-routes-v3");
+    expect(CANONICAL_PROTOCOL).toContain("crud-persistence");
+    expect(CANONICAL_PROTOCOL).toContain("create/read/update/read-back/delete/read-404");
+    expect(CANONICAL_PROTOCOL).toContain("streaming-sse");
+    expect(CANONICAL_PROTOCOL).toContain("exact bytes");
   });
 });
 
@@ -271,7 +285,7 @@ describe("Astra R1 validator integrity regressions (#529)", () => {
 
   test("runOrder content must be the canonical alternating order", () => {
     const nulled = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
-    nulled.runOrder = Array(25).fill(null) as Session["runOrder"];
+    nulled.runOrder = Array(35).fill(null) as Session["runOrder"];
     expect(validateSession(nulled).errors.join(" ")).toContain("runOrder !=");
     const rawFirst = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
     rawFirst.runOrder = rawFirst.runOrder.map((o) => ({ ...o, order: ["raw-bun", "lugas"] as Framework[] }));
@@ -311,7 +325,7 @@ describe("Astra R2 validator regressions (#529)", () => {
     params.scenario = "plain-json/raw-bun,plain-params";
     session.summary = summarize(session.results);
     session.verdict = evaluateVerdict(session.env, session.config, session.summary);
-    expect(session.results).toHaveLength(9);
+    expect(session.results).toHaveLength(13);
     expect(validateSession(session).ok).toBe(false);
     expect(aggregateSessions([session]).countingDays).toEqual([]);
   });
@@ -331,14 +345,23 @@ describe("Astra R2 validator regressions (#529)", () => {
     expect(validateSession(session)).toEqual({ ok: true, errors: [] });
   });
 
-  test("archived sesi-1 validates and stays host-mismatch non-counting", () => {
+  test("archived sesi-1 (v2 protocol, no CRUD/streaming) is invalid + non-counting under v3", () => {
     const archive = JSON.parse(
       readFileSync(resolve(import.meta.dir, "../../benchmarks/results/repeatability/session-20261227-1.json"), "utf8"),
     ) as Session;
-    expect(validateSession(archive)).toEqual({ ok: true, errors: [] });
+    // S10 protocol bump is fail-closed: the incomplete-protocol archive was
+    // already host-mismatch non-counting; now it also fails schema/protocol/
+    // pair-set validation instead of silently counting toward #519.
+    const validation = validateSession(archive);
+    expect(validation.ok).toBe(false);
+    expect(validation.errors.join(" ")).toContain("schemaVersion != 2");
+    expect(validation.errors.join(" ")).toContain("protocol != canonical");
     expect(archive.verdict.hostMatch).toBe(false);
     expect(archive.verdict.countsTowardRepeatability).toBe(false);
-    expect(aggregateSessions([archive]).repeatabilityMet).toBe(false);
+    const agg = aggregateSessions([archive]);
+    expect(agg.repeatabilityMet).toBe(false);
+    expect(agg.countingDays).toEqual([]);
+    expect(agg.excluded[0]!.reasons.join(" ")).toContain("protocol != canonical");
   });
 });
 
@@ -396,5 +419,163 @@ describe("Dot P1 canonical protocol + build identity (#529)", () => {
       expect(agg.countingDays).toEqual([]);
       expect(agg.excluded[0]!.reasons.join(" ")).toContain("worktree not proven clean");
     }
+  });
+});
+
+describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
+  const V2_PROTOCOL =
+    "equivalent-routes-v2 (#519/#525) plain static/json/async/params + validated-post; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
+
+  test("v2-protocol / schemaVersion-1 sessions never validate or count, even on baseline host", () => {
+    const sessions = ["2026-12-27", "2026-12-28", "2026-12-29"].map((d) => {
+      const s = clone(makeSession(d, 1, BASELINE_HOST)) as unknown as Record<string, unknown>;
+      s.protocol = V2_PROTOCOL;
+      s.schemaVersion = 1;
+      return s;
+    });
+    expect(validateSession(sessions[0]).ok).toBe(false);
+    const agg = aggregateSessions(sessions);
+    expect(agg.repeatabilityMet).toBe(false);
+    expect(agg.countingDays).toEqual([]);
+    expect(agg.commit).toBeNull();
+  });
+
+  test("missing crud-persistence or streaming-sse pair fails even with recomputed summary/verdict", () => {
+    for (const dropped of ["crud-persistence", "streaming-sse"]) {
+      const session = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+      session.results = session.results.filter((r) => r.scenario !== dropped);
+      session.summary = summarize(session.results);
+      session.verdict = evaluateVerdict(session.env, session.config, session.summary);
+      expect(validateSession(session).ok).toBe(false);
+      expect(aggregateSessions([session]).countingDays).toEqual([]);
+    }
+    // One framework side missing is equally invalid.
+    const oneSided = clone(makeSession("2026-12-27", 1, BASELINE_HOST));
+    oneSided.results = oneSided.results.filter(
+      (r) => !(r.scenario === "streaming-sse" && r.framework === "raw-bun"),
+    );
+    oneSided.summary = summarize(oneSided.results);
+    oneSided.verdict = evaluateVerdict(oneSided.env, oneSided.config, oneSided.summary);
+    expect(validateSession(oneSided).ok).toBe(false);
+  });
+
+  test("new scenarios have no invented baseline threshold", () => {
+    const session = makeSession("2026-12-27", 1, BASELINE_HOST);
+    for (const scenario of ["crud-persistence", "streaming-sse"]) {
+      const tier = session.verdict.tiers.find((t) => t.scenario === scenario)!;
+      expect(tier.tier).toBe("no-baseline-threshold");
+      expect(tier.threshold).toBeNull();
+    }
+    expect(session.verdict.countsTowardRepeatability).toBe(true);
+  });
+
+  test("CRUD unit persists across requests on both sides; invalid/missing exact", async () => {
+    for (const framework of ["raw-bun", "lugas"] as Framework[]) {
+      const { url, stop } = createScenarioServer("crud-persistence", framework);
+      try {
+        await executeCrudUnit(url);
+        await executeCrudUnit(url); // second unit: fresh id, store still consistent
+        const invalid = await fetch(new URL("/items", url), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "" }),
+        });
+        await invalid.text();
+        expect(invalid.status).toBe(422);
+        const missing = await fetch(new URL("/items/999999", url));
+        expect(missing.status).toBe(404);
+        expect(await missing.text()).toBe('{"error":"not found"}');
+        const missingUpdate = await fetch(new URL("/items/999999", url), {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "x" }),
+        });
+        expect(missingUpdate.status).toBe(404);
+        expect(await missingUpdate.text()).toBe('{"error":"not found"}');
+        const missingDelete = await fetch(new URL("/items/999999", url), { method: "DELETE" });
+        expect(missingDelete.status).toBe(404);
+        expect(await missingDelete.text()).toBe('{"error":"not found"}');
+      } finally {
+        stop();
+      }
+    }
+  });
+
+  test("CRUD unit fails when PUT echoes the update without persisting it", async () => {
+    // Regression (Sol final gate P2): PUT returns the updated body but the
+    // store keeps the old name; only the read-back after PUT can catch this.
+    const storedName = "item";
+    let deleted = false;
+    const json = (status: number, value: unknown) =>
+      new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      fetch: (req) => {
+        const { pathname } = new URL(req.url);
+        if (pathname === "/items" && req.method === "POST") return json(201, { id: 1, name: storedName });
+        if (pathname === "/items/1" && req.method === "GET")
+          return deleted ? json(404, { error: "not found" }) : json(200, { id: 1, name: storedName });
+        if (pathname === "/items/1" && req.method === "PUT") return json(200, { id: 1, name: "item-updated" });
+        if (pathname === "/items/1" && req.method === "DELETE") {
+          deleted = true;
+          return json(200, { ok: true, id: 1 });
+        }
+        return json(404, { error: "not found" });
+      },
+    });
+    try {
+      // Specific read-back mismatch: without the read-back this fixture
+      // would pass the whole unit (DELETE + read-404 both succeed).
+      await expect(executeCrudUnit(server.url.origin)).rejects.toThrow(
+        `body '{"id":1,"name":"item"}' != '{"id":1,"name":"item-updated"}'`,
+      );
+      expect(storedName).toBe("item");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("streaming body+headers byte-identical raw vs Lugas sse()", async () => {
+    const bodies: Uint8Array[] = [];
+    for (const framework of ["raw-bun", "lugas"] as Framework[]) {
+      const { url, stop } = createScenarioServer("streaming-sse", framework);
+      try {
+        await executeStreamingUnit(url);
+        const res = await fetch(new URL("/stream", url));
+        expect(res.status).toBe(200);
+        expect(res.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+        expect(res.headers.get("cache-control")).toBe("no-cache");
+        bodies.push(new Uint8Array(await res.arrayBuffer()));
+      } finally {
+        stop();
+      }
+    }
+    const expectedBytes = new TextEncoder().encode(STREAM_EXPECTED_BODY);
+    expect(bodies[0]).toEqual(expectedBytes);
+    expect(bodies[1]).toEqual(expectedBytes);
+    expect(STREAM_EXPECTED_BODY.match(/^data: /gm)).toHaveLength(10);
+  });
+
+  test("streaming unit rejects an extra UTF-8 BOM (byte-exact, not decoded text)", async () => {
+    // Regression (Sol final gate P3): Response.text() strips the BOM, so a
+    // text comparison passed this body; the byte comparison must not.
+    const server = Bun.serve({
+      port: 0,
+      development: false,
+      fetch: () =>
+        new Response(`\uFEFF${STREAM_EXPECTED_BODY}`, {
+          headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" },
+        }),
+    });
+    try {
+      await expect(executeStreamingUnit(server.url.origin)).rejects.toThrow("byte-exact");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("equivalence probes: unknown path + wrong method 404 on both S10 servers", async () => {
+    await assertScenarioEquivalence();
   });
 });
