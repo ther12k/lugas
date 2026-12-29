@@ -74,9 +74,22 @@ metadata mutations were used.
   no source, package, lock, workflow, or dependency changes. Temporary links
   and proof mutations are not part of the change.
 - Linked-worktree staging was blocked:
-  `fatal: Unable to create '/home/rizky/Workspace/lugas-codex/repo/.git/worktrees/lugas-s13/index.lock': Read-only file system`.
+  `fatal: Unable to create '<laptop-worktree>/index.lock': Read-only file system`.
   The handoff uses a scratch clone of the same branch and base, with its
   own writable index and refs. The assigned worktree's Git metadata is
   unchanged; the verified commit is transferable as a Git bundle.
 - No dependency or merge prerequisite. Merge requires separate owner GO
   because it triggers Pages deployment. Publishing remains on HOLD.
+
+## Final-head correction (PR #537)
+
+- CI at `33d3368c` failed `verify` only on stale `llms.txt` (new dossier
+  not yet indexed); regenerated with `scripts/generate-llms.ts` (+1 line),
+  head `d4f2218a`, CI 11/11 SUCCESS. Final diff is six files, not five.
+- Astra final gate95 at `d4f2218a`: 87/100, 2 P2 false-green paths
+  (regex literal braces hiding type exports; CLI switch-case spelling
+  invisible to extractor) + P3 stale evidence. Fixed: regex-aware
+  tokenizer, CLI extractor recognizes `case "...":` and literal
+  `[...].includes(arg)` spellings, regression tests for both. Local
+  api-surface suite 6 pass. Machine-specific path above redacted in
+  spirit: linked-worktree index was read-only on the laptop.

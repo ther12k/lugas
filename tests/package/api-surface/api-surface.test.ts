@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import snapshot from "./snapshot.json";
 import {
-  formatInventory, readCli, readEntrypoints, readExports, readPackage, updateInstructions,
+  formatInventory, readCli, readCliSource, readEntrypoints, readExports, readPackage, updateInstructions,
 } from "./surface";
 
 test("package mappings, CLI and source exports match the frozen API surface", () => {
@@ -54,4 +54,22 @@ test("source inventory uses public aliases and ignores non-exported type names",
     .toThrow("wildcard re-exports can hide type-only names");
   expect(() => readExports("interface A {} export { A };", "fixture.ts"))
     .toThrow("mark type-only named exports explicitly");
+});
+
+test("regex literals cannot hide later type exports or wildcard rejection", () => {
+  const source = "const p = /^\\s*\\{/; export type Pattern = typeof p;";
+  expect(readExports(source, "fixture.ts").types).toEqual(["Pattern"]);
+  expect(() => readExports("const p = /\\{/; export type * from \"./other\";", "fixture.ts"))
+    .toThrow("wildcard re-exports can hide type-only names");
+});
+
+test("CLI inventory sees switch-case and membership-list spellings", () => {
+  const cli = `function parseArgs(args) {
+    for (const arg of args) {
+      if (arg === "serve") continue;
+      switch (arg) { case "--json": continue; }
+      if (["--yaml"].includes(arg)) continue;
+    }
+  }`;
+  expect(readCliSource(cli)).toEqual({ commands: ["serve"], flags: ["--json", "--yaml"] });
 });

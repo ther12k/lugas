@@ -29,13 +29,36 @@ export function readPackage() {
 
 const identifier = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
+const regexPrefix = new Set(["=", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case"]);
+
+// Lexical scan treating comments, quoted text and regex literals as units, so
+// braces inside them cannot hide a later top-level export. A slash only opens
+// a regex where an expression can start; elsewhere it is division.
+function tokenize(source: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < source.length) {
+    const rest = source.slice(i);
+    const skip = /^\s+|^\/\/[^\r\n]*|^\/\*[\s\S]*?\*\//.exec(rest)?.[0];
+    if (skip !== undefined) { i += skip.length; continue; }
+    const quoted = /^"(?:\\.|[^"\\])*"|^'(?:\\.|[^'\\])*'|^`(?:\\.|[^`\\])*`/.exec(rest)?.[0];
+    if (quoted !== undefined) { tokens.push(quoted); i += quoted.length; continue; }
+    if (rest.startsWith("/") && regexPrefix.has(tokens.at(-1) ?? ";")) {
+      const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
+      if (regex !== undefined) { tokens.push(regex); i += regex.length; continue; }
+    }
+    const word = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*/u.exec(rest)?.[0];
+    if (word !== undefined) { tokens.push(word); i += word.length; continue; }
+    tokens.push(rest[0]!); i++;
+  }
+  return tokens;
+}
+
 export function readExports(source: string, path: string) {
   const values = transpiler.scan(source).exports.sort();
   // Bun scans the runtime exports. Tokenize the explicit TS forms that it erases,
   // treating comments and quoted text as units instead of searching for substrings.
-  const tokens = source.match(
-    /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*|[^\s]/gsu,
-  )?.filter((token) => !token.startsWith("//") && !token.startsWith("/*")) ?? [];
+  const tokens = tokenize(source);
   const types = new Set<string>();
   const unsupported = (detail: string): never => {
     throw new Error(`${path}: ${detail}. Extend the guard or use explicit named exports. ${updateInstructions}`);
@@ -98,19 +121,29 @@ export function readEntrypoints(pkg: ReturnType<typeof readPackage>) {
   return entrypoints;
 }
 
-export function readCli() {
+export function readCliSource(cliSource: string) {
   // Inspect parser branches, not the help copy (which omits -h and --help).
-  const source = transpiler.transformSync(readSource("src/cli/main.ts"));
+  const source = transpiler.transformSync(cliSource);
   const parser = /^function parseArgs\([^\n]*\) \{\n([\s\S]*?)^\}/m.exec(source)?.[1];
   if (parser === undefined) throw new Error(`Cannot locate CLI parseArgs. ${updateInstructions}`);
   const commands = new Set<string>();
   const flags = new Set<string>();
-  for (const [, exact, prefix] of parser.matchAll(/\barg === "([^"]+)"|\barg\.startsWith\("([^"]+)="\)/g)) {
-    const name = exact ?? prefix;
-    if (name === undefined) continue;
-    (name.startsWith("-") ? flags : commands).add(name);
+  const add = (name: string) => (name.startsWith("-") ? flags : commands).add(name);
+  for (const [, exact, prefix, branch] of parser.matchAll(
+    /\barg === "([^"]+)"|\barg\.startsWith\("([^"]+)="\)|\bcase "([^"]+)"\s*:/g,
+  )) {
+    const name = exact ?? prefix ?? branch;
+    if (name !== undefined) add(name);
+  }
+  // Literal membership lists are another spelling source: ["--json"].includes(arg)
+  for (const [, list] of parser.matchAll(/\[([^\]]*)\]\.includes\(arg\)/g)) {
+    for (const [, name] of (list ?? "").matchAll(/"([^"]+)"/g)) if (name) add(name);
   }
   return { commands: [...commands].sort(), flags: [...flags].sort() };
+}
+
+export function readCli() {
+  return readCliSource(readSource("src/cli/main.ts"));
 }
 
 export function formatInventory(pkg = readPackage()): string {
