@@ -19,9 +19,9 @@
  * DECOUPLED from the attested packet identity (EXPECTED, beta.9). The
  * historical beta.9 packet is preserved unchanged and does not attest
  * beta.10; packet files must bind to EXPECTED, while the candidate must be
- * a strictly later beta. A coherent future re-cut that regenerates the
- * packet for the candidate (EXPECTED == CANDIDATE) also stays green; any
- * drift WITHIN the packet still fails closed.
+ * a strictly later beta. A future packet regeneration for the candidate
+ * must update this fence in that same reviewed change; any drift WITHIN
+ * the packet still fails closed.
  *
  * False-green hardening (Neon round 1 scored the first version 86/100):
  * substring presence alone is not binding, so the Markdown packet files are

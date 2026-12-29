@@ -40,8 +40,8 @@ Changes in the candidate commit:
   release packet) must still bind exactly to `EXPECTED` (beta.9), and
   the candidate must be a strictly later beta than the attested packet. Drift within
   the packet still fails closed; a future coherent re-cut that
-  regenerates the packet for the candidate (`EXPECTED == CANDIDATE`)
-  also stays green.
+  regenerates the packet for the candidate must update this fence in
+  that same reviewed change.
 - `docs/releases/beta/` is byte-unchanged (empty diff; 20-file manifest
   SHA-256 `16bc9e1626694d351e7d69fed32c705d173dc0f6b81c89979e9b540b679f0bae`
   before and after rehearsal, identical to the S18 manifest).
