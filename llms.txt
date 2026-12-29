@@ -81,6 +81,7 @@ See docs/diagnostics.md.
 
 - docs/agent-workflow.md — repository agent operating standard
 - docs/ai-agents.md — agent surfaces, LLM recipes
+- docs/api-freeze.md
 - docs/api-reference.md — public API reference
 - docs/beta-compatibility-policy.md — pre-1.0 compatibility promises
 - docs/body-limits.md — body budget and server ceiling semantics

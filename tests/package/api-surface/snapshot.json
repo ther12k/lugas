@@ -1,0 +1,231 @@
+{
+  "package": {
+    "exports": [
+      {
+        "subpath": ".",
+        "conditions": [
+          ["types", "./dist/index.d.ts"],
+          ["lugas-dist", "./dist/index.js"],
+          ["bun", "./src/index.ts"],
+          ["import", "./dist/index.js"],
+          ["default", "./dist/index.js"]
+        ]
+      },
+      {
+        "subpath": "./client",
+        "conditions": [
+          ["types", "./dist/client/index.d.ts"],
+          ["lugas-dist", "./dist/client/index.js"],
+          ["bun", "./src/client/index.ts"],
+          ["import", "./dist/client/index.js"],
+          ["default", "./dist/client/index.js"]
+        ]
+      },
+      {
+        "subpath": "./client/browser",
+        "conditions": [
+          ["default", "./build/lugas-client.esm.js"]
+        ]
+      },
+      {
+        "subpath": "./client/bun",
+        "conditions": [
+          ["types", "./dist/client/bun.d.ts"],
+          ["lugas-dist", "./dist/client/bun.js"],
+          ["bun", "./src/client/bun.ts"],
+          ["import", "./dist/client/bun.js"],
+          ["default", "./dist/client/bun.js"]
+        ]
+      },
+      {
+        "subpath": "./drizzle",
+        "conditions": [
+          ["types", "./dist/drizzle/index.d.ts"],
+          ["lugas-dist", "./dist/drizzle/index.js"],
+          ["bun", "./src/drizzle/index.ts"],
+          ["import", "./dist/drizzle/index.js"],
+          ["default", "./dist/drizzle/index.js"]
+        ]
+      },
+      {
+        "subpath": "./testing",
+        "conditions": [
+          ["types", "./dist/testing/index.d.ts"],
+          ["lugas-dist", "./dist/testing/index.js"],
+          ["bun", "./src/testing/index.ts"],
+          ["import", "./dist/testing/index.js"],
+          ["default", "./dist/testing/index.js"]
+        ]
+      }
+    ],
+    "bin": {
+      "lugas": "./dist/cli/main.js"
+    }
+  },
+  "cli": {
+    "commands": ["client-tree", "inspect", "routes"],
+    "flags": ["--check", "--help", "--only", "--out", "--strict", "--timeout", "--version", "-h", "-v"]
+  },
+  "entrypoints": {
+    ".": {
+      "values": [
+        "RATE_LIMIT_PROBLEM_TYPE",
+        "bindServices",
+        "cookie",
+        "createMemoryRateLimitStore",
+        "csrfGuard",
+        "defineApp",
+        "defineModule",
+        "empty",
+        "form",
+        "formatSseEvent",
+        "guard",
+        "json",
+        "parseCookies",
+        "problem",
+        "rateLimit",
+        "redirect",
+        "route",
+        "service",
+        "sse",
+        "text",
+        "websocket",
+        "websocketOriginGuard"
+      ],
+      "types": [
+        "AppConfig",
+        "AppContract",
+        "CompiledLogging",
+        "CompiledOpenApi",
+        "CompressionConfig",
+        "CompressionEncoding",
+        "CookieAttrs",
+        "CorsConfig",
+        "CorsOriginDecision",
+        "CorsOriginInput",
+        "EtagConfig",
+        "FlattenPathMethods",
+        "FormConfig",
+        "FormDescriptor",
+        "GuardConfig",
+        "GuardDescriptor",
+        "GuardHandler",
+        "HealthConfig",
+        "HttpMethod",
+        "Jsonify",
+        "LogSink",
+        "LoggingConfig",
+        "LugasApp",
+        "LugasAppInstance",
+        "LugasLifecycle",
+        "LugasLogEntry",
+        "LugasLogFields",
+        "LugasLogLevel",
+        "ModuleConfig",
+        "ModuleDescriptor",
+        "MultipartBody",
+        "OpenApiConfig",
+        "OpenApiDocumentInfo",
+        "OpenApiRouteMetadata",
+        "OpenApiUiConfig",
+        "ProblemFields",
+        "RateLimitBlockedResponse",
+        "RateLimitConfig",
+        "RateLimitInfo",
+        "RateLimitKeyContext",
+        "RateLimitSnapshot",
+        "RateLimitStore",
+        "RedirectStatus",
+        "RouteConfig",
+        "RouteContract",
+        "RouteDescriptor",
+        "RouteHandler",
+        "RouteInputContract",
+        "SchemaLike",
+        "SecureHeadersConfig",
+        "ServerWebSocketLike",
+        "ServiceBound",
+        "ServiceConfig",
+        "ServiceDescriptor",
+        "ShutdownOptions",
+        "ShutdownOutcome",
+        "SpaConfig",
+        "SseConfig",
+        "SseEventInput",
+        "SseWriter",
+        "TelemetryConfig",
+        "TelemetryErrorClass",
+        "TelemetryRequestEnd",
+        "TelemetryRequestStart",
+        "TrustedOriginsConfig",
+        "TypedResponse",
+        "WebSocketConfig",
+        "WebSocketEventContext",
+        "WebSocketMessage"
+      ]
+    },
+    "./client": {
+      "values": [
+        "CLIENT_DECODE_ERROR_CODE",
+        "CLIENT_HTTP_METHODS",
+        "ClientDecodeError",
+        "ClientPathError",
+        "ClientQueryError",
+        "ClientRequestError",
+        "appendQuery",
+        "buildRequestInit",
+        "createClient",
+        "formBody",
+        "interpolatePath",
+        "joinUrl",
+        "normalizeBaseUrl",
+        "parseResponse",
+        "routeTree",
+        "serializeQuery"
+      ],
+      "types": [
+        "BuildRequestOptions",
+        "BuiltRequest",
+        "ClientCallResult",
+        "ClientConfig",
+        "ClientFailure",
+        "ClientFetch",
+        "ClientPathErrorCode",
+        "ClientPathParamValue",
+        "ClientPathParams",
+        "ClientQueryInput",
+        "ClientQueryValue",
+        "ClientRequestErrorCode",
+        "ClientResult",
+        "ClientResultForOutcome",
+        "ClientSuccess",
+        "ClientWildcardValue",
+        "FormBodyInput",
+        "FormBodyValue",
+        "FormBodyValues",
+        "LugasClient",
+        "MethodBodyInput",
+        "MethodCallInput",
+        "MethodHeadersInput",
+        "MethodParamsInput",
+        "MethodPlatformInit",
+        "MethodQueryInput",
+        "NormalizedBaseUrl",
+        "RouteTree",
+        "StatusBranch"
+      ]
+    },
+    "./client/bun": {
+      "values": ["bunFetchSession"],
+      "types": ["BunFetchSession", "BunFetchSessionOptions", "BunFetchSessionTls"]
+    },
+    "./drizzle": {
+      "values": ["drizzleService"],
+      "types": ["DrizzleDbLike", "DrizzleServiceConfig"]
+    },
+    "./testing": {
+      "values": ["createTestServer"],
+      "types": ["TestServer", "TestServerOptions"]
+    }
+  }
+}
