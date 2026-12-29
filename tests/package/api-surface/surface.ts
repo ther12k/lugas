@@ -130,26 +130,45 @@ export function readCliSource(cliSource: string) {
   const commands = new Set<string>();
   const flags = new Set<string>();
   const add = (name: string) => (name.startsWith("-") ? flags : commands).add(name);
-  for (const [, exact, prefix] of parser.matchAll(
-    /\barg === "([^"]+)"|\barg\.startsWith\("([^"]+)="\)/g,
-  )) {
-    const name = exact ?? prefix;
-    if (name !== undefined) add(name);
-  }
-  // Case labels count only when bound to switch (arg), not unrelated switches.
-  for (const match of parser.matchAll(/\bswitch\s*\(\s*arg\s*\)\s*\{/g)) {
-    let depth = 1;
-    let i = (match.index ?? 0) + match[0].length;
-    const start = i;
-    while (i < parser.length && depth > 0) {
-      if (parser[i] === "{") depth++;
-      else if (parser[i] === "}") depth--;
-      i++;
+  const unquote = (token: string | undefined) =>
+    token !== undefined && token.startsWith('"') ? token.slice(1, -1) : undefined;
+  // Token-aware scan: only direct `arg` comparisons count (not previous.arg),
+  // and case labels count only at the top level of a switch (arg) body.
+  const tokens = tokenize(parser);
+  const switchStack: { argSwitch: boolean; depth: number }[] = [];
+  let braces = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token === "{") braces++;
+    if (token === "}") {
+      braces--;
+      while (switchStack.length > 0 && switchStack.at(-1)!.depth > braces) switchStack.pop();
     }
-    const block = parser.slice(start, i - 1);
-    // Drop nested switch blocks so their cases are not attributed to arg.
-    const own = block.replace(/\bswitch\s*\([^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
-    for (const [, name] of own.matchAll(/\bcase "([^"]+)"\s*:/g)) if (name) add(name);
+    if (token === "switch" && tokens[i + 1] === "(") {
+      // Find matching close paren, then the body brace.
+      let parens = 0; let j = i + 1;
+      for (; j < tokens.length; j++) {
+        if (tokens[j] === "(") parens++;
+        if (tokens[j] === ")" && --parens === 0) break;
+      }
+      const argSwitch = j === i + 3 && tokens[i + 2] === "arg";
+      if (tokens[j + 1] === "{") switchStack.push({ argSwitch, depth: braces + 1 });
+      continue;
+    }
+    if (token === "case" && switchStack.at(-1)?.argSwitch && braces === switchStack.at(-1)!.depth) {
+      const name = unquote(tokens[i + 1]);
+      if (name !== undefined) add(name);
+      continue;
+    }
+    if (token !== "arg" || tokens[i - 1] === ".") continue;
+    if (tokens[i + 1] === "=" && tokens[i + 2] === "=" && tokens[i + 3] === "=") {
+      const name = unquote(tokens[i + 4]);
+      if (name !== undefined) add(name);
+    }
+    if (tokens[i + 1] === "." && tokens[i + 2] === "startsWith" && tokens[i + 3] === "(") {
+      const name = unquote(tokens[i + 4]);
+      if (name !== undefined && name.endsWith("=")) add(name.slice(0, -1));
+    }
   }
   // Literal membership lists are another spelling source: ["--json"].includes(arg)
   for (const [, list] of parser.matchAll(/\[([^\]]*)\]\.includes\(arg\)/g)) {
