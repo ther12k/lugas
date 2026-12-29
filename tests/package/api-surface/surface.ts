@@ -76,6 +76,7 @@ function tokenize(source: string): string[] {
   // Context stacks: a ")" closing a control-flow condition (if/while/for/
   // with/catch/switch) and a "}" closing a block start a statement, so a
   // following slash opens a regex; expression ")" and object "}" divide.
+  let lineTerminatorSinceToken = false;
   const parenControl: boolean[] = [];
   const braceObject: (boolean | "ambiguous")[] = [];
   const push = (token: Token) => {
@@ -106,6 +107,7 @@ function tokenize(source: string): string[] {
       token.ambiguous = true;
     }
     tokens.push(token);
+    lineTerminatorSinceToken = false;
   };
   const canEnd = (index: number): boolean => {
     const token = tokens[index];
@@ -122,14 +124,17 @@ function tokenize(source: string): string[] {
     return [")", "]", "}", "++", "--"].includes(token.text);
   };
   let i = 0;
+  const noteSkip = (text: string) => {
+    if (/[\n\r\u2028\u2029]/.test(text)) lineTerminatorSinceToken = true;
+  };
   while (i < source.length) {
     const rest = source.slice(i);
     const skip = /^\s+|^\/\/[^\r\n]*/.exec(rest)?.[0];
-    if (skip !== undefined) { i += skip.length; continue; }
+    if (skip !== undefined) { noteSkip(skip); i += skip.length; continue; }
     if (rest.startsWith("/*")) {
       const end = rest.indexOf("*/", 2);
       if (end === -1) throw new Error("unterminated block comment in API surface scan");
-      i += end + 2; continue;
+      noteSkip(rest.slice(0, end + 2)); i += end + 2; continue;
     }
     if (rest.startsWith("`")) {
       const end = scanTemplate(source, i);
@@ -142,7 +147,7 @@ function tokenize(source: string): string[] {
     // line after an expression-ending token is ambiguous (ASI regex
     // statement vs division continuation) and fails closed.
     if (rest.startsWith("/") && canEnd(tokens.length - 1) &&
-        /\n[ \t\r]*$/.test(source.slice(0, i))) {
+        lineTerminatorSinceToken) {
       throw new Error("ambiguous slash context in API surface scan");
     }
     if (rest.startsWith("/") && !canEnd(tokens.length - 1)) {

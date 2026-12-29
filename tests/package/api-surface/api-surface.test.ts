@@ -105,6 +105,10 @@ test("regex literals cannot hide later type exports or wildcard rejection", () =
     .toThrow("ambiguous slash");
   expect(() => readExports("type A = string[]\n/=[{]/.test(\"\");\nexport type Hidden = string;", "fixture.ts"))
     .toThrow("ambiguous slash");
+  expect(() => readExports("type A = string\n/* open */ /=[{]/.test(\"\");\nexport type Hidden = string;", "fixture.ts"))
+    .toThrow("ambiguous slash");
+  expect(() => readExports("type A = string\r/=[{]/.test(\"\");\rexport type Hidden = string;", "fixture.ts"))
+    .toThrow("ambiguous slash");
   // Fail closed: unbalanced lexical state throws instead of hiding exports.
   expect(() => readExports("const p = /\\{/; export type Hidden = string;", "fixture.ts")).not.toThrow();
   expect(() => readExports("function f() { export type Hidden = string;", "fixture.ts"))
