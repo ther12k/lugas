@@ -138,7 +138,13 @@ function tokenize(source: string): string[] {
     const quoted = /^"(?:\\.|[^"\\\r\n])*"|^'(?:\\.|[^'\\\r\n])*'/.exec(rest)?.[0];
     if (quoted !== undefined) { push({ text: quoted, kind: "literal" }); i += quoted.length; continue; }
     // "/=" divides only after an expression-ending token; elsewhere a regex
-    // may legitimately start with "=" (e.g. /=[{]/).
+    // may legitimately start with "=" (e.g. /=[{]/). A slash starting a new
+    // line after an expression-ending token is ambiguous (ASI regex
+    // statement vs division continuation) and fails closed.
+    if (rest.startsWith("/") && canEnd(tokens.length - 1) &&
+        /\n[ \t\r]*$/.test(source.slice(0, i))) {
+      throw new Error("ambiguous slash context in API surface scan");
+    }
     if (rest.startsWith("/") && !canEnd(tokens.length - 1)) {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { push({ text: regex, kind: "literal" }); i += regex.length; continue; }
