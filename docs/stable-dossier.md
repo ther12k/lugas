@@ -26,7 +26,7 @@ remain in effect.
 | --- | --- |
 | Published | As recorded in the [roadmap](./roadmap.md#release-status), npm `beta` is `0.1.0-beta.8`, published 2026-12-13 from tag `v0.1.0-beta.8` (source and attestation `1e96d14`). `latest` stays `0.1.0-beta.4`. |
 | Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json) generated 2026-12-25. The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
-| Reviewed `main` | S21 merge `bf19d6d3a0553ddc51818fd74521057bd7ffda52`: [CI](https://github.com/ther12k/lugas/actions/runs/52505102101), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52505102072) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52505102078) succeeded at that exact SHA. [S22](./reports/issues/S22-exact-main-binding.md) records this source-main evidence. Soak was not rerun at this SHA; the [S19 measurements](#s19-reviewed-main-soak-and-compatibility) remain at `7d91b25e`. None of this selects or qualifies a stable candidate. |
+| Reviewed `main` | S22 merge `56044517dd7e6f913ddd8819d9004150041847ab`: [CI](https://github.com/ther12k/lugas/actions/runs/52511305444), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52511305288) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52511305153) succeeded at that exact SHA. [S23](./reports/issues/S23-exact-main-binding.md) records this source-main evidence. Soak was not rerun at this SHA; the [S19 measurements](#s19-reviewed-main-soak-and-compatibility) remain at `7d91b25e`. None of this selects or qualifies a stable candidate. |
 
 Beta.9 predates these integrated slices. Neither their evidence nor the
 source changes since beta.9 are covered by its packet.
@@ -45,8 +45,9 @@ source changes since beta.9 are covered by its packet.
 | S19 | [#543](https://github.com/ther12k/lugas/pull/543), `ab7833f` | Docs and evidence only. The [S19 soak](./reports/issues/S19-baseline-soak-matrix.md) ran at `7d91b25e`, not at the S19 merge SHA. |
 | S20 | [#544](https://github.com/ther12k/lugas/pull/544), `c5d03a7` | Docs and evidence only. [S20](./reports/issues/S20-exact-main-evidence.md) bound the previous reviewed `main` evidence to `ab7833f`. |
 | S21 | [#545](https://github.com/ther12k/lugas/pull/545), `bf19d6d` | Docs and evidence only. The [S21 upgrade and rollback rehearsal](./reports/issues/S21-upgrade-rollback.md) used `c5d03a7` source, not the S21 merge SHA. |
+| S22 | [#546](https://github.com/ther12k/lugas/pull/546), `5604451` | Docs and evidence only. [S22](./reports/issues/S22-exact-main-binding.md) bound the previous reviewed `main` evidence to `bf19d6d`. |
 
-**Staleness:** beta.9 covers none of #535-#545. These merges changed no
+**Staleness:** beta.9 covers none of #535-#546. These merges changed no
 runtime source or package exports, but #536 changed content that ships in
 the tarball. The larger packet-source-to-reviewed-main diff also includes
 earlier runtime changes, such as opt-in Brotli and `lugas/client/bun`; see
@@ -147,7 +148,9 @@ S20 merged via #544 at `c5d03a7` and Pages deployed in
 [Docs site run `52500037480`](https://github.com/ther12k/lugas/actions/runs/52500037480).
 S21 merged via #545 at `bf19d6d` and Pages deployed in
 [Docs site run `52505102078`](https://github.com/ther12k/lugas/actions/runs/52505102078).
-Merging S22 would trigger Pages and needs separate Rizky GO; the S22 PR
+S22 merged via #546 at `5604451` and Pages deployed in
+[Docs site run `52511305153`](https://github.com/ther12k/lugas/actions/runs/52511305153).
+Merging S23 would trigger Pages and needs separate Rizky GO; the S23 PR
 title must carry `[hold-merge]`.
 
 ## #451 acceptance mapping
@@ -158,7 +161,7 @@ establish readiness for an unselected artifact.
 
 | Issue acceptance criterion | Status | Evidence and exact gap |
 | --- | --- | --- |
-| No unresolved critical security or correctness issue; required gates green. | not-met | The green CI and Compatibility runs for reviewed `main` verify source at `bf19d6d3a0553ddc51818fd74521057bd7ffda52`, not a selected stable artifact. The [beta.9 checklist](./releases/beta/CHECKLIST.md#owner-checks-not-provable-offline-by-the-builder--verify-before-publishing) leaves tracker and matrix checks to the owner. No candidate-specific critical-defect triage or complete stable gate record exists. Need a fresh security/correctness and beta-feedback review plus exact-candidate full verify, matrix, strict release performance and operational results. |
+| No unresolved critical security or correctness issue; required gates green. | not-met | The green CI and Compatibility runs for reviewed `main` verify source at `56044517dd7e6f913ddd8819d9004150041847ab`, not a selected stable artifact. The [beta.9 checklist](./releases/beta/CHECKLIST.md#owner-checks-not-provable-offline-by-the-builder--verify-before-publishing) leaves tracker and matrix checks to the owner. No candidate-specific critical-defect triage or complete stable gate record exists. Need a fresh security/correctness and beta-feedback review plus exact-candidate full verify, matrix, strict release performance and operational results. |
 | A clean consumer verifies the chosen artifact and version metadata; release provenance matches. | not-met | [#447 consumer procedure](./reports/issues/447.md) and [#516 identity binding](./reports/issues/516.md) are inputs. The [beta.9 provenance](./releases/beta/provenance.json) binds the attested beta.9 only; [S21 at `c5d03a7`](./reports/issues/S21-upgrade-rollback.md) tested distinct, unattested rehearsal bytes. Need a selected tarball installed outside the checkout, with source/dist resolution, version and runtime metadata, and source, attestation and digest matches for that artifact. |
 | Owner signs a GO/HOLD decision; publication only through the authorized process. | owner-only | The [existing HOLD](./roadmap.md#release-status) is unchanged. The stable packet is unsigned; there is no GO for an exact artifact or separate approval for tag, publish or dist-tag execution. |
 | Post-0.1.0 feature work stays blocked until stabilization closure and explicit dispatch. | met | [ODR-0018](./owner-decisions/m9-gate-closure.md) and [ODR-0019](./owner-decisions/post-010-program-adoption.md) preserve the block. #452 through #463 are open and blocked on #451 closure and explicit owner dispatch; individual prerequisites still apply. |
@@ -181,7 +184,7 @@ security or correctness failures are not waiver candidates.
 | [#461 observability](https://github.com/ther12k/lugas/issues/461), design-only | defer | After stable closure, #460 and dispatch, require accepted [ADR-0042](./okf/decisions/0042-observability-level2.md) with redaction, exporter isolation, lifecycle and measured overhead evidence. |
 | #452 through #463 program block | defer | This work is outside stable stabilization. Unblock only with recorded #451 closure, per-issue prerequisites and explicit owner dispatch under [ODR-0019](./owner-decisions/post-010-program-adoption.md). |
 | Beta.9 publish or supersede | defer | Keep the packet unpublished and immutable now. Close the disposition with an owner record superseding it and preserving history, or separate prerelease approval after its [remaining checks](./releases/beta/CHECKLIST.md), followed by registry verification. Neither route qualifies stable. |
-| [Current matrix](./compatibility.md) | must-complete | [S22](./reports/issues/S22-exact-main-binding.md#exact-main-workflow-binding) binds 6/6 green cells to source `main` at `bf19d6d3a0553ddc51818fd74521057bd7ffda52`: Linux x86-64, Linux arm64 and Windows x64, each on Bun 1.4.0 and 1.5.0. Still need all six cells bound to the chosen artifact's exact source. Keep macOS untested and unclaimed per [#482](./reports/issues/482.md); don't inherit historical macOS results or substitute a main-only run for candidate evidence. |
+| [Current matrix](./compatibility.md) | must-complete | [S23](./reports/issues/S23-exact-main-binding.md#exact-main-workflow-binding) binds 6/6 green cells to source `main` at `56044517dd7e6f913ddd8819d9004150041847ab`: Linux x86-64, Linux arm64 and Windows x64, each on Bun 1.4.0 and 1.5.0. Still need all six cells bound to the chosen artifact's exact source. Keep macOS untested and unclaimed per [#482](./reports/issues/482.md); don't inherit historical macOS results or substitute a main-only run for candidate evidence. |
 
 ## Ordered path to GO
 
