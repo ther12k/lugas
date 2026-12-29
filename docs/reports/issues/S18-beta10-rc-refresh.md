@@ -134,7 +134,9 @@ replacement packet or a beta.10 artifact. The tarball was not retained.
 Before and after the rehearsal, ran:
 
 ```bash
-find docs/releases/beta -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+find docs/releases/beta -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$S18_SCRATCH/attested-before.sha256"
+# Run the isolated rehearsal shown above.
+find docs/releases/beta -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$S18_SCRATCH/attested-after.sha256"
 cmp "$S18_SCRATCH/attested-before.sha256" "$S18_SCRATCH/attested-after.sha256"
 sha256sum "$S18_SCRATCH/attested-before.sha256" "$S18_SCRATCH/attested-after.sha256"
 ```
@@ -202,6 +204,28 @@ after cleanup; no rehearsal bytes or build output were retained.
 `git status --short --branch --untracked-files=all` showed only the
 two intended docs on `agent/s18-beta10-rc-refresh` before commit.
 The full verification gate is deferred to dispatcher CI.
+
+## PR #542 review follow-up
+
+Astra final: **94/100 HOLD**; Dot final: **100/100 PASS**.
+
+- **P2:** The dossier listed historical `c5cb786` workflow runs while
+  the acceptance mapping attributed green CI and Compatibility to
+  reviewed `main`. The dispatcher supplied the successful runs for
+  `1602b1a5dea2d76612683c07ef8a66f72e607d82`: CI `52483800994`,
+  Compatibility `52483800924`, Docs site `52483801068`. The dossier now
+  links those runs and distinguishes source verification from stable
+  artifact qualification. PR-head CI at `082539f` is not evidence
+  for `main`. The criterion remains `not-met`.
+- **P3:** The manifest recipe now shows separate redirects before and
+  after the rehearsal, prior to `cmp`. This documents the existing
+  comparison; no rehearsal was rerun or package changed in this round.
+
+| Command | Review follow-up result |
+| --- | --- |
+| `bun test tests/docs` | Exit 0; 34 pass, 0 fail, 97 `expect()` calls across 4 files. |
+| `bun run verify:docs` | Exit 0; `verify:docs passed: 0 error(s), 0 warning(s)`. |
+| `git diff --check` | Exit 0, no output. |
 
 ## Limits and handoff
 
