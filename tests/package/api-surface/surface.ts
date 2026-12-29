@@ -36,7 +36,7 @@ const regexPrefixWords = new Set([
   "instanceof", "new", "throw", "else", "do",
 ]);
 
-type Token = { text: string; kind: "word" | "literal" | "punct"; endsExpr?: boolean };
+type Token = { text: string; kind: "word" | "literal" | "punct"; endsExpr?: boolean; ambiguous?: boolean };
 
 // Scan a template literal as one unit, tracking ${} nesting so braces and
 // backticks inside substitutions cannot desynchronise the outer scan.
@@ -77,7 +77,7 @@ function tokenize(source: string): string[] {
   // with/catch/switch) and a "}" closing a block start a statement, so a
   // following slash opens a regex; expression ")" and object "}" divide.
   const parenControl: boolean[] = [];
-  const braceObject: boolean[] = [];
+  const braceObject: (boolean | "ambiguous")[] = [];
   const push = (token: Token) => {
     const prev = tokens.at(-1);
     if (token.text === "(") {
@@ -88,19 +88,26 @@ function tokenize(source: string): string[] {
     } else if (token.text === ")") {
       token.endsExpr = !(parenControl.pop() ?? false);
     } else if (token.text === "{") {
+      // ":" (object/ternary vs label/case block) and ">" (comparison vs
+      // generic class/interface body) cannot be classified lexically.
       braceObject.push(
+        prev?.text === ":" || prev?.text === ">" ? "ambiguous" :
         prev !== undefined && prev.text !== "=>" &&
         ((prev.kind === "punct" && !"{}();)]".includes(prev.text)) ||
-          (prev.kind === "word" && regexPrefixWords.has(prev.text))),
+          (prev.kind === "word" && regexPrefixWords.has(prev.text) &&
+            !["else", "do"].includes(prev.text))),
       );
     } else if (token.text === "}") {
-      token.endsExpr = braceObject.pop() ?? false;
+      const object = braceObject.pop() ?? false;
+      if (object === "ambiguous") token.ambiguous = true;
+      else token.endsExpr = object;
     }
     tokens.push(token);
   };
   const canEnd = (index: number): boolean => {
     const token = tokens[index];
     if (token === undefined) return false;
+    if (token.ambiguous) throw new Error("ambiguous slash context in API surface scan");
     if (token.endsExpr !== undefined) return token.endsExpr;
     if (token.kind === "literal") return true;
     if (token.kind === "word") {
