@@ -26,7 +26,7 @@ remain in effect.
 | --- | --- |
 | Published | As recorded in the [roadmap](./roadmap.md#release-status), npm `beta` is `0.1.0-beta.8`, published 2026-12-13 from tag `v0.1.0-beta.8` (source and attestation `1e96d14`). `latest` stays `0.1.0-beta.4`. |
 | Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json) generated 2026-12-25. The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
-| Reviewed `main` | S22 merge `56044517dd7e6f913ddd8819d9004150041847ab`: [CI](https://github.com/ther12k/lugas/actions/runs/52511305444), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52511305288) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52511305153) succeeded at that exact SHA. [S23](./reports/issues/S23-exact-main-binding.md) records this source-main evidence. Soak was not rerun at this SHA; the [S19 measurements](#s19-reviewed-main-soak-and-compatibility) remain at `7d91b25e`. None of this selects or qualifies a stable candidate. |
+| Reviewed `main` | [S24 soak preflight](#s24-soak-preflight) ran at the S23 merge `15c2ab391141b18c2656e66d20d74ae0db1e94f1`. The [S23 workflow evidence](./reports/issues/S23-exact-main-binding.md#exact-main-workflow-binding) remains bound to the earlier S22 merge `56044517dd7e6f913ddd8819d9004150041847ab`, where [CI](https://github.com/ther12k/lugas/actions/runs/52511305444), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52511305288) (6/6 cells) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52511305153) succeeded. None of this selects or qualifies a stable candidate. |
 
 Beta.9 predates these integrated slices. Neither their evidence nor the
 source changes since beta.9 are covered by its packet.
@@ -46,8 +46,9 @@ source changes since beta.9 are covered by its packet.
 | S20 | [#544](https://github.com/ther12k/lugas/pull/544), `c5d03a7` | Docs and evidence only. [S20](./reports/issues/S20-exact-main-evidence.md) bound the previous reviewed `main` evidence to `ab7833f`. |
 | S21 | [#545](https://github.com/ther12k/lugas/pull/545), `bf19d6d` | Docs and evidence only. The [S21 upgrade and rollback rehearsal](./reports/issues/S21-upgrade-rollback.md) used `c5d03a7` source, not the S21 merge SHA. |
 | S22 | [#546](https://github.com/ther12k/lugas/pull/546), `5604451` | Docs and evidence only. [S22](./reports/issues/S22-exact-main-binding.md) bound the previous reviewed `main` evidence to `bf19d6d`. |
+| S23 | [#547](https://github.com/ther12k/lugas/pull/547), `15c2ab3` | Docs and evidence only. [S23](./reports/issues/S23-exact-main-binding.md) records the exact source workflows at `5604451`. |
 
-**Staleness:** beta.9 covers none of #535-#546. These merges changed no
+**Staleness:** beta.9 covers none of #535-#547. These merges changed no
 runtime source or package exports, but #536 changed content that ships in
 the tarball. The larger packet-source-to-reviewed-main diff also includes
 earlier runtime changes, such as opt-in Brotli and `lugas/client/bun`; see
@@ -150,8 +151,16 @@ S21 merged via #545 at `bf19d6d` and Pages deployed in
 [Docs site run `52505102078`](https://github.com/ther12k/lugas/actions/runs/52505102078).
 S22 merged via #546 at `5604451` and Pages deployed in
 [Docs site run `52511305153`](https://github.com/ther12k/lugas/actions/runs/52511305153).
-Merging S23 would trigger Pages and needs separate Rizky GO; the S23 PR
-title must carry `[hold-merge]`.
+
+## S24 soak preflight
+
+The [S24 evidence report](./reports/issues/S24-soak-preflight.md) records
+two laptop attempts at clean `15c2ab3` (the S23 merge, #547) on Bun 1.4.0.
+The first 1 h run was interrupted by shutdown and has no harness verdict.
+Across both attempts, the five completed Smoke, Baseline-duration and
+RC-duration runs met measurement thresholds. The host was not quiet, so
+neither Baseline nor RC qualified. This is preflight, not beta.10 or stable
+candidate qualification. S19 remains historical evidence at `7d91b25e`.
 
 ## #451 acceptance mapping
 
@@ -161,7 +170,7 @@ establish readiness for an unselected artifact.
 
 | Issue acceptance criterion | Status | Evidence and exact gap |
 | --- | --- | --- |
-| No unresolved critical security or correctness issue; required gates green. | not-met | The green CI and Compatibility runs for reviewed `main` verify source at `56044517dd7e6f913ddd8819d9004150041847ab`, not a selected stable artifact. The [beta.9 checklist](./releases/beta/CHECKLIST.md#owner-checks-not-provable-offline-by-the-builder--verify-before-publishing) leaves tracker and matrix checks to the owner. No candidate-specific critical-defect triage or complete stable gate record exists. Need a fresh security/correctness and beta-feedback review plus exact-candidate full verify, matrix, strict release performance and operational results. |
+| No unresolved critical security or correctness issue; required gates green. | not-met | The green CI and Compatibility runs recorded in S23 verify source at `56044517dd7e6f913ddd8819d9004150041847ab`, not a selected stable artifact. The [beta.9 checklist](./releases/beta/CHECKLIST.md#owner-checks-not-provable-offline-by-the-builder--verify-before-publishing) leaves tracker and matrix checks to the owner. No candidate-specific critical-defect triage or complete stable gate record exists. Need a fresh security/correctness and beta-feedback review plus exact-candidate full verify, matrix, strict release performance and operational results. |
 | A clean consumer verifies the chosen artifact and version metadata; release provenance matches. | not-met | [#447 consumer procedure](./reports/issues/447.md) and [#516 identity binding](./reports/issues/516.md) are inputs. The [beta.9 provenance](./releases/beta/provenance.json) binds the attested beta.9 only; [S21 at `c5d03a7`](./reports/issues/S21-upgrade-rollback.md) tested distinct, unattested rehearsal bytes. Need a selected tarball installed outside the checkout, with source/dist resolution, version and runtime metadata, and source, attestation and digest matches for that artifact. |
 | Owner signs a GO/HOLD decision; publication only through the authorized process. | owner-only | The [existing HOLD](./roadmap.md#release-status) is unchanged. The stable packet is unsigned; there is no GO for an exact artifact or separate approval for tag, publish or dist-tag execution. |
 | Post-0.1.0 feature work stays blocked until stabilization closure and explicit dispatch. | met | [ODR-0018](./owner-decisions/m9-gate-closure.md) and [ODR-0019](./owner-decisions/post-010-program-adoption.md) preserve the block. #452 through #463 are open and blocked on #451 closure and explicit owner dispatch; individual prerequisites still apply. |
@@ -178,7 +187,7 @@ security or correctness failures are not waiver candidates.
 | --- | --- | --- |
 | [#451](https://github.com/ther12k/lugas/issues/451), open | must-complete | Keep HOLD until the exact stable artifact has a complete gate record and the owner records a decision. Closure is owner-only; a signed GO does not by itself execute publication. |
 | [#519 repeatability](./reports/issues/519-repeatability-s10.md), 0/3 | waive-candidate | Prefer completion. If the owner considers an exception, scope it only to the three separate-day repeatability sessions, never the candidate-bound strict release perf gate. Close #519 with three validated v3 baseline-host sessions across distinct days, each with equivalent raw control and 0 blocking failures/0 alerts. An explicit owner waiver could satisfy only the stable decision's repeatability requirement; the count and unfinished #519 work remain unchanged. Smoke does not count. |
-| [Baseline and RC soak](./operational-baseline.md#soak-plan) | must-complete | [S19](#s19-reviewed-main-soak-and-compatibility) met the 10 min measurement thresholds at `7d91b25e`, but did not fully meet Baseline entry criteria because competing lanes were active. No RC run. Still need a 10 min Baseline pass without competing jobs and a 1 h RC pass on the same selected SHA and Bun version, with recorded host conditions, full records, all five paths, zero errors, p99 <= 50 ms, RSS within bounds and clean drain. RC requires quiet conditions on the intended host. |
+| [Baseline and RC soak](./operational-baseline.md#soak-plan) | must-complete | [S24](#s24-soak-preflight) met the 10 min and 1 h measurement thresholds at `15c2ab3`, but the host was not quiet and neither tier qualified. Still need a 10 min Baseline pass without competing jobs and a 1 h RC pass on the same selected SHA and Bun version, with recorded host conditions, full records, all five paths, zero errors, p99 <= 50 ms, RSS within bounds and clean drain. RC requires quiet conditions on the intended host. |
 | [#459 Bun SQL](https://github.com/ther12k/lugas/issues/459), design-only | defer | [ADR-0043](./okf/decisions/0043-structural-service-adapter-contract.md) is proposed. After stable closure, #457/#458 and owner dispatch, require accepted contract and Bun SQL conformance and lifecycle evidence. |
 | [#460 Redis/S3](https://github.com/ther12k/lugas/issues/460), design-only | defer | After stable closure, #459 and dispatch, require separately accepted Redis and S3 evidence against the [structural contract](./okf/decisions/0043-structural-service-adapter-contract.md), including ownership and disposal behavior. |
 | [#461 observability](https://github.com/ther12k/lugas/issues/461), design-only | defer | After stable closure, #460 and dispatch, require accepted [ADR-0042](./okf/decisions/0042-observability-level2.md) with redaction, exporter isolation, lifecycle and measured overhead evidence. |
@@ -265,7 +274,7 @@ not automatic rollback. Report security issues privately via
 - Green source CI and a historical attestation cannot be combined into
   artifact-specific qualification. Beta.9's thin repeat-run margins and
   zero counting days for #519 leave cross-day stability unproven.
-- S19's laptop loopback runs do not qualify the Baseline or RC tier and
+- The S19 and S24 laptop loopback runs do not qualify Baseline or RC and
   are not production SLOs or release performance results. RSS is sampled
   for client and server together; drain starts after requests settle.
 - No selected artifact means no final support matrix, exact-consumer
