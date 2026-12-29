@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { decideRehearsalOutDir, parseRehearsalArgs } from "../../scripts/release/rehearsal-guard";
 
@@ -21,6 +23,7 @@ function decide(overrides: Partial<Input> = {}) {
     attestedPacketDir,
     attestedPacketMarker: null,
     outDir: attestedPacketDir,
+    outDirEntries: [],
     headCommit,
     candidateVersion,
     provenanceText: provenance(headCommit),
@@ -77,13 +80,39 @@ describe("rehearsal output guard", () => {
     },
   );
 
-  test("permits first packet creation", () => {
+  test("permits first packet creation and an empty isolated destination", () => {
     expect(decide({ provenanceText: null })).toEqual({ ok: true });
+    expect(decide({ outDir: isolated, provenanceText: null })).toEqual({ ok: true });
   });
 
-  test("accepts an outside directory with no provenance or the same version from another source", () => {
-    expect(decide({ outDir: isolated, provenanceText: null })).toEqual({ ok: true });
-    expect(decide({ outDir: isolated, provenanceText: provenance(previousCommit) })).toEqual({ ok: true });
+  test("accepts an isolated destination with only unrelated entries and no provenance", () => {
+    expect(decide({
+      outDir: isolated, outDirEntries: ["notes.txt", "other-package.tgz"], provenanceText: null,
+    })).toEqual({ ok: true });
+  });
+
+  test.each(["inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS", "lugas-0.1.0-beta.8.tgz"])(
+    "refuses partial output without provenance (%s), except for an explicit attested overwrite",
+    (name) => {
+      const partial = { outDirEntries: [name], provenanceText: null };
+      const reason = refusal(partial);
+      expect(reason).toContain(`partial rehearsal output "${name}" without provenance.json`);
+      expect(reason).toContain("--overwrite-attested-packet only for an owner-directed candidate re-cut");
+      expect(decide({ ...partial, overwriteAttestedPacket: true })).toEqual({ ok: true });
+      for (const overwriteAttestedPacket of [false, true]) {
+        const isolatedReason = refusal({ ...partial, outDir: isolated, overwriteAttestedPacket });
+        expect(isolatedReason).toContain(`partial rehearsal output "${name}" without provenance.json`);
+        expect(isolatedReason).toContain("Choose a fresh --out-dir <outside>.");
+      }
+    },
+  );
+
+  test("accepts isolated output with same-version provenance from another source", () => {
+    expect(decide({
+      outDir: isolated,
+      outDirEntries: ["inventory.json", `lugas-${candidateVersion}.tgz`, "provenance.json"],
+      provenanceText: provenance(previousCommit),
+    })).toEqual({ ok: true });
   });
 
   test("refuses a different version in an outside directory even with overwrite", () => {
@@ -137,6 +166,37 @@ describe("rehearsal output guard", () => {
   test("normalizes dot segments before comparing paths", () => {
     expect(decide({ outDir: `${attestedPacketDir}/.././beta` })).toEqual({ ok: true });
     expect(refusal({ outDir: `${repoRoot}2/../repo/docs/./other` })).toContain("inside the repository");
+  });
+});
+
+describe("package-beta CLI preflight", () => {
+  const cases: [string, string][] = [
+    ["release-evidence.json", "attested packet marker release-evidence.json"],
+    ["RELEASE_PACKET.md", "attested packet marker RELEASE_PACKET.md"],
+    ["lugas-0.1.0-beta.8.tgz", 'partial rehearsal output "lugas-0.1.0-beta.8.tgz" without provenance.json'],
+  ];
+  test.each(cases)("refuses an isolated destination containing %s without writes", (name, reason) => {
+    const fixture = mkdtempSync(join(tmpdir(), "lugas-rehearsal-preflight-"));
+    try {
+      const outDir = join(fixture, "other-worktree", "docs", "releases", "beta");
+      mkdirSync(outDir, { recursive: true });
+      const entry = join(outDir, name);
+      writeFileSync(entry, "synthetic release output\n");
+      // A regular file cannot host staging even if the guard regresses.
+      const cli = resolve(import.meta.dir, "../../scripts/release/package-beta.ts");
+      const result = Bun.spawnSync([process.execPath, cli, "--out-dir", outDir, "--overwrite-attested-packet"], {
+        env: { ...process.env, TMPDIR: entry, TMP: entry, TEMP: entry },
+        stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 3000,
+      });
+      expect(result.exitCode).toBe(2);
+      expect(result.stdout.length).toBe(0);
+      expect(result.stderr.toString()).toStartWith("Rehearsal refused:");
+      expect(result.stderr.toString()).toContain(reason);
+      expect(readdirSync(outDir)).toEqual([name]);
+      expect(readFileSync(entry, "utf8")).toBe("synthetic release output\n");
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
   });
 });
 

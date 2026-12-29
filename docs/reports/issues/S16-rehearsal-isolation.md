@@ -56,13 +56,39 @@ started with a clean `agent/s16-rehearsal-isolation` at
   annotation use the same outcome. No publish dry-run was executed in
   this fix round.
 
+## Second review delta fixes
+
+Astra delta scored **97 / PASS**; Dot delta scored **94 / FAIL**
+(gate 95). Round 2 started with a clean `agent/s16-rehearsal-isolation`
+at `c6a4b296196a5f18f58e955a8c53c991d39faa5c`.
+
+- **Dot residual P2:** An interrupted rehearsal can write a tarball,
+  inventory or SBOM before writing provenance. The caller now lists
+  entries in the resolved output directory after checking its location
+  and passes the names to the pure guard. Without `provenance.json`,
+  any `lugas-*.tgz`, `inventory.json`, `sbom.json`,
+  `package-rehearsal.json` or `SHA256SUMS` marks partial output.
+  Isolated mode refuses regardless of the overwrite flag; the active
+  attested destination may proceed only with the explicit overwrite,
+  subject to the existing checks for unshared regular output files.
+  Missing or empty directories and directories with only unrelated
+  entries are still eligible: unrelated names are not packet evidence
+  and the rehearsal does not write to them.
+- **Astra non-blocking P3:** Three preflight integration cases spawn the
+  actual CLI against synthetic temp directories, one for each marker
+  and one for a prior-version tarball without provenance. Each passes
+  the overwrite flag and asserts exit 2, empty stdout, the expected
+  stderr reason, and unchanged fixture names and contents. A regular
+  fixture file is the child's temp path, so a regression cannot reach
+  staging or installs. No real sibling worktree is accessed.
+
 ## Files and acceptance
 
 | File | Ownership | Acceptance |
 | --- | --- | --- |
-| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Reject invalid arguments, unsafe paths, isolated packet markers and invalid provenance; protect attested source and isolated version boundaries. |
-| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight checks resolved output entries and markers before writes, staging and installs; archive the approved commit; report the actual dry-run result. |
-| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Argument and path cases; provenance validation in both modes; sibling worktree markers and overwrite scope. Synthetic fixtures only. |
+| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Reject unsafe paths, isolated packet markers, invalid provenance, and partial output without provenance unless explicitly overriding the active attested destination. |
+| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight lists resolved output entries and checks markers before writes, staging and installs; archive the approved commit; report the actual dry-run result. |
+| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Argument and path cases; provenance and partial output in both modes; sibling worktree markers and overwrite scope; read-only CLI refusals using temp fixtures. |
 | `docs/reports/issues/S16-rehearsal-isolation.md` | Owned | Scoped verification, refusal and handoff evidence. |
 
 No adjacent files, protected files, public exports, dependencies,
@@ -82,6 +108,20 @@ Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0` (`34cbb9a40`).
 | `bun run scripts/generate-llms.ts --check` | Skipped: only a nested evidence file changed under `docs/reports/issues/`; the generator inventories root `docs/*.md` only, and no guide or generator changed. |
 | `git diff --check` / `git diff --cached --check` | Exit 0, no output. |
 | `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four owned paths in the fix delta. |
+| `bun run typecheck` | Not attempted: `node_modules/.bin/tsc` is absent and `tsc` is not on the selected `PATH`. No install; CI is the full gate. |
+
+## Verification (round 2)
+
+Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0` (`34cbb9a40`).
+
+| Command | Result |
+| --- | --- |
+| `bun test tests/release/rehearsal-guard.test.ts tests/release/rc-integrity.test.ts` | Exit 0: 45 pass, 0 fail, 753 `expect()` calls across 2 files (36 guard/parser unit tests, 3 CLI preflight tests, 6 RC integrity tests). |
+| `bun test tests/docs` | Exit 0: 34 pass, 0 fail, 97 `expect()` calls across 4 files. |
+| `bun run verify:docs` | Exit 0: `verify:docs passed: 0 error(s), 0 warning(s)`. |
+| `git diff --check` / `git diff --cached --check` | Exit 0, no output. |
+| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four owned paths in the implementation delta. |
+| `bun run scripts/generate-llms.ts --check` | Skipped: the nested evidence file does not change the guide inventory. |
 | `bun run typecheck` | Not attempted: `node_modules/.bin/tsc` is absent and `tsc` is not on the selected `PATH`. No install; CI is the full gate. |
 
 ## Initial committed refusal proof
@@ -146,12 +186,13 @@ follow-up does not change the tested code.
   These are routing checks, not release provenance or checksum
   verification. `--overwrite-attested-packet` is the caller's explicit
   opt-in for an owner-directed re-cut, not an authorization check.
-  It cannot override an isolated marker or provenance refusal.
+  It cannot override an isolated marker, partial output or provenance
+  refusal.
 - Preflight is not a filesystem lock; use a dedicated output directory
   and do not change it concurrently. It is not a transactional packet
   update. No full default, override or isolated rehearsal was run
-  because of disk and load constraints. The guard decisions are
-  unit-tested and CLI evidence is limited to the one refused invocation.
+  because of disk and load constraints. CLI evidence covers refusals
+  only: the default attested path and synthetic isolated destinations.
 
 ## Handoff
 
@@ -160,7 +201,7 @@ follow-up does not change the tested code.
   stays open and unsigned. Adapters and observability remain design-only.
 - Stable remains HOLD. Merge includes a `docs/**` delta and triggers
   Pages deployment, which needs separate owner GO. Publish, tag and
-  dist-tag remain HOLD. No
-  push, PR, merge, release, deployment or package publication in S16.
+  dist-tag remain HOLD. No push, PR, merge, release, deployment or
+  package publication in S16.
 - Worktree was clean at baseline. Only the four owned files are included;
   no local build, stage or rehearsal outputs are part of the handoff.

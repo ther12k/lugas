@@ -1,6 +1,9 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 export const ATTESTED_PACKET_MARKERS = ["release-evidence.json", "RELEASE_PACKET.md"] as const;
+export const REHEARSAL_OUTPUT_NAMES: readonly string[] = [
+  "inventory.json", "sbom.json", "package-rehearsal.json", "SHA256SUMS",
+];
 
 type RehearsalArgs = {
   outDir?: string;
@@ -32,6 +35,7 @@ type RehearsalInput = {
   outDir: string;
   attestedPacketDir: string;
   attestedPacketMarker: (typeof ATTESTED_PACKET_MARKERS)[number] | null;
+  outDirEntries: readonly string[];
   headCommit: string;
   provenanceText: string | null;
   candidateVersion: string;
@@ -78,14 +82,26 @@ export function decideRehearsalOutDir(input: RehearsalInput): RehearsalDecision 
       reason: `Isolated output directory ${outDir} contains attested packet marker ${input.attestedPacketMarker}; choose a fresh --out-dir <outside>. --overwrite-attested-packet applies only to the active checkout's attested directory.`,
     };
   }
-  if (input.provenanceText === null) return { ok: true };
+  const isolatedRemedy = "Choose a fresh --out-dir <outside>.";
+  const attestedRemedy = "Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.";
+  const canOverwrite = attested && input.overwriteAttestedPacket;
+  if (input.provenanceText === null) {
+    const outputEntry = input.outDirEntries.find((name) =>
+      REHEARSAL_OUTPUT_NAMES.includes(name) || (name.startsWith("lugas-") && name.endsWith(".tgz")),
+    );
+    if (outputEntry !== undefined && !canOverwrite) {
+      return {
+        ok: false,
+        reason: `Output directory ${outDir} contains partial rehearsal output ${JSON.stringify(outputEntry)} without provenance.json. ${attested ? attestedRemedy : isolatedRemedy}`,
+      };
+    }
+    return { ok: true };
+  }
 
   const provenance = parseProvenance(input.provenanceText);
   const version = nonBlankString(provenance?.packageVersion);
   const source = nonBlankString(provenance?.sourceCommit);
-  const isolatedRemedy = "Choose a fresh --out-dir <outside>.";
-  const attestedRemedy = "Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.";
-  if (attested && input.overwriteAttestedPacket) return { ok: true };
+  if (canOverwrite) return { ok: true };
 
   if (!version || !source) {
     return {

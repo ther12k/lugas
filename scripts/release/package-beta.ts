@@ -39,7 +39,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
-import { ATTESTED_PACKET_MARKERS, decideRehearsalOutDir, parseRehearsalArgs } from "./rehearsal-guard";
+import {
+  ATTESTED_PACKET_MARKERS,
+  decideRehearsalOutDir,
+  parseRehearsalArgs,
+  REHEARSAL_OUTPUT_NAMES,
+} from "./rehearsal-guard";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const ATTESTED_PACKET_DIR = resolve(ROOT, "docs", "releases", "beta");
@@ -85,7 +90,7 @@ function resolveOutputPath(path: string): string {
 function readOutputProvenance(outDir: string): string | null {
   // Shared output entries could redirect writes even in an external directory.
   let provenanceText: string | null = null;
-  for (const name of [...ARTIFACT_NAMES, "SHA256SUMS", REHEARSAL_RESULT_NAME]) {
+  for (const name of [TARBALL_NAME, ...REHEARSAL_OUTPUT_NAMES, "provenance.json"]) {
     const path = join(outDir, name);
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info) continue;
@@ -106,7 +111,7 @@ function prepareRehearsal(argv: string[]) {
     candidateVersion: BETA_VERSION,
     overwriteAttestedPacket: args.overwriteAttestedPacket,
   };
-  const uncheckedEntries = { attestedPacketMarker: null, provenanceText: null };
+  const uncheckedEntries = { attestedPacketMarker: null, outDirEntries: [], provenanceText: null };
   const requestedDecision = decideRehearsalOutDir({
     ...facts, repoRoot: ROOT, outDir: requested,
     attestedPacketDir: ATTESTED_PACKET_DIR, ...uncheckedEntries,
@@ -124,12 +129,14 @@ function prepareRehearsal(argv: string[]) {
   const locationDecision = decideRehearsalOutDir({ ...destination, ...uncheckedEntries });
   if (!locationDecision.ok) throw new Error(locationDecision.reason);
 
+  const outDirEntries = lstatSync(outDir, { throwIfNoEntry: false }) ? readdirSync(outDir) : [];
   const attestedPacketMarker = attested
     ? null
     : ATTESTED_PACKET_MARKERS.find((name) => lstatSync(join(outDir, name), { throwIfNoEntry: false })) ?? null;
   const decision = decideRehearsalOutDir({
     ...destination,
     attestedPacketMarker,
+    outDirEntries,
     provenanceText: attestedPacketMarker === null ? readOutputProvenance(outDir) : null,
   });
   if (!decision.ok) throw new Error(decision.reason);
