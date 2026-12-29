@@ -89,6 +89,12 @@ test("regex literals cannot hide later type exports or wildcard rejection", () =
     .toThrow("wildcard re-exports can hide type-only names");
   expect(readExports("let n = 8; n /= 2; // half\n export type N = typeof n;", "fixture.ts").types)
     .toEqual(["N"]);
+  expect(readExports("const input = \"\"; if (input) /=[{]/.test(input); export type Hidden = string; if (input) /=[}]/.test(input);", "fixture.ts").types)
+    .toEqual(["Hidden"]);
+  expect(readExports("const input = \"\"; if (input) {} /=[{]/.test(input); export type Hidden2 = string; if (input) {} /=[}]/.test(input);", "fixture.ts").types)
+    .toEqual(["Hidden2"]);
+  expect(readExports("const o = { v: 8 }; const q = o.v / 2; // half\n export type Q2 = typeof q;", "fixture.ts").types)
+    .toEqual(["Q2"]);
   // Fail closed: unbalanced lexical state throws instead of hiding exports.
   expect(() => readExports("const p = /\\{/; export type Hidden = string;", "fixture.ts")).not.toThrow();
   expect(() => readExports("function f() { export type Hidden = string;", "fixture.ts"))

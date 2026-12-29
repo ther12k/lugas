@@ -36,7 +36,7 @@ const regexPrefixWords = new Set([
   "instanceof", "new", "throw", "else", "do",
 ]);
 
-type Token = { text: string; kind: "word" | "literal" | "punct" };
+type Token = { text: string; kind: "word" | "literal" | "punct"; endsExpr?: boolean };
 
 // Scan a template literal as one unit, tracking ${} nesting so braces and
 // backticks inside substitutions cannot desynchronise the outer scan.
@@ -73,9 +73,35 @@ function scanTemplate(source: string, start: number): number {
 // unbalanced brace depth throw instead of yielding a partial inventory.
 function tokenize(source: string): string[] {
   const tokens: Token[] = [];
+  // Context stacks: a ")" closing a control-flow condition (if/while/for/
+  // with/catch/switch) and a "}" closing a block start a statement, so a
+  // following slash opens a regex; expression ")" and object "}" divide.
+  const parenControl: boolean[] = [];
+  const braceObject: boolean[] = [];
+  const push = (token: Token) => {
+    const prev = tokens.at(-1);
+    if (token.text === "(") {
+      parenControl.push(
+        prev?.kind === "word" && ["if", "while", "for", "with", "catch", "switch"].includes(prev.text) &&
+        tokens.at(-2)?.text !== "." && tokens.at(-2)?.text !== "?.",
+      );
+    } else if (token.text === ")") {
+      token.endsExpr = !(parenControl.pop() ?? false);
+    } else if (token.text === "{") {
+      braceObject.push(
+        prev !== undefined && prev.text !== "=>" &&
+        ((prev.kind === "punct" && !"{}();)]".includes(prev.text)) ||
+          (prev.kind === "word" && regexPrefixWords.has(prev.text))),
+      );
+    } else if (token.text === "}") {
+      token.endsExpr = braceObject.pop() ?? false;
+    }
+    tokens.push(token);
+  };
   const canEnd = (index: number): boolean => {
     const token = tokens[index];
     if (token === undefined) return false;
+    if (token.endsExpr !== undefined) return token.endsExpr;
     if (token.kind === "literal") return true;
     if (token.kind === "word") {
       // A keyword-named property (c.in / 60) ends an expression.
@@ -97,26 +123,26 @@ function tokenize(source: string): string[] {
     }
     if (rest.startsWith("`")) {
       const end = scanTemplate(source, i);
-      tokens.push({ text: source.slice(i, end), kind: "literal" }); i = end; continue;
+      push({ text: source.slice(i, end), kind: "literal" }); i = end; continue;
     }
     const quoted = /^"(?:\\.|[^"\\\r\n])*"|^'(?:\\.|[^'\\\r\n])*'/.exec(rest)?.[0];
-    if (quoted !== undefined) { tokens.push({ text: quoted, kind: "literal" }); i += quoted.length; continue; }
+    if (quoted !== undefined) { push({ text: quoted, kind: "literal" }); i += quoted.length; continue; }
     // "/=" divides only after an expression-ending token; elsewhere a regex
     // may legitimately start with "=" (e.g. /=[{]/).
     if (rest.startsWith("/") && !canEnd(tokens.length - 1)) {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
-      if (regex !== undefined) { tokens.push({ text: regex, kind: "literal" }); i += regex.length; continue; }
+      if (regex !== undefined) { push({ text: regex, kind: "literal" }); i += regex.length; continue; }
       throw new Error("unterminated regex literal in API surface scan");
     }
     const word = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*/u.exec(rest)?.[0];
-    if (word !== undefined) { tokens.push({ text: word, kind: "word" }); i += word.length; continue; }
+    if (word !== undefined) { push({ text: word, kind: "word" }); i += word.length; continue; }
     const number = /^(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*)?(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?n?)/.exec(rest)?.[0];
     if (number !== undefined && number !== "" && /[\d.]/.test(rest[0]!)) {
-      tokens.push({ text: number, kind: "literal" }); i += number.length; continue;
+      push({ text: number, kind: "literal" }); i += number.length; continue;
     }
     const operator = /^(?:>>>=|===|!==|\*\*=|<<=|>>=|&&=|\|\|=|\?\?=|\.\.\.|=>|\+\+|--|&&|\|\||\?\?|\?\.|\*\*|<<|>>>|>>|<=|>=|==|!=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=)/.exec(rest)?.[0];
-    if (operator !== undefined) { tokens.push({ text: operator, kind: "punct" }); i += operator.length; continue; }
-    tokens.push({ text: rest[0]!, kind: "punct" }); i++;
+    if (operator !== undefined) { push({ text: operator, kind: "punct" }); i += operator.length; continue; }
+    push({ text: rest[0]!, kind: "punct" }); i++;
   }
   // Fail closed: a misclassified regex/division that swallows or invents a
   // brace must never silently produce an incomplete inventory.
