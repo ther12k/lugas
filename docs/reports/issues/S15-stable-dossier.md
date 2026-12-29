@@ -26,6 +26,9 @@ tags:
   beta.9 packet for stable. No stable candidate was selected.
 - One laptop **Smoke PASS**; no rerun. This is not the 10 min Baseline or
   the 1 h release-candidate tier. #519 is still **0/3** counting sessions.
+- The docs-gate follow-up started from clean `f504f3a` on the same branch.
+  The dispatcher classified the dossier as a governance record, not an
+  agent-facing guide. Scoped docs verification now passes.
 
 ## Files and acceptance
 
@@ -34,7 +37,8 @@ tags:
 | [`docs/stable-dossier.md`](../../stable-dossier.md) | Owned | Candidate identities and options, all four #451 criteria, recommendations and evidence to close, ordered owner-gated plan, rollback and risks. |
 | [`docs/operational-baseline.md`](../../operational-baseline.md#open-gaps) | Adjacent | Updates only the tier status and evidence link; thresholds, #519 and design holds are unchanged. |
 | `docs/reports/issues/S15-stable-dossier.md` | Owned | Exact Smoke command and stdout, independent tier checks, scoped verification and handoff. |
-| [`llms.txt`](../../../llms.txt) | Adjacent, generated | One new inventory line for `docs/stable-dossier.md`; no generator edit. |
+| [`scripts/generate-llms.ts`](../../../scripts/generate-llms.ts) | Adjacent | Classifies `stable-dossier.md` in the existing `NON_GUIDE_PAGES` set. |
+| [`llms.txt`](../../../llms.txt) | Adjacent, generated | Regeneration removes only the dossier entry added in `f504f3a`; the output is identical to the S15 baseline. |
 
 There are no source, test, workflow, dependency, protected-file or
 release-artifact edits and no pending exports.
@@ -94,22 +98,25 @@ explicit Bun 1.4.0 path as the Smoke run.
 
 | Command | Result |
 | --- | --- |
-| `bun run scripts/generate-llms.ts` | Exit 0: `generated .../repo/llms.txt`; only `- docs/stable-dossier.md` added. |
-| `bun test tests/docs` | Exit 1: 33 pass, 1 fail, 97 expect() calls, across 4 files. `is under 5KB for bounded context consumption` expected `< 5000`, received `5009`. |
+| `bun run scripts/generate-llms.ts` | Exit 0: `generated .../repo/llms.txt`; only `- docs/stable-dossier.md` removed relative to `f504f3a`. |
+| `bun test tests/docs` | Exit 0: 34 pass, 0 fail, 97 expect() calls, across 4 files. `is under 5KB for bounded context consumption` passed. |
 | `bun run verify:docs` | Exit 0: `verify:docs passed: 0 error(s), 0 warning(s)`. |
 | `bun run scripts/generate-llms.ts --check` | Exit 0: `llms.txt is up to date`. |
 | `git diff --check` / `git diff --cached --check` | Exit 0, no output. |
-| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four listed paths appeared after intent-to-add; the same four staged for commit. |
+| `git diff c5cb786 --exit-code -- llms.txt` | Exit 0, no output; the restored inventory matches the S15 baseline. |
+| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the generator, its output and this report changed in the follow-up. |
 | `bun run typecheck` | Not attempted: `node_modules` and `node_modules/.bin/tsc` are absent; `tsc` is not on the selected `PATH`. No `@types/bun` or `dist` either. CI remains the full gate. |
 
-**Docs gate blocker.** The base `llms.txt` is 4,984 characters
-(`git show HEAD:llms.txt` piped to Bun's `Bun.stdin.text()` and measured
-with `.length`, as in the test). The generator inventories root docs
-automatically; this entry adds 25 characters including its newline, for
-5,009. A compliant inventory needs at least 10 characters removed
-elsewhere or an approved change to inventory scope. Either requires work
-outside the brief's one-line-only delta. Kept the generator, tests and
-limit unchanged. Do not treat this commit as green or merge-ready.
+**Docs gate resolution.** At `c5cb786`, `llms.txt` was 4,984 characters.
+The dossier entry in `f504f3a` added 25 including its newline, for 5,009.
+The initial `bun test tests/docs` exited 1 (33 pass, 1 fail, 97 expect()
+calls across 4 files) because the inventory length test requires
+`< 5000`. The approved follow-up puts the governance dossier in
+`NON_GUIDE_PAGES`, alongside records such as `open-decisions.md` and
+`security-test-matrix.md`. Regeneration restores 4,984 characters.
+Lengths use `.length`, measured via `git show <sha>:llms.txt` piped to
+`Bun.stdin.text()` for the commits and `Bun.file("llms.txt").text()` for
+the regenerated file. No test or threshold was changed.
 
 Candidate and citation checks:
 
@@ -148,8 +155,7 @@ Candidate and citation checks:
   be missed. Workers settle before drain; the outcome does not demonstrate
   shutdown with traffic still in flight.
 - Deferred: owner candidate selection, exact-artifact consumer and
-  security/correctness review, an owner-approved inventory resolution,
-  full CI, candidate qualification,
+  security/correctness review, full CI, candidate qualification,
   Baseline and RC soak, #519 repeatability and any owner exception.
   #459/#460/#461 remain design-only; #452 through #463 remain blocked
   until stabilization closure and explicit owner dispatch.
@@ -157,5 +163,6 @@ Candidate and citation checks:
   delta to `main` triggers the [Docs site workflow](../../../.github/workflows/docs-site.yml)
   and Pages deployment, which needs a separate owner GO. Publish, tag,
   dist-tag and release remain HOLD. No push, PR, merge or deploy in S15.
-- Working-tree scope: only the four files above comprise the local S15
-  commit. No unrelated changes or temporary soak artifacts are included.
+- Working-tree scope: the follow-up changes only the generator, its output
+  and this report. `llms.txt` has no net change against the S15 baseline.
+  No unrelated changes or temporary soak artifacts are included.

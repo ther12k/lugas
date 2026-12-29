@@ -116,7 +116,6 @@ See docs/diagnostics.md.
 - docs/services.md — services, init gate, shutdown
 - docs/spa.md
 - docs/sse.md — sse() streaming helper
-- docs/stable-dossier.md
 - docs/telemetry.md — telemetry hooks, OTel recipe
 - docs/testing.md — createTestServer, bound client
 - docs/toolchain.md — verified toolchain versions
