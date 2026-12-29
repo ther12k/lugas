@@ -162,14 +162,14 @@ export function readCliSource(cliSource: string) {
     }
     // Symmetric equality: "--json" === arg (direct arg, not arg.foo).
     const literal = unquote(token);
-    if (literal !== undefined && tokens[i + 1] === "=" && tokens[i + 2] === "=" &&
+    if (literal !== undefined && (tokens[i + 1] === "=" || tokens[i + 1] === "!") && tokens[i + 2] === "=" &&
         (tokens[i + 3] === "=" ? tokens[i + 4] === "arg" && tokens[i + 5] !== "."
                               : tokens[i + 3] === "arg" && tokens[i + 4] !== ".")) {
       add(literal);
       continue;
     }
     if (token !== "arg" || tokens[i - 1] === ".") continue;
-    if (tokens[i + 1] === "=" && tokens[i + 2] === "=") {
+    if ((tokens[i + 1] === "=" || tokens[i + 1] === "!") && tokens[i + 2] === "=") {
       const name = unquote(tokens[i + 3] === "=" ? tokens[i + 4] : tokens[i + 3]);
       if (name !== undefined) add(name);
     }
@@ -184,7 +184,7 @@ export function readCliSource(cliSource: string) {
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] !== "[") continue;
     const prev = tokens[i - 1];
-    if (prev !== undefined && ((identifier.test(prev) && !regexPrefix.has(prev)) || prev === "]" || prev === ")" || prev === "." || prev === "?")) continue;
+    if (prev !== undefined && ((identifier.test(prev) && !regexPrefix.has(prev)) || prev === "]" || prev === ")" || prev === ".")) continue;
     const names: string[] = [];
     let j = i + 1;
     while (j < tokens.length && tokens[j] !== "]") {
