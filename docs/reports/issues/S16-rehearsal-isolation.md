@@ -113,6 +113,27 @@ a272ff32e7cabe7522a77887ebec3ba413cfad639a4899bd92faca1d8c732d84  docs/releases/
 `git diff --exit-code b37dfbd HEAD -- docs/releases/beta scripts/release/candidate-version.ts`
 exited 0 with no output at the time of the initial proof.
 
+## Astra fix committed refusal proof
+
+Tested `bcf6bcc98ae451e81d1064c5af2435eadce01f6c` on
+`agent/s16-rehearsal-isolation` using the same `Bun.spawnSync` wrapper
+with separate streams, a 5-second timeout, and `TMPDIR="$PWD/AGENTS.md"`
+verified by `os.tmpdir()`. The only rehearsal invocation in the fix
+round was `bun run release:package:rehearse` with no flags. It exited
+**2** before staging; stdout was **0 bytes**. Exact stderr:
+
+```text
+$ bun run scripts/release/package-beta.ts
+Rehearsal refused: Existing 0.1.0-beta.9 provenance is bound to sourceCommit 684344648b79e4656b507936343e288bb6486779, not HEAD bcf6bcc98ae451e81d1064c5af2435eadce01f6c. Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.
+```
+
+`git status --short` was empty both before and after.
+`sha256sum docs/releases/beta/lugas-0.1.0-beta.9.tgz docs/releases/beta/provenance.json`
+returned the same two hashes shown in the initial proof, byte-identical
+before and after this run. The packet/candidate `git diff --exit-code`
+against `b37dfbd` again exited 0 with no output. This evidence-only
+follow-up does not change the tested code.
+
 ## Assumptions, security and limits
 
 - `--out-dir` resolves relative to the invoking process. Path containment
@@ -137,8 +158,9 @@ exited 0 with no output at the time of the initial proof.
 - No dependency or protected-file prerequisite. There is no soak or perf
   qualification: Baseline/RC remain pending, #519 stays 0/3, and #451
   stays open and unsigned. Adapters and observability remain design-only.
-- Stable remains HOLD. Merge includes a `docs/**` delta and triggers Pages deployment; this
-  needs separate owner GO. Publish, tag and dist-tag remain HOLD. No
+- Stable remains HOLD. Merge includes a `docs/**` delta and triggers
+  Pages deployment, which needs separate owner GO. Publish, tag and
+  dist-tag remain HOLD. No
   push, PR, merge, release, deployment or package publication in S16.
 - Worktree was clean at baseline. Only the four owned files are included;
   no local build, stage or rehearsal outputs are part of the handoff.
