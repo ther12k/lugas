@@ -28,10 +28,15 @@ runs. It does not certify a production deployment.
 
 ## Open gaps
 
-- The [S15 laptop run](./reports/issues/S15-stable-dossier.md#soak-smoke)
-  passed Smoke (60 s, concurrency 8) at clean `c5cb786` on Bun 1.4.0.
-  The host was not quiet. Baseline (10 min) and release-candidate (1 h)
-  tiers have not been run. The [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
+- The [S19 laptop runs](./reports/issues/S19-baseline-soak-matrix.md)
+  passed Smoke (60 s) and met the Baseline-duration (10 min) measurement
+  thresholds at clean `7d91b25e` on Bun 1.4.0, both at concurrency 8.
+  Competing lanes were active, so the Baseline entry criteria were not
+  fully met. The measurement pass does not qualify the Baseline tier;
+  an uncontended Baseline run on the selected SHA is still required.
+  The release-candidate (1 h) tier has not been run and requires quiet
+  conditions on the intended host. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
+  at `c5cb786` is historical; the [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
   was an execution check, not a completed tier.
 - Performance repeatability qualification is incomplete:
   [#519 is at 0/3 counting sessions](./reports/issues/519-repeatability-s10.md).
