@@ -29,7 +29,7 @@ export function readPackage() {
 
 const identifier = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
-const regexPrefix = new Set(["=", "=>", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case"]);
+const regexPrefix = new Set(["=", "=>", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case", "yield", "await", "void", "delete", "in", "of", "instanceof"]);
 
 // Lexical scan treating comments, quoted text and regex literals as units, so
 // braces inside them cannot hide a later top-level export. A slash only opens
