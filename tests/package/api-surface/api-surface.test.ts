@@ -1,0 +1,57 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import snapshot from "./snapshot.json";
+import {
+  formatInventory, readCli, readEntrypoints, readExports, readPackage, updateInstructions,
+} from "./surface";
+
+test("package mappings, CLI and source exports match the frozen API surface", () => {
+  const pkg = readPackage();
+  expect<unknown>(pkg, updateInstructions).toEqual(snapshot.package);
+  expect({ cli: readCli(), entrypoints: readEntrypoints(pkg) }, updateInstructions).toEqual({
+    cli: snapshot.cli,
+    entrypoints: snapshot.entrypoints,
+  });
+});
+
+test("the freeze dossier inventories the same package, CLI and source exports", () => {
+  const dossier = readFileSync(new URL("../../../docs/api-freeze.md", import.meta.url), "utf8")
+    .replaceAll("\r\n", "\n");
+  const inventory = /<!-- api-freeze:inventory:start -->\n([\s\S]*?)\n<!-- api-freeze:inventory:end -->/.exec(dossier)?.[1];
+  expect(inventory?.split("\n"), updateInstructions).toEqual(formatInventory().split("\n"));
+});
+
+test("Bun package imports expose exactly the frozen value exports", async () => {
+  const values = Object.fromEntries(await Promise.all(
+    Object.keys(snapshot.entrypoints).map(async (subpath) => {
+      const specifier = subpath === "." ? "lugas" : `lugas${subpath.slice(1)}`;
+      try {
+        return [subpath, Object.keys(await import(specifier)).sort()] as const;
+      } catch (error) {
+        throw new Error(`Cannot import ${specifier}. ${updateInstructions}`, { cause: error });
+      }
+    }),
+  ));
+  expect(values, updateInstructions).toEqual(
+    Object.fromEntries(Object.entries(snapshot.entrypoints).map(([subpath, entry]) => [subpath, entry.values])),
+  );
+});
+
+test("source inventory uses public aliases and ignores non-exported type names", () => {
+  const source = `
+    // export type Ghost = never;
+    const note = "export interface Ghost {}";
+    type Hidden = number;
+    export /* explicit */ type { Hidden as Public };
+    export { type Remote as Alias, runtime as value } from "./other";
+    export interface Options {}
+  `;
+  expect(readExports(source, "fixture.ts")).toEqual({
+    values: ["value"],
+    types: ["Alias", "Options", "Public"],
+  });
+  expect(() => readExports('export type * from "./other";', "fixture.ts"))
+    .toThrow("wildcard re-exports can hide type-only names");
+  expect(() => readExports("interface A {} export { A };", "fixture.ts"))
+    .toThrow("mark type-only named exports explicitly");
+});
