@@ -101,7 +101,9 @@ function tokenize(source: string): string[] {
     }
     const quoted = /^"(?:\\.|[^"\\\r\n])*"|^'(?:\\.|[^'\\\r\n])*'/.exec(rest)?.[0];
     if (quoted !== undefined) { tokens.push({ text: quoted, kind: "literal" }); i += quoted.length; continue; }
-    if (rest.startsWith("/") && !rest.startsWith("/=") && !canEnd(tokens.length - 1)) {
+    // "/=" divides only after an expression-ending token; elsewhere a regex
+    // may legitimately start with "=" (e.g. /=[{]/).
+    if (rest.startsWith("/") && !canEnd(tokens.length - 1)) {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { tokens.push({ text: regex, kind: "literal" }); i += regex.length; continue; }
       throw new Error("unterminated regex literal in API surface scan");
