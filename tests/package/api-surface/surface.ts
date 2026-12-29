@@ -160,9 +160,17 @@ export function readCliSource(cliSource: string) {
       if (name !== undefined) add(name);
       continue;
     }
+    // Symmetric equality: "--json" === arg (direct arg, not arg.foo).
+    const literal = unquote(token);
+    if (literal !== undefined && tokens[i + 1] === "=" && tokens[i + 2] === "=" &&
+        (tokens[i + 3] === "=" ? tokens[i + 4] === "arg" && tokens[i + 5] !== "."
+                              : tokens[i + 3] === "arg" && tokens[i + 4] !== ".")) {
+      add(literal);
+      continue;
+    }
     if (token !== "arg" || tokens[i - 1] === ".") continue;
-    if (tokens[i + 1] === "=" && tokens[i + 2] === "=" && tokens[i + 3] === "=") {
-      const name = unquote(tokens[i + 4]);
+    if (tokens[i + 1] === "=" && tokens[i + 2] === "=") {
+      const name = unquote(tokens[i + 3] === "=" ? tokens[i + 4] : tokens[i + 3]);
       if (name !== undefined) add(name);
     }
     if (tokens[i + 1] === "." && tokens[i + 2] === "startsWith" && tokens[i + 3] === "(") {
@@ -170,9 +178,25 @@ export function readCliSource(cliSource: string) {
       if (name !== undefined && name.endsWith("=")) add(name.slice(0, -1));
     }
   }
-  // Literal membership lists are another spelling source: ["--json"].includes(arg)
-  for (const [, list] of parser.matchAll(/\[([^\]]*)\]\.includes\(arg\)/g)) {
-    for (const [, name] of (list ?? "").matchAll(/"([^"]+)"/g)) if (name) add(name);
+  // Literal membership lists: ["--json"].includes(arg). Token-aware so a
+  // computed lookup allowedValues["--timeout"].includes(arg) does not count:
+  // the opening bracket must not follow an identifier, ] or ).
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "[") continue;
+    const prev = tokens[i - 1];
+    if (prev !== undefined && (identifier.test(prev) || prev === "]" || prev === ")")) continue;
+    const names: string[] = [];
+    let j = i + 1;
+    while (j < tokens.length && tokens[j] !== "]") {
+      const name = unquote(tokens[j]);
+      if (name !== undefined) names.push(name);
+      else if (tokens[j] !== ",") { names.length = 0; break; }
+      j++;
+    }
+    if (tokens[j] === "]" && tokens[j + 1] === "." && tokens[j + 2] === "includes" &&
+        tokens[j + 3] === "(" && tokens[j + 4] === "arg" && tokens[j + 5] === ")") {
+      for (const name of names) add(name);
+    }
   }
   return { commands: [...commands].sort(), flags: [...flags].sort() };
 }
