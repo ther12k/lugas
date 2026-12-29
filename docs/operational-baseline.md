@@ -28,7 +28,11 @@ runs. It does not certify a production deployment.
 
 ## Open gaps
 
-- No long-duration soak evidence yet. The [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke) is an execution check, not a completed tier.
+- The [S15 laptop run](./reports/issues/S15-stable-dossier.md#soak-smoke)
+  passed Smoke (60 s, concurrency 8) at clean `c5cb786` on Bun 1.4.0.
+  The host was not quiet. Baseline (10 min) and release-candidate (1 h)
+  tiers have not been run. The [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
+  was an execution check, not a completed tier.
 - Performance repeatability qualification is incomplete:
   [#519 is at 0/3 counting sessions](./reports/issues/519-repeatability-s10.md).
   The soak below cannot increment that count.
