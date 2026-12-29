@@ -7,6 +7,11 @@ Demonstrates M9-004 ([ADR-0029](../../docs/okf/decisions/0029-production-hardeni
 
 ```bash
 bun run examples/production/server.ts
+```
+
+In a second terminal:
+
+```bash
 curl -si localhost:3009/api/ping | grep -iE "x-content|x-frame|referrer"   # policy headers
 curl localhost:3009/health    # 200 {"status":"ok"}
 curl localhost:3009/ready     # 200 {"status":"ready"} once init settled

@@ -9,7 +9,30 @@ tags:
 
 # Getting started
 
+## From a source checkout
+
+Use Bun **1.5.0** and run these commands from the repository root.
+
+```bash
+bun install --frozen-lockfile
+bun run examples/basic/server.ts
+```
+
+Keep the server running and open a second terminal for the request.
+
+```bash
+curl -fsS http://localhost:3000/hello
+```
+
+Expect HTTP 200 with `{"hello":"world"}`. Stop the basic server with Ctrl+C before starting another example on port 3000.
+
+1. Follow the [validation example](../examples/validation/README.md) for a valid JSON request and a `422` Problem Details response.
+2. Follow the reference app’s [typed route tree walkthrough](../examples/reference-app/README.md#typed-routetree-client). To type-check the checkout examples, run `bun run build && bun run typecheck:root` from the repository root. The build emits the declarations used by the checkout's package-name imports.
+3. Follow the [production hardening example](../examples/production/README.md) for readiness and security headers, then the reference app’s [single-binary instructions](../examples/reference-app/README.md#single-binary-bun-15---compile---aot---trim) to build and smoke-test a local executable.
+
 ## Install
+
+To use the published beta, run the install in a separate application directory.
 
 ```bash
 bun add --exact lugas@0.1.0-beta.8
@@ -46,7 +69,7 @@ bun add -d typescript@7.0.2 @types/bun@1.5.0
 }
 ```
 
-Then `bunx tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
+Use this configuration as the recommended baseline: `types` supplies the Bun globals and `lib` without "dom" avoids DOM/Bun web-type conflicts (e.g. `HeadersInit`, `BodyInit`). Run `bun x tsc --noEmit` after creating `app.ts` and `server.ts` below — in an empty directory it fails with TS18003 because there are no inputs yet. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
 
 ## Hello world
 
@@ -86,16 +109,27 @@ const server = app.serve({
 console.log(`Lugas is listening on ${server.url}`);
 ```
 
-Run it:
+Type-check, then run it:
+
+```bash
+bun x tsc --noEmit
+```
 
 ```bash
 bun run server.ts
+```
+
+In a second terminal:
+
+```bash
 curl http://localhost:3000/hello
 ```
 
 ## Validation and typed guards
 
 Lugas accepts validators that implement Standard Schema v1 (Zod, Valibot, or any conforming implementation).
+
+Run `bun add zod` in your app, then replace `app.ts` with the invoices app below.
 
 ```ts
 import {
@@ -137,6 +171,8 @@ const invoices = defineModule({
       POST: route({
         before: [authGuard],
 
+        headers: z.object({ authorization: z.string().optional() }),
+
         body: z.object({
           amount: z.number().positive(),
           currency: z.string().length(3),
@@ -176,7 +212,9 @@ Guard enrichments are merged in declaration order. A guard may either:
 
 ## End-to-end typed client
 
-Lugas exposes a browser-safe client through `lugas/client`.
+Lugas exposes a browser-safe client through `lugas/client`. Declaring `authorization` in the route's header schema lets the client send it, and the optional field lets the guard handle a missing header.
+
+Restart `bun run server.ts` with the invoices app. Save the following as `client.ts` and run `bun run client.ts` in a second terminal. The valid request returns `201`; set `amount` to `0` and rerun to see the `422` response.
 
 ```ts
 import type { AppContract } from "lugas";
@@ -186,7 +224,7 @@ import type app from "./app";
 type API = AppContract<typeof app>;
 
 const api = createClient<API>({
-  baseUrl: "https://api.example.com",
+  baseUrl: "http://localhost:3000",
 });
 
 const result = await api.post("/invoices", {
@@ -306,12 +344,13 @@ The testing package is intended for route integration tests, validation tests, g
 Inspect an application without manually tracing route composition:
 
 ```bash
-bunx lugas routes ./app.ts    # human-readable route table
-bunx lugas inspect ./app.ts   # full lugas-manifest-v1 JSON
-bunx lugas client-tree ./app.ts --out ./route-tree.generated.ts  # routeTree descriptor (unreleased)
+bun x lugas routes ./app.ts    # human-readable route table
+bun x lugas inspect ./app.ts   # full lugas-manifest-v1 JSON
 ```
 
-The manifest uses the versioned `lugas-manifest-v1` format and is intended for humans, CI checks, coding agents, documentation generators, and future OpenAPI tooling. See [`manifest-v1.md`](./manifest-v1.md).
+These commands use the CLI installed in your application. The manifest uses the versioned `lugas-manifest-v1` format and is intended for humans, CI checks, coding agents, documentation generators, and future OpenAPI tooling. See [`manifest-v1.md`](./manifest-v1.md).
+
+For the unreleased `client-tree` command, use the [CLI from a source checkout](./client.md#generate-the-descriptor-instead-of-declaring-routes-twice).
 
 ## Error handling
 

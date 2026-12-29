@@ -17,6 +17,7 @@ export default defineApp({
         "/invoices": {
           POST: route({
             before: [auth],
+            headers: z.object({ authorization: z.string().optional() }),
             body: z.object({ amount: z.number().positive(), currency: z.string().length(3) }),
             handler: (ctx) => json(201, { id: "inv_1", amount: ctx.body.amount, user: ctx.user.id }),
           }),
