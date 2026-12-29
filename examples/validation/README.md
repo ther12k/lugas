@@ -4,7 +4,11 @@ A minimal M2 proof demonstrating input validation across params, query, headers,
 
 ```bash
 bun run examples/validation/server.ts
+```
 
+In a second terminal:
+
+```bash
 # 1. Query validation (Zod)
 curl "http://localhost:3001/search?q=lugas&page=2"
 # 422 Problem on invalid query:
@@ -19,7 +23,8 @@ curl -X POST http://localhost:3001/users/42 \
   -d '{"name": "Alice", "email": "alice@example.com"}'
 
 # 415 on missing Content-Type:
-curl -i -X POST http://localhost:3001/users/42 -d '{"name": "Alice"}'
+curl -i -X POST http://localhost:3001/users/42 \
+  -H 'Content-Type:' -d '{"name": "Alice"}'
 
 # 400 on malformed JSON syntax:
 curl -i -X POST http://localhost:3001/users/42 \

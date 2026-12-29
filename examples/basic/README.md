@@ -4,6 +4,11 @@ A minimal M1 proof using the public design surface: native health response, type
 
 ```bash
 bun run examples/basic/server.ts
+```
+
+In a second terminal:
+
+```bash
 curl http://localhost:3000/health
 curl http://localhost:3000/hello
 curl http://localhost:3000/echo/42

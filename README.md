@@ -22,6 +22,8 @@
 
 Lugas uses the `beta` dist-tag for prerelease builds. Check [npm](https://www.npmjs.com/package/lugas) or [GitHub Releases](https://github.com/ther12k/lugas/releases) for the currently available version.
 
+Already have a checkout? Start with the [source checkout walkthrough](docs/getting-started.md#from-a-source-checkout) for Hello World, validation, the unreleased `routeTree()` API, and the local production examples.
+
 For published beta builds:
 
 ```bash
@@ -30,7 +32,7 @@ bun add lugas@beta
 
 On `main`, use [Bun](https://bun.sh) **1.5.0**. The stable core range is `>=1.4.0 <1.6.0` with temporary Bun 1.4 compatibility; see the [feature floors](https://github.com/ther12k/lugas/blob/main/docs/compatibility.md#feature-floors). TypeScript 7.0.2 is the verified compiler.
 
-## 30-second example
+## Hello world
 
 ```ts
 // app.ts
@@ -59,12 +61,19 @@ console.log(`Lugas is listening on ${server.url}`);
 
 ```bash
 bun run server.ts
+```
+
+In a second terminal:
+
+```bash
 curl http://localhost:3000/hello
 ```
 
 Routes stay ordinary HTTP: native `Request`, explicit statuses, real `fetch` underneath.
 
 Validation and guards compose per route; schema outputs and guard enrichments arrive typed on the handler context:
+
+Run `bun add zod` in your app, then replace `app.ts` with this version for the typed client example below.
 
 ```ts
 import { defineApp, defineModule, guard, json, route } from "lugas";
@@ -86,6 +95,7 @@ export default defineApp({
         "/invoices": {
           POST: route({
             before: [auth],
+            headers: z.object({ authorization: z.string().optional() }),
             body: z.object({ amount: z.number().positive(), currency: z.string().length(3) }),
             handler: (ctx) => json(201, { id: "inv_1", amount: ctx.body.amount, user: ctx.user.id }),
           }),
@@ -111,15 +121,18 @@ Full positioning and framework comparisons: [`docs/choosing-lugas.md`](https://g
 
 ## Typed client (`lugas/client`)
 
+Restart `bun run server.ts` with the invoices app, then save this as `client.ts` and run `bun run client.ts` in a second terminal.
+
 ```ts
 import type { AppContract } from "lugas";
 import { createClient } from "lugas/client";
 import type app from "./app";
 
-const api = createClient<AppContract<typeof app>>({ baseUrl: "https://api.example.com" });
+const api = createClient<AppContract<typeof app>>({ baseUrl: "http://localhost:3000" });
 
 const result = await api.post("/invoices", {
   body: { amount: 125, currency: "USD" },
+  headers: { authorization: "Bearer token" },
 });
 
 if (result.ok) {

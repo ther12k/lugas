@@ -25,9 +25,10 @@ A self-contained, realistic reference application built directly on this reposit
 
 ## Running
 
-Start the server (defaults to port `3000`, override with `PORT`):
+From the repository root, install dependencies and start the server (defaults to port `3000`, override with `PORT`).
 
 ```bash
+bun install --frozen-lockfile
 bun run examples/reference-app/server.ts
 ```
 
@@ -55,9 +56,21 @@ The example build refuses older Bun before invoking the compiler.
 ```bash
 bun run example:reference:aot         # -> dist-aot/lugas-reference
 bun run example:reference:aot:smoke   # spawn binary, check routes, SIGTERM
-./dist-aot/lugas-reference            # serves on 127.0.0.1:3000 by default
-PORT=4000 ./dist-aot/lugas-reference  # HOST=0.0.0.0 only if explicitly wanted
 ```
+
+Stop the source server if it is still using port 3000, then start the binary.
+
+```bash
+./dist-aot/lugas-reference
+```
+
+In a second terminal, check health on the default loopback address:
+
+```bash
+curl -fsS http://127.0.0.1:3000/health
+```
+
+Set `PORT=4000` before the binary command to use another port, and use the same port in the URL.
 
 Security defaults are unchanged in the binary: loopback bind unless
 `HOST` is set, the framework 1 MiB JSON body budget still rejects
@@ -94,7 +107,21 @@ of the guarded AOT script.
 
 ## Typed `routeTree` client
 
-`createReferenceTree(baseUrl)` builds a typed tree over a subset of the Notes API using a route descriptor generated from the app manifest (`route-tree.generated.ts`, ADR-0041; regenerate with `lugas client-tree examples/reference-app/app.ts --only /health --only /auth/register --only /notes --only /notes/:id --out examples/reference-app/route-tree.generated.ts`, drift-check with `--check`). It uses the default global `fetch` when no transport is supplied. For example, with `tree = createReferenceTree(baseUrl)`, call `tree.health.get()` or `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over a loopback HTTP socket without injecting `fetch`.
+With the source server running, use a second terminal at the repository root to call a typed route through the tree.
+
+```bash
+bun -e '
+  import { createReferenceTree } from "./examples/reference-app/client";
+  const tree = createReferenceTree("http://127.0.0.1:3000");
+  const result = await tree.health.get();
+  if (!result.ok) throw new Error(`GET /health returned ${result.status}`);
+  console.log(result.status, result.data.status);
+'
+```
+
+Expect `200 ok`. The tree uses global `fetch` by default. For a parameterized route, use `tree.notes({ id }).patch({ headers, body })`. The reference test covers health, registration, note creation/update/read, and a missing-token `401` over loopback HTTP.
+
+The app manifest supplies the committed `route-tree.generated.ts` descriptor. See the [source CLI commands](../../docs/client.md#generate-the-descriptor-instead-of-declaring-routes-twice) to regenerate it or check for drift.
 
 ## Endpoints
 

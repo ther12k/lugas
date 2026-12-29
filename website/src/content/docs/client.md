@@ -87,22 +87,24 @@ Construction throws a `routeTree():` error for malformed descriptors, including 
 
 **Availability:** unreleased (`main` only, ADR-0041); not in the beta.9 candidate or beta.8.
 
-The descriptor does not have to be authored by hand. `lugas client-tree` derives it from the app manifest — the runtime route truth captured by `defineApp()` — so each route is declared once, on the server:
+The descriptor does not have to be authored by hand. `lugas client-tree` derives it from the app manifest. Run the source CLI from the repository root after `bun install --frozen-lockfile`. This example uses the checked-in reference app.
 
 ```bash
 # Select a subset by exact path (repeatable); each path gets every
 # explicit-method verb declared for it.
-bunx lugas client-tree ./app.ts \
-  --only /health --only /notes --only /notes/:id \
-  --out ./route-tree.generated.ts
+bun run src/cli/main.ts client-tree examples/reference-app/app.ts \
+  --only /health --only /auth/register --only /notes --only /notes/:id \
+  --out examples/reference-app/route-tree.generated.ts
 
 # CI drift gate: same flags, --check instead of --out. Drift is
 # selection-scoped: a verb added to a selected path fails this until
 # regeneration; routes outside the selection intentionally do not.
-bunx lugas client-tree ./app.ts \
-  --only /health --only /notes --only /notes/:id \
-  --check ./route-tree.generated.ts
+bun run src/cli/main.ts client-tree examples/reference-app/app.ts \
+  --only /health --only /auth/register --only /notes --only /notes/:id \
+  --check examples/reference-app/route-tree.generated.ts
 ```
+
+Use your own app entry, selected paths, and output file when generating a descriptor for another app. Import the descriptor from your client file.
 
 ```ts
 import { generatedRouteTreeDescriptor } from "./route-tree.generated";
