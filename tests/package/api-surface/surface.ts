@@ -129,7 +129,7 @@ function tokenize(source: string): string[] {
   };
   while (i < source.length) {
     const rest = source.slice(i);
-    const skip = /^\s+|^\/\/[^\r\n]*/.exec(rest)?.[0];
+    const skip = /^\s+|^\/\/[^\r\n\u2028\u2029]*/.exec(rest)?.[0];
     if (skip !== undefined) { noteSkip(skip); i += skip.length; continue; }
     if (rest.startsWith("/*")) {
       const end = rest.indexOf("*/", 2);
@@ -151,7 +151,7 @@ function tokenize(source: string): string[] {
       throw new Error("ambiguous slash context in API surface scan");
     }
     if (rest.startsWith("/") && !canEnd(tokens.length - 1)) {
-      const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
+      const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n\u2028\u2029])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { push({ text: regex, kind: "literal" }); i += regex.length; continue; }
       throw new Error("unterminated regex literal in API surface scan");
     }
