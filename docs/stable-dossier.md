@@ -1,0 +1,172 @@
+---
+type: Release Dossier
+title: Stable 0.1.0 Readiness and Issue 451 Disposition
+status: draft
+tags:
+- release
+- stabilization
+- evidence
+---
+
+# Stable 0.1.0 dossier
+
+**HOLD.** This is the disposition packet for [#451](https://github.com/ther12k/lugas/issues/451),
+not a release decision. #451 stays open. No stable candidate is selected,
+no waiver is granted, and no tag, publication, dist-tag change, deployment,
+or post-stable dispatch is authorized by this packet.
+
+**Owner sign-off (GO/HOLD, exact artifact or reason for HOLD, date, and any
+approved exceptions): unsigned.** Only the owner can sign or close the gate.
+The existing HOLD and [ODR-0018 stop-rule](./owner-decisions/m9-gate-closure.md)
+remain in effect.
+
+## Candidate identity
+
+| Line | Identity and evidence |
+| --- | --- |
+| Published | As recorded in the [roadmap](./roadmap.md#release-status), npm `beta` is `0.1.0-beta.8`, published 2026-12-13 from tag `v0.1.0-beta.8` (source and attestation `1e96d14`). `latest` stays `0.1.0-beta.4`. |
+| Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json). The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
+| Reviewed `main` | S14 merge `c5cb78698eb3edd14ccb2abe23fc0ec37f5f9ebd`. [CI](https://github.com/ther12k/lugas/actions/runs/52467336508), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52467336643) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52467336567) succeeded at that SHA. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke) tested a clean source checkout of that SHA, not a packaged artifact. None of this selects or qualifies a stable candidate. |
+
+Beta.9 predates these integrated slices. Neither their evidence nor the
+source changes since beta.9 are covered by its packet.
+
+| Slice | Merge | Evidence on `main` |
+| --- | --- | --- |
+| S9 | [#534](https://github.com/ther12k/lugas/pull/534), `0d273d9` | [RC integrity](../tests/release/rc-integrity.test.ts): checks identities agree across packet artifacts. |
+| S10 | [#535](https://github.com/ther12k/lugas/pull/535), `35e44bc` | [Benchmark protocol v3](./reports/issues/519-repeatability-s10.md): CRUD persistence and SSE; no counting session. |
+| S12 | [#536](https://github.com/ther12k/lugas/pull/536), `e246bf4` | [DX clean-room](./reports/issues/457.md): source onboarding, with live and registry limitations. |
+| S13 | [#537](https://github.com/ther12k/lugas/pull/537), `04ab969` | [API freeze guard](./reports/issues/S13-api-freeze.md): source and package surface inventory, not installed-artifact qualification. |
+| S14 | [#538](https://github.com/ther12k/lugas/pull/538), `c5cb786` | [Operational baseline and soak harness](./reports/issues/S14-operational-baseline.md): 5 s/c2 local check, not a tier. |
+
+- **Option A: qualify the existing beta.9 for a separate prerelease.** Reuses
+  attested bytes and can gather feedback on the older surface, but needs its
+  remaining exact-artifact consumer, matrix and owner checks. It cannot
+  become stable `0.1.0` by moving `latest`; a dist-tag does not change the
+  version in the tarball. Cutting stable from that older source would still
+  need a new artifact, attestation and qualification, and would omit the
+  subsequent stabilization work.
+- **Option B (recommended): cut a fresh stable candidate from an
+  owner-approved `main` SHA.** Includes the integrated stabilization work,
+  at the cost of qualifying a new artifact from scratch. Requires fresh
+  attestation, clean-consumer and matrix evidence, release performance and
+  soak qualification. Preserve beta.9 unchanged and recommend superseding
+  it unpublished if the owner chooses this path. No selection is made here.
+
+## #451 acceptance mapping
+
+Prerequisites [#442](https://github.com/ther12k/lugas/issues/442) through
+[#450](https://github.com/ther12k/lugas/issues/450) are closed. That does not
+establish readiness for an unselected artifact.
+
+| Issue acceptance criterion | Status | Evidence and exact gap |
+| --- | --- | --- |
+| No unresolved critical security or correctness issue; required gates green. | not-met | The reviewed SHA has green CI and Compatibility above; the [beta.9 checklist](./releases/beta/CHECKLIST.md#owner-checks-not-provable-offline-by-the-builder--verify-before-publishing) leaves tracker and matrix checks to the owner. No candidate-specific critical-defect triage or complete stable gate record exists. Need a fresh security/correctness and beta-feedback review plus exact-candidate full verify, matrix, strict release performance and operational results. |
+| A clean consumer verifies the chosen artifact and version metadata; release provenance matches. | not-met | [#447 consumer procedure](./reports/issues/447.md) and [#516 identity binding](./reports/issues/516.md) are inputs. The [beta.9 provenance](./releases/beta/provenance.json) binds beta.9 only. Need a selected tarball installed outside the checkout, with source/dist resolution, version and runtime metadata, and source, attestation and digest matches for that artifact. |
+| Owner signs a GO/HOLD decision; publication only through the authorized process. | owner-only | The [existing HOLD](./roadmap.md#release-status) is unchanged. The stable packet is unsigned; there is no GO for an exact artifact or separate approval for tag, publish or dist-tag execution. |
+| Post-0.1.0 feature work stays blocked until stabilization closure and explicit dispatch. | met | [ODR-0018](./owner-decisions/m9-gate-closure.md) and [ODR-0019](./owner-decisions/post-010-program-adoption.md) preserve the block. #452 through #463 are open and blocked on #451 closure and explicit owner dispatch; individual prerequisites still apply. |
+
+## Open dispositions
+
+These are recommendations. A **waive-candidate** is eligible for owner
+consideration only; it is not a waiver. Any waiver must name the criterion,
+severity, user impact, owner, expiry, correction issue and safety rationale
+per the [waiver rules](./okf/delivery/release-gates.md#waivers). Critical
+security or correctness failures are not waiver candidates.
+
+| Item | Recommendation | Rationale and evidence needed to close |
+| --- | --- | --- |
+| [#451](https://github.com/ther12k/lugas/issues/451), open | must-complete | Keep HOLD until the exact stable artifact has a complete gate record and the owner records a decision. Closure is owner-only; a signed GO does not by itself execute publication. |
+| [#519 repeatability](./reports/issues/519-repeatability-s10.md), 0/3 | waive-candidate | Prefer completion. If the owner considers an exception, scope it only to the three separate-day repeatability sessions, never the candidate-bound strict release perf gate. Close #519 with three validated v3 baseline-host sessions across distinct days, each with equivalent raw control and 0 blocking failures/0 alerts. An explicit owner waiver could satisfy only the stable decision's repeatability requirement; the count and unfinished #519 work remain unchanged. Smoke does not count. |
+| [Baseline and RC soak](./operational-baseline.md#soak-plan), not run | must-complete | Laptop Smoke is only a first check. Need a 10 min Baseline pass and 1 h RC pass on the selected SHA and same Bun version, with recorded host conditions, full records, all five paths, zero errors, p99 <= 50 ms, RSS within bounds and clean drain. RC requires quiet conditions on the intended host. |
+| [#459 Bun SQL](https://github.com/ther12k/lugas/issues/459), design-only | defer | [ADR-0043](./okf/decisions/0043-structural-service-adapter-contract.md) is proposed. After stable closure, #457/#458 and owner dispatch, require accepted contract and Bun SQL conformance and lifecycle evidence. |
+| [#460 Redis/S3](https://github.com/ther12k/lugas/issues/460), design-only | defer | After stable closure, #459 and dispatch, require separately accepted Redis and S3 evidence against the [structural contract](./okf/decisions/0043-structural-service-adapter-contract.md), including ownership and disposal behavior. |
+| [#461 observability](https://github.com/ther12k/lugas/issues/461), design-only | defer | After stable closure, #460 and dispatch, require accepted [ADR-0042](./okf/decisions/0042-observability-level2.md) with redaction, exporter isolation, lifecycle and measured overhead evidence. |
+| #452 through #463 program block | defer | This work is outside stable stabilization. Unblock only with recorded #451 closure, per-issue prerequisites and explicit owner dispatch under [ODR-0019](./owner-decisions/post-010-program-adoption.md). |
+| Beta.9 publish or supersede | defer | Keep the packet unpublished and immutable now. Close the disposition with an owner record superseding it and preserving history, or separate prerelease approval after its [remaining checks](./releases/beta/CHECKLIST.md), followed by registry verification. Neither route qualifies stable. |
+| [Current matrix](./compatibility.md) | must-complete | Record all six green cells on the chosen artifact source: Linux x86-64, Linux arm64, Windows x64, each on Bun 1.4.0 and 1.5.0 for current `main`. Keep macOS untested and unclaimed per [#482](./reports/issues/482.md); don't inherit historical macOS results or use a green packet/main-only run in place of candidate evidence. |
+
+## Ordered path to GO
+
+Steps 1 through 7 make the packet signable. Steps 8 through 10 are
+owner-gated follow-through, not authorization to act now.
+
+1. **Owner, candidate scope:** Select a path and approve an exact source SHA
+   and release version. Pin the supported Bun and OS combinations. Cut from
+   a clean tree; record what is in and out of the artifact.
+2. **Release engineering, attestation and critical defects:** Recheck
+   critical security/correctness and beta feedback; run the full verification
+   and exact-source packaging rehearsal. Bind the tarball digest,
+   provenance, SBOM, source and attestation commits; finalize the strict
+   packet only after the candidate-bound release performance run in step 5.
+3. **Independent consumer, exact-artifact verification:** Install the actual
+   tarball in a clean project outside the checkout. Record source/dist
+   resolution, runtime and type checks, package, CLI and manifest versions,
+   and digest/provenance matches. Do not substitute source-only onboarding.
+4. **CI and release reviewer, compatibility:** Record all six required
+   candidate-source cells with exact OS/arch/Bun, full verify, and any
+   applicable feature floors. Reconcile the shipped support statement with
+   those runs before signing.
+5. **Performance lane and owner, repeatability and strict release gate:**
+   Obtain fresh candidate-bound v4 evidence on the quiet Oracle baseline
+   host with Bun 1.4.0 and finalize the release packet with zero blocking
+   failures, zero alerts and no deferral. Separately obtain #519's 3/3
+   counting sessions or an explicit owner waiver limited to repeatability;
+   do not record waived sessions as passes.
+6. **Operations lane, soak:** Run Smoke on the selected revision, then
+   Baseline and RC with the same candidate SHA and Bun for the longer
+   tiers, preserving failures and recording host conditions. Do not overlap
+   with benchmark qualification or borrow these laptop results for RC.
+7. **Release editor and reviewers, release notes and packet:** Bind the
+   notes to the exact artifact. Summarize stabilization changes and supported
+   versions, migration and rollback, outstanding risks and any proposed
+   exceptions; collect independent review on the exact packet. Use the
+   [changelog](../CHANGELOG.md) and [migration notes](./version-alignment.md#migration-notes),
+   especially for body limits, cookie parsing, serving defaults and opt-in
+   origin guards. Do not list unreleased `main` features as shipped without
+   checking the chosen artifact.
+8. **Owner, #451 sign-off:** Record signed GO/HOLD, exact artifact identity
+   and any explicit exception. On HOLD, leave #451 open. On GO, require
+   separate owner approval for each of tag, publish and dist-tag changes.
+9. **Owner, authorized registry execution:** Run fail-closed namespace,
+   identity and checksum preflights, then execute the approved tag and
+   exact-tarball publish/promotion plan below.
+10. **Release verifier and owner, post-publish verification:** Compare the
+    registry bytes and integrity metadata to the attestation, run the
+    exact-version install smoke, and verify both npm tags after promotion.
+    Record the outcome and any rollback. #451 closure and subsequent
+    dispatch remain explicit owner actions.
+
+## Draft dist-tag and rollback plan
+
+**Plan only.** Keep `latest` at `0.1.0-beta.4` and `beta` at
+`0.1.0-beta.8` now. On separately authorized stable publication, snapshot
+both current tags, hold `latest` until the registry artifact verifies
+(publish under an owner-approved non-default staging tag), then repoint
+`latest` to the verified `lugas@0.1.0`. Leave `beta` alone. Adapt the
+[existing checklist](./releases/beta/CHECKLIST.md#post-approval-execution-owner-only--follow-this-exact-order)
+for the chosen artifact; do not run its beta.9 commands for stable.
+
+If bytes, metadata, install behavior or a critical regression invalidate
+the promotion, stop rollout. If `latest` moved, the owner's first
+registry rollback is to repoint it to the verified preflight target
+(`0.1.0-beta.4` on the recorded state), then verify both tags. This does
+not repair lockfiles or exact pins. Use the [consumer rollback guidance](./version-alignment.md#migration-notes)
+for exact pins, lockfiles and app configuration. For a bad published
+version, notify consumers and prefer a version-specific deprecation and
+replacement guidance; a yank (unpublish) is a separate owner decision
+under [npm's unpublish policy](https://docs.npmjs.com/policies/unpublish),
+not automatic rollback. Report security issues privately via
+[SECURITY.md](../SECURITY.md).
+
+## Risks and outstanding evidence
+
+- Green source CI and a historical attestation cannot be combined into
+  artifact-specific qualification. Beta.9's thin repeat-run margins and
+  zero counting days for #519 leave cross-day stability unproven.
+- The S15 pass is a noisy-laptop loopback Smoke, not a quiet-host Baseline,
+  RC pass, production SLO, or release performance result. RSS is sampled
+  for client and server together; drain starts after requests settle.
+- No selected artifact means no final support matrix, exact-consumer
+  proof, signed approval, or verified registry bytes for stable. macOS
+  remains outside the support claim.

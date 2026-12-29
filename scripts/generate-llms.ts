@@ -24,6 +24,7 @@ const NON_GUIDE_PAGES = new Set([
   "THIRD_PARTY_NOTICES.md",
   "open-decisions.md",
   "security-test-matrix.md",
+  "stable-dossier.md",
 ]);
 
 /** One-line summaries for guide pages (order follows docs listing). */
