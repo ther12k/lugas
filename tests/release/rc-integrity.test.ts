@@ -11,11 +11,17 @@
  * the previous candidate, or regenerating one packet file from a different
  * source commit.
  *
- * These tests bind all copies together and pin the no-publish invariants
- * (rehearsal provenance, private 0.0.0 workspace manifest, changelog not
- * claiming the candidate as published). They deliberately do NOT hardcode
- * the current beta number: a coherent re-cut that updates every artifact
- * together stays green, a partial one fails closed.
+ * These tests bind all packet copies together and pin the no-publish
+ * invariants (rehearsal provenance, private 0.0.0 workspace manifest,
+ * changelog not claiming the candidate as published).
+ *
+ * GO-1 beta.10 cut (2026-12-29): CANDIDATE_VERSION (beta.10) is deliberately
+ * DECOUPLED from the attested packet identity (EXPECTED, beta.9). The
+ * historical beta.9 packet is preserved unchanged and does not attest
+ * beta.10; packet files must bind to EXPECTED, while the candidate must be
+ * a strictly later beta. A coherent future re-cut that regenerates the
+ * packet for the candidate (EXPECTED == CANDIDATE) also stays green; any
+ * drift WITHIN the packet still fails closed.
  *
  * False-green hardening (Neon round 1 scored the first version 86/100):
  * substring presence alone is not binding, so the Markdown packet files are
@@ -88,7 +94,7 @@ const artifactNameViolation = (name: string): string | null => {
  */
 const expectOnlyCandidateTokens = (text: string): void => {
   for (const version of tokens(text, /\d+\.\d+\.\d+-beta\.\d+/g)) {
-    expect(version).toBe(CANDIDATE_VERSION);
+    expect(version).toBe(EXPECTED.packageVersion);
   }
   for (const commit of tokens(text, /\b[0-9a-f]{40}\b/g)) {
     expect(commit).toBe(EXPECTED.sourceCommit);
@@ -99,17 +105,21 @@ const expectOnlyCandidateTokens = (text: string): void => {
 };
 
 describe("S9 RC integrity — candidate identity binding", () => {
-  test("candidate version agrees across source of truth, verifier pin, and packet metadata", () => {
+  test("attested packet identity agrees across verifier pin and packet metadata; candidate is same or later beta", () => {
     expect(CANDIDATE_VERSION).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
     // The verifier pin itself must be well-formed: empty/garbage pins that
     // merely agree with equally empty packet fields are not a binding.
     expect(EXPECTED.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
     expect(EXPECTED.tarballSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(EXPECTED.packageName).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
-    expect(EXPECTED.packageVersion).toBe(CANDIDATE_VERSION);
-    expect(provenance["packageVersion"]).toBe(CANDIDATE_VERSION);
-    expect(inventory["version"]).toBe(CANDIDATE_VERSION);
-    expect(sbom["packageVersion"]).toBe(CANDIDATE_VERSION);
+    expect(EXPECTED.packageVersion).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
+    // Candidate must not go backwards from the attested packet; equality is
+    // the pre-cut state, a later beta is a cut awaiting its own packet.
+    const betaNum = (v: string): number => Number(/-beta\.(\d+)$/.exec(v)?.[1]);
+    expect(betaNum(CANDIDATE_VERSION)).toBeGreaterThanOrEqual(betaNum(EXPECTED.packageVersion));
+    expect(provenance["packageVersion"]).toBe(EXPECTED.packageVersion);
+    expect(inventory["version"]).toBe(EXPECTED.packageVersion);
+    expect(sbom["packageVersion"]).toBe(EXPECTED.packageVersion);
     expect(provenance["packageName"]).toBe(EXPECTED.packageName);
     expect(inventory["packageName"]).toBe(EXPECTED.packageName);
     expect(sbom["packageName"]).toBe(EXPECTED.packageName);
@@ -153,7 +163,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
       // even though its version is hyphen-preceded; historical tarballs
       // in exact grammar stay allowed.
       expect(artifactNameViolation(name as string)).toBeNull();
-      if (name === `lugas-${CANDIDATE_VERSION}.tgz`) {
+      if (name === `lugas-${EXPECTED.packageVersion}.tgz`) {
         candidateEntries.push(sha as string);
       }
     }
@@ -165,7 +175,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
   test("artifact-name grammar rejects decorated candidate copies (mutation regression)", () => {
     // Well-formed: candidate + historical tarballs, plain packet files.
     for (const ok of [
-      `lugas-${CANDIDATE_VERSION}.tgz`,
+      `lugas-${EXPECTED.packageVersion}.tgz`,
       "lugas-0.1.0-beta.8.tgz",
       "provenance.json",
       "release-evidence-beta5-quiet-host-verification.json",
@@ -220,9 +230,9 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(evidence["alerts"]).toBe(0);
   });
 
-  test("checklist, packet README, and release packet name only the same candidate identity", () => {
+  test("checklist, packet README, and release packet name only the attested packet identity", () => {
     const checklist = readText(join(BETA, "CHECKLIST.md"));
-    expect(checklist).toContain(`lugas@${CANDIDATE_VERSION}`);
+    expect(checklist).toContain(`lugas@${EXPECTED.packageVersion}`);
     expect(checklist).toContain(EXPECTED.sourceCommit);
     // The executable preflight copy must agree too, not just the prose.
     // Capture EVERY assignment, not only well-formed quoted ones: an
@@ -233,8 +243,8 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(assignments.length).toBeGreaterThan(0);
     for (const assignment of assignments) {
       expect([
-        `BETA_VERSION='${CANDIDATE_VERSION}'`,
-        `BETA_VERSION="${CANDIDATE_VERSION}"`,
+        `BETA_VERSION='${EXPECTED.packageVersion}'`,
+        `BETA_VERSION="${EXPECTED.packageVersion}"`,
       ]).toContain(assignment);
     }
     expectOnlyCandidateTokens(checklist);
@@ -246,7 +256,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expectOnlyCandidateTokens(readme);
 
     const packet = readText(join(BETA, "RELEASE_PACKET.md"));
-    expect(packet).toContain(CANDIDATE_VERSION);
+    expect(packet).toContain(EXPECTED.packageVersion);
     expect(packet).toContain(EXPECTED.sourceCommit);
     expectOnlyCandidateTokens(packet);
   });

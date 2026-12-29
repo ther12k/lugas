@@ -33,5 +33,14 @@
  * for baseline-v4 Oracle qualification. Selecting the candidate is not
  * qualification: strict packet (0 blocking / 0 alerts, exact identities)
  * plus Dot+Gemini gate95 and a separate owner publish decision still apply.
+ *
+ * beta.10 (2026-12-29, GO-1): successor to the UNPUBLISHED beta.9, cut from
+ * main 1d66515b5c74dcba5de2c3fda7dd7ed5da641862 (S24 soak preflight merge
+ * #548). The attested beta.9 packet in docs/releases/beta/ is preserved
+ * unchanged as historical evidence; it does not attest beta.10. Selecting
+ * beta.10 is not qualification or publication: isolated rehearsal, soak,
+ * strict candidate-bound perf, consumer/matrix evidence, gate95 review, and
+ * separate owner GO-2 (tag/publish) / GO-3 (dist-tag) decisions still apply.
+ * Publish/tag/dist-tag remain HOLD.
  */
-export const CANDIDATE_VERSION = "0.1.0-beta.9";
+export const CANDIDATE_VERSION = "0.1.0-beta.10";
