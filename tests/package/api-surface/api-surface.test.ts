@@ -91,14 +91,16 @@ test("regex literals cannot hide later type exports or wildcard rejection", () =
     .toEqual(["N"]);
   expect(readExports("const input = \"\"; if (input) /=[{]/.test(input); export type Hidden = string; if (input) /=[}]/.test(input);", "fixture.ts").types)
     .toEqual(["Hidden"]);
-  expect(readExports("const input = \"\"; if (input) {} /=[{]/.test(input); export type Hidden2 = string; if (input) {} /=[}]/.test(input);", "fixture.ts").types)
-    .toEqual(["Hidden2"]);
+  expect(() => readExports("const input = \"\"; if (input) {} /=[{]/.test(input); export type Hidden2 = string;", "fixture.ts"))
+    .toThrow("ambiguous slash");
   expect(readExports("const o = { v: 8 }; const q = o.v / 2; // half\n export type Q2 = typeof q;", "fixture.ts").types)
     .toEqual(["Q2"]);
-  expect(readExports("const input = \"\"; if (input) {} else {} /=[{]/.test(input); export type Hidden3 = string; if (input) {} else {} /=[}]/.test(input);", "fixture.ts").types)
-    .toEqual(["Hidden3"]);
+  expect(() => readExports("const input = \"\"; if (input) {} else {} /=[{]/.test(input); export type Hidden3 = string;", "fixture.ts"))
+    .toThrow("ambiguous slash");
   expect(() => readExports("const input = \"\"; if (input) {} else {} /=[{]/.test(input); export type * from \"./other\"; if (input) {} else {} /=[}]/.test(input);", "fixture.ts"))
-    .toThrow("wildcard re-exports can hide type-only names");
+    .toThrow("ambiguous slash");
+  expect(() => readExports("interface A<T = Array<string>> {}\n/=[{]/.test(\"\");\nexport type Hidden = string;", "fixture.ts"))
+    .toThrow("ambiguous slash");
   // Fail closed: unbalanced lexical state throws instead of hiding exports.
   expect(() => readExports("const p = /\\{/; export type Hidden = string;", "fixture.ts")).not.toThrow();
   expect(() => readExports("function f() { export type Hidden = string;", "fixture.ts"))

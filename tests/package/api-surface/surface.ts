@@ -98,9 +98,12 @@ function tokenize(source: string): string[] {
             !["else", "do"].includes(prev.text))),
       );
     } else if (token.text === "}") {
-      const object = braceObject.pop() ?? false;
-      if (object === "ambiguous") token.ambiguous = true;
-      else token.endsExpr = object;
+      braceObject.pop();
+      // Conservative: object-vs-block brace classification has too many
+      // lexical corners (label/case colon, nested generics >>, ...).
+      // A slash directly after "}" is rejected rather than guessed;
+      // entrypoint/CLI sources contain no such division.
+      token.ambiguous = true;
     }
     tokens.push(token);
   };
