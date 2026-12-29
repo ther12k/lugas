@@ -5,7 +5,7 @@
  * and publication command — WITHOUT publishing. Stages a versioned copy of
  * the package in a temp directory, packs it, installs the tarball into three
  * real consumers (server, browser-bundled client, testing/CLI), and emits
- * release artifacts into docs/releases/beta/:
+ * release artifacts into docs/releases/beta/ or an isolated output directory:
  *
  *   lugas-<version>.tgz      exact packed beta tarball (staged copy)
  *   SHA256SUMS               sha256 manifest of all artifacts
@@ -13,10 +13,12 @@
  *   provenance.json          build provenance statement
  *   inventory.json           final file inventory of the tarball
  *
- * The publication command is documented in the output but NEVER executed.
+ * Only the attested output documents the publication command; the real
+ * command is NEVER executed.
  * Real publication requires explicit owner approval (M6-010/M6-GATE).
  *
- * Usage: bun run release:package:rehearse
+ * Usage: bun run release:package:rehearse [--out-dir <outside>] [--overwrite-attested-packet]
+ * Usage or output guard refusal exits 2 without staging or writing.
  */
 import { createHash } from "node:crypto";
 // (createHash used for the machine-readable rehearsal result, M6R5)
@@ -24,27 +26,37 @@ import { execSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
-const ROOT = resolve(import.meta.dir, "../..");
-const OUT_DIR = resolve(ROOT, "docs", "releases", "beta");
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
+import {
+  ATTESTED_PACKET_MARKERS,
+  decideRehearsalOutDir,
+  findAttestedPacketMarker,
+  parseRehearsalArgs,
+  PROVENANCE_NAME,
+  REHEARSAL_OUTPUT_NAMES,
+} from "./rehearsal-guard";
 
+const ROOT = resolve(import.meta.dir, "../..");
+const ATTESTED_PACKET_DIR = resolve(ROOT, "docs", "releases", "beta");
 const BETA_VERSION = CANDIDATE_VERSION;
+const TARBALL_NAME = `lugas-${BETA_VERSION}.tgz`;
+const ARTIFACT_NAMES = [TARBALL_NAME, "inventory.json", "sbom.json", PROVENANCE_NAME];
+const REHEARSAL_RESULT_NAME = "package-rehearsal.json";
 
 type CheckResult = { name: string; ok: boolean; detail: string };
 const results: CheckResult[] = [];
-// M6R5: rehearsal result is machine-readable and consumed by the packet builder.
-const REHEARSAL_RESULT_PATH = resolve(ROOT, "docs", "releases", "beta", "package-rehearsal.json");
 
 function check(name: string, ok: boolean, detail: string): void {
   results.push({ name, ok, detail });
@@ -69,8 +81,86 @@ function run(cmd: string, cwd: string): { code: number; stdout: string; stderr: 
   }
 }
 
+// Resolve existing ancestors even when the destination does not exist yet.
+function resolveOutputPath(path: string): string {
+  if (lstatSync(path, { throwIfNoEntry: false })) return realpathSync(path);
+  const parent = dirname(path);
+  if (parent === path) throw new Error(`Cannot resolve output path ${path}.`);
+  return join(resolveOutputPath(parent), basename(path));
+}
+
+function inspectOutputEntries(outDir: string) {
+  // Shared output entries could redirect writes even in an external directory.
+  const canonicalEntries: string[] = [];
+  let provenanceText: string | null = null;
+  for (const name of [TARBALL_NAME, ...REHEARSAL_OUTPUT_NAMES]) {
+    const path = join(outDir, name);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (!info.isFile() || info.nlink !== 1) {
+      throw new Error(`Output entry ${path} is not an unshared regular file.`);
+    }
+    canonicalEntries.push(name);
+    if (name === PROVENANCE_NAME) provenanceText = readFileSync(path, "utf8");
+  }
+  return { canonicalEntries, provenanceText };
+}
+
+function prepareRehearsal(argv: string[]) {
+  const args = parseRehearsalArgs(argv);
+  const requested = resolve(args.outDir ?? ATTESTED_PACKET_DIR);
+  const commit = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim();
+  const facts = {
+    headCommit: commit,
+    candidateVersion: BETA_VERSION,
+    overwriteAttestedPacket: args.overwriteAttestedPacket,
+  };
+  const uncheckedEntries = { attestedPacketMarker: null, outDirEntries: [], provenanceText: null };
+  const requestedDecision = decideRehearsalOutDir({
+    ...facts, repoRoot: ROOT, outDir: requested,
+    attestedPacketDir: ATTESTED_PACKET_DIR, ...uncheckedEntries,
+  });
+  if (!requestedDecision.ok) throw new Error(requestedDecision.reason);
+
+  const repoRoot = realpathSync(ROOT);
+  const attestedPacketDir = join(repoRoot, "docs", "releases", "beta");
+  const outDir = resolveOutputPath(requested);
+  const attested = relative(attestedPacketDir, outDir) === "";
+  if (attested !== (relative(ATTESTED_PACKET_DIR, requested) === "")) {
+    throw new Error(`Output directory ${requested} resolves to ${outDir} across the attested packet boundary.`);
+  }
+  const destination = { ...facts, repoRoot, outDir, attestedPacketDir };
+  const locationDecision = decideRehearsalOutDir({ ...destination, ...uncheckedEntries });
+  if (!locationDecision.ok) throw new Error(locationDecision.reason);
+
+  const outDirEntries = lstatSync(outDir, { throwIfNoEntry: false }) ? readdirSync(outDir) : [];
+  const attestedPacketMarker = attested
+    ? null
+    : findAttestedPacketMarker(outDirEntries)
+      ?? ATTESTED_PACKET_MARKERS.find((name) => lstatSync(join(outDir, name), { throwIfNoEntry: false }))
+      ?? null;
+  const { canonicalEntries, provenanceText } = attestedPacketMarker === null
+    ? inspectOutputEntries(outDir)
+    : { canonicalEntries: [], provenanceText: null };
+  const decision = decideRehearsalOutDir({
+    ...destination,
+    attestedPacketMarker,
+    outDirEntries: [...outDirEntries, ...canonicalEntries],
+    provenanceText,
+  });
+  if (!decision.ok) throw new Error(decision.reason);
+  return { outDir, attested, commit };
+}
+
 async function main(): Promise<void> {
-  if (!existsSync(OUT_DIR)) mkdirSync(OUT_DIR, { recursive: true });
+  let output: ReturnType<typeof prepareRehearsal>;
+  try {
+    output = prepareRehearsal(process.argv.slice(2));
+  } catch (error) {
+    console.error(`Rehearsal refused: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+  const { outDir, attested, commit } = output;
 
   // ------------------------------------------------------------------
   // Stage 0: candidate integrity (#284). The candidate is the COMMITTED
@@ -82,17 +172,17 @@ async function main(): Promise<void> {
   const porcelain =
     statusProc.exitCode === 0 ? new TextDecoder().decode(statusProc.stdout).trim() : "<git failed>";
   check("candidate worktree is clean", porcelain === "", porcelain === "" ? "no uncommitted changes" : porcelain.split("\n").slice(0, 5).join(" | "));
+  if (porcelain !== "") process.exit(1);
+  mkdirSync(outDir, { recursive: true });
 
   // ------------------------------------------------------------------
-  // Stage 1: versioned staging copy built from git archive of HEAD (#284)
-  // so provenance can honestly bind to committed contents only.
+  // Stage 1: stage the same committed tree the guard approved (#284).
   // ------------------------------------------------------------------
   const stage = mkdtempSync(join(tmpdir(), "lugas-beta-stage-"));
   const stagePkg = join(stage, "package");
   mkdirSync(stagePkg, { recursive: true });
-  if (porcelain !== "") process.exit(1);
-  const archive = run("git archive HEAD | tar -x -C " + JSON.stringify(stagePkg), ROOT);
-  check("staged from committed git tree (git archive HEAD)", archive.code === 0, archive.code === 0 ? "tracked files only" : archive.stderr.slice(0, 200));
+  const archive = run(`git archive ${commit} | tar -x -C ` + JSON.stringify(stagePkg), ROOT);
+  check("staged from committed git tree (git archive)", archive.code === 0, archive.code === 0 ? "tracked files only" : archive.stderr.slice(0, 200));
   if (archive.code !== 0) process.exit(1);
   const pkgJsonPath = join(stagePkg, "package.json");
   type StagedPkg = {
@@ -210,6 +300,7 @@ async function main(): Promise<void> {
   if (pack.code !== 0) process.exit(1);
   const packOut = JSON.parse(pack.stdout) as Array<{ filename: string; files: Array<{ path: string }> }>;
   const tgzName = packOut[0]!.filename;
+  if (tgzName !== TARBALL_NAME) throw new Error(`Expected packed filename ${TARBALL_NAME}, got ${tgzName}.`);
   const entryCount = packOut[0]!.files.length;
 
   // ------------------------------------------------------------------
@@ -446,25 +537,25 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   );
 
   // ------------------------------------------------------------------
-  // Stage 3b: publication validation (#278) — the EXACT command that ships
-  // in the report is executed with --dry-run (non-publishing). The final
-  // real command differs ONLY by removing --dry-run.
+  // Stage 3b: validate publish metadata using --dry-run only (#278).
+  // Isolated rehearsals do not print a publication command.
   // ------------------------------------------------------------------
   const npmVersion = run("npm --version", stagePkg).stdout.trim();
   const publishDry = run(
     `npm publish ${JSON.stringify(tgzSource)} --dry-run --access public --tag beta`,
     stagePkg,
   );
+  const publishCommandDryRunValidated = publishDry.code === 0;
   check(
     "exact publish command passes --dry-run validation (--tag beta)",
-    publishDry.code === 0,
-    publishDry.code === 0 ? `npm ${npmVersion} accepted candidate; tag=beta access=public` : publishDry.stderr.slice(0, 300),
+    publishCommandDryRunValidated,
+    publishCommandDryRunValidated ? `npm ${npmVersion} accepted candidate; tag=beta access=public` : publishDry.stderr.slice(0, 300),
   );
 
   // ------------------------------------------------------------------
   // Stage 4: artifacts — checksums, SBOM, provenance, inventory.
   // ------------------------------------------------------------------
-  const tgzOut = join(OUT_DIR, tgzName);
+  const tgzOut = join(outDir, tgzName);
   rmSync(tgzOut, { force: true });
   cpSync(tgzSource, tgzOut);
 
@@ -486,7 +577,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     ],
     generatedAt: new Date().toISOString(),
   };
-  writeFileSync(join(OUT_DIR, "inventory.json"), JSON.stringify(inventory, null, 2));
+  writeFileSync(join(outDir, "inventory.json"), JSON.stringify(inventory, null, 2));
 
   // SBOM derived FROM STAGED METADATA (#285) — never hardcoded results.
   const prodDeps = [
@@ -494,7 +585,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     ...Object.keys(pkg.optionalDependencies ?? {}),
     ...Object.keys(pkg.peerDependencies ?? {}),
   ].sort();
-  writeFileSync(join(OUT_DIR, "sbom.json"), JSON.stringify({
+  writeFileSync(join(outDir, "sbom.json"), JSON.stringify({
     format: "lugas-sbom-v0",
     generatedAt: new Date().toISOString(),
     packageName: pkg.name,
@@ -515,8 +606,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     zeroProductionRuntimeDependency: prodDeps.length === 0,
   }, null, 2));
 
-  const commit = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim();
-  const treeHash = execSync("git rev-parse HEAD^{tree}", { cwd: ROOT, encoding: "utf8" }).trim();
+  const treeHash = execSync(`git rev-parse ${commit}^{tree}`, { cwd: ROOT, encoding: "utf8" }).trim();
   const provenance = {
     format: "lugas-provenance-v1",
     statementType: "https://lugasjs.dev/statements/rehearsal/v0",
@@ -524,24 +614,25 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     packageVersion: BETA_VERSION,
     sourceCommit: commit,
     gitTreeHash: treeHash,
-    stagingMethod: "git archive HEAD (tracked files only; dirty worktree refused)",
+    stagingMethod: "git archive of preflight HEAD (tracked files only; dirty worktree refused)",
     bunVersion: Bun.version,
     npmVersion,
     platform: `${process.platform}-${process.arch}`,
     generatedAt: new Date().toISOString(),
     publishedToRegistry: false,
-    publishCommandDryRunValidated: true,
-    note: "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run.",
+    publishCommandDryRunValidated,
+    note: publishCommandDryRunValidated
+      ? "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run."
+      : "REHEARSAL ONLY — no registry publication occurred; publish dry-run validation failed. Real publish requires owner approval (M6-010 / M6-GATE).",
   };
-  writeFileSync(join(OUT_DIR, "provenance.json"), JSON.stringify(provenance, null, 2));
+  writeFileSync(join(outDir, PROVENANCE_NAME), JSON.stringify(provenance, null, 2));
 
-  const artifactNames = [tgzName, "inventory.json", "sbom.json", "provenance.json"];
-  const sums = artifactNames.map((name) => `${sha256File(join(OUT_DIR, name))}  ${name}`);
-  writeFileSync(join(OUT_DIR, "SHA256SUMS"), sums.sort().join("\n") + "\n");
+  const sums = ARTIFACT_NAMES.map((name) => `${sha256File(join(outDir, name))}  ${name}`);
+  writeFileSync(join(outDir, "SHA256SUMS"), sums.sort().join("\n") + "\n");
 
-  check("checksums emitted", sums.length === 4, `${OUT_DIR}/SHA256SUMS`);
-  check("SBOM shows zero production deps (derived)", prodDeps.length === 0, `${OUT_DIR}/sbom.json (derived from staged metadata)`);
-  check("provenance statement marked unpublished", provenance.publishedToRegistry === false, `${OUT_DIR}/provenance.json`);
+  check("checksums emitted", sums.length === 4, `${outDir}/SHA256SUMS`);
+  check("SBOM shows zero production deps (derived)", prodDeps.length === 0, `${outDir}/sbom.json (derived from staged metadata)`);
+  check("provenance statement marked unpublished", provenance.publishedToRegistry === false, `${outDir}/provenance.json`);
   check("tarball inventory recorded", inventory.files.length === entryCount, `${inventory.files.length} entries`);
   check("browser artifact present in packed tarball", inventory.files.includes(ARTIFACT_PACKAGE_PATH), ARTIFACT_PACKAGE_PATH);
 
@@ -566,27 +657,31 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   const failed = results.filter((r) => !r.ok);
   const summary = {
     format: "lugas-package-rehearsal-v1",
-    packageSourceCommit: execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim(),
+    packageSourceCommit: commit,
     tarballSha256: createHash("sha256").update(readFileSync(tgzOut)).digest("hex"),
     checksPassed: results.length - failed.length,
     checksTotal: results.length,
     entryCount,
     noticePresent: results.some((r) => r.name.startsWith("NOTICE") && r.ok),
     licensePresent: results.some((r) => r.name.startsWith("license") && r.ok),
-    dryRunPublishPassed: results.some((r) => r.name.includes("dry-run") && r.ok),
+    dryRunPublishPassed: publishCommandDryRunValidated,
     generatedAt: new Date().toISOString(),
   };
-  mkdirSync(resolve(ROOT, "docs", "releases", "beta"), { recursive: true });
-  writeFileSync(REHEARSAL_RESULT_PATH, JSON.stringify(summary, null, 2) + "\n");
+  const resultPath = join(outDir, REHEARSAL_RESULT_NAME);
+  writeFileSync(resultPath, JSON.stringify(summary, null, 2) + "\n");
 
   console.log(`\n=== Rehearsal summary: ${results.length - failed.length}/${results.length} checks passed ===`);
-  console.log(`Rehearsal result written to docs/releases/beta/package-rehearsal.json`);
+  console.log(`Rehearsal result written to ${resultPath}`);
 
-  console.log(`
+  if (attested) {
+    console.log(`
 Publication command (DOCUMENTED, NOT EXECUTED):
-    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # = validated dry-run minus --dry-run; requires owner approval
+    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # ${publishCommandDryRunValidated ? "= validated dry-run minus --dry-run" : "dry-run validation failed"}; requires owner approval`);
+  } else {
+    console.log(`Isolated rehearsal at ${outDir}; no publish command for this directory.`);
+  }
 
-Artifacts written to docs/releases/beta/: ${artifactNames.join(", ")}`);
+  console.log(`Artifacts written to ${outDir}: ${ARTIFACT_NAMES.join(", ")}`);
 
   rmSync(stage, { recursive: true, force: true });
 
