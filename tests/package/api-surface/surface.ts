@@ -43,7 +43,7 @@ function tokenize(source: string): string[] {
     if (skip !== undefined) { i += skip.length; continue; }
     const quoted = /^"(?:\\.|[^"\\])*"|^'(?:\\.|[^'\\])*'|^`(?:\\.|[^`\\])*`/.exec(rest)?.[0];
     if (quoted !== undefined) { tokens.push(quoted); i += quoted.length; continue; }
-    if (rest.startsWith("/") && regexPrefix.has(tokens.at(-1) ?? ";")) {
+    if (rest.startsWith("/") && regexPrefix.has(tokens.at(-1) ?? ";") && tokens.at(-2) !== ".") {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { tokens.push(regex); i += regex.length; continue; }
     }
