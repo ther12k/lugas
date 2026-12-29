@@ -37,7 +37,15 @@ runs. It does not certify a production deployment.
   The later [S24 preflight](./reports/issues/S24-soak-preflight.md)
   met the 10 min and 1 h measurement thresholds at clean `15c2ab3`
   on Bun 1.4.0. The host was not quiet, so neither tier qualified.
-  The 1 h tier still requires quiet conditions on the intended host.
+  [S26](./reports/issues/S26-beta10-quiet-soak.md) passed local Smoke
+  and met the measurement thresholds for all three runs at the beta.10
+  integration merge `9894bc6` on Bun 1.4.0. Competing activity during Baseline
+  prevented tier qualification; RC lacked a qualified Baseline and
+  a documented quiet hour. Still need an uncontended Baseline and
+  a quiet RC on the intended host, on the same selected SHA and Bun
+  version. Publish, tag and dist-tag remain on HOLD (separate GO-2
+  and GO-3 decisions); [#451](https://github.com/ther12k/lugas/issues/451)
+  remains unsigned.
   The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke)
   at `c5cb786` is historical; the [S14 laptop check](./reports/issues/S14-operational-baseline.md#local-smoke)
   was an execution check, not a completed tier.
