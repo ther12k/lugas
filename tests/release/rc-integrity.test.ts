@@ -11,11 +11,17 @@
  * the previous candidate, or regenerating one packet file from a different
  * source commit.
  *
- * These tests bind all copies together and pin the no-publish invariants
- * (rehearsal provenance, private 0.0.0 workspace manifest, changelog not
- * claiming the candidate as published). They deliberately do NOT hardcode
- * the current beta number: a coherent re-cut that updates every artifact
- * together stays green, a partial one fails closed.
+ * These tests bind all packet copies together and pin the no-publish
+ * invariants (rehearsal provenance, private 0.0.0 workspace manifest,
+ * changelog not claiming the candidate as published).
+ *
+ * GO-1 beta.10 cut (2026-12-29): CANDIDATE_VERSION (beta.10) is deliberately
+ * DECOUPLED from the attested packet identity (EXPECTED, beta.9). The
+ * historical beta.9 packet is preserved unchanged and does not attest
+ * beta.10; packet files must bind to EXPECTED, while the candidate must be
+ * a strictly later beta. A future packet regeneration for the candidate
+ * must update this fence in that same reviewed change; any drift WITHIN
+ * the packet still fails closed.
  *
  * False-green hardening (Neon round 1 scored the first version 86/100):
  * substring presence alone is not binding, so the Markdown packet files are
@@ -88,7 +94,7 @@ const artifactNameViolation = (name: string): string | null => {
  */
 const expectOnlyCandidateTokens = (text: string): void => {
   for (const version of tokens(text, /\d+\.\d+\.\d+-beta\.\d+/g)) {
-    expect(version).toBe(CANDIDATE_VERSION);
+    expect(version).toBe(EXPECTED.packageVersion);
   }
   for (const commit of tokens(text, /\b[0-9a-f]{40}\b/g)) {
     expect(commit).toBe(EXPECTED.sourceCommit);
@@ -98,18 +104,56 @@ const expectOnlyCandidateTokens = (text: string): void => {
   }
 };
 
+/**
+ * Canonical beta-version ordering (Dot R1 P2 + Astra R1 P1): compare the
+ * whole core version first, then the beta ordinal. Leading-zero components
+ * are noncanonical and rejected so "beta.010" cannot alias beta.10.
+ * Returns -1/0/1, or null for a noncanonical version.
+ */
+const parseBeta = (v: string): [number, number, number, number] | null => {
+  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.exec(v);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
+};
+const compareBeta = (a: string, b: string): number | null => {
+  const pa = parseBeta(a);
+  const pb = parseBeta(b);
+  if (!pa || !pb) return null;
+  for (let i = 0; i < 4; i++) {
+    if (pa[i] !== pb[i]) return (pa[i] as number) > (pb[i] as number) ? 1 : -1;
+  }
+  return 0;
+};
+
 describe("S9 RC integrity — candidate identity binding", () => {
-  test("candidate version agrees across source of truth, verifier pin, and packet metadata", () => {
+  test("attested packet identity agrees across verifier pin and packet metadata; candidate is strictly later beta", () => {
     expect(CANDIDATE_VERSION).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
     // The verifier pin itself must be well-formed: empty/garbage pins that
     // merely agree with equally empty packet fields are not a binding.
     expect(EXPECTED.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
     expect(EXPECTED.tarballSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(EXPECTED.packageName).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
-    expect(EXPECTED.packageVersion).toBe(CANDIDATE_VERSION);
-    expect(provenance["packageVersion"]).toBe(CANDIDATE_VERSION);
-    expect(inventory["version"]).toBe(CANDIDATE_VERSION);
-    expect(sbom["packageVersion"]).toBe(CANDIDATE_VERSION);
+    expect(EXPECTED.packageVersion).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
+    // GO-1 selected a successor candidate awaiting its own packet, so the
+    // candidate must be STRICTLY later than the attested packet (Astra R1
+    // P1: equality would let a silent revert to the attested version pass
+    // after selection). When a future packet is regenerated for the
+    // candidate, this fence is updated in that same reviewed change.
+    expect(compareBeta(CANDIDATE_VERSION, EXPECTED.packageVersion)).toBe(1);
+    // Regression table: later beta/core pass; same pin, lower core, lower
+    // ordinal, and noncanonical forms fail closed.
+    for (const ok of ["0.1.0-beta.10", "0.1.1-beta.1", "0.2.0-beta.1", "1.0.0-beta.1"]) {
+      expect(compareBeta(ok, "0.1.0-beta.9")).toBe(1);
+    }
+    expect(compareBeta("0.1.0-beta.9", "0.1.0-beta.9")).toBe(0);
+    for (const bad of ["0.0.9-beta.99", "0.1.0-beta.8", "0.0.0-beta.10"]) {
+      expect(compareBeta(bad, "0.1.0-beta.9")).toBe(-1);
+    }
+    for (const bad of ["0.1.0-beta.010", "00.1.0-beta.10", "0.1.0-beta.10.1", "0.1.0"]) {
+      expect(compareBeta(bad, "0.1.0-beta.9")).toBeNull();
+    }
+    expect(provenance["packageVersion"]).toBe(EXPECTED.packageVersion);
+    expect(inventory["version"]).toBe(EXPECTED.packageVersion);
+    expect(sbom["packageVersion"]).toBe(EXPECTED.packageVersion);
     expect(provenance["packageName"]).toBe(EXPECTED.packageName);
     expect(inventory["packageName"]).toBe(EXPECTED.packageName);
     expect(sbom["packageName"]).toBe(EXPECTED.packageName);
@@ -153,8 +197,18 @@ describe("S9 RC integrity — candidate identity binding", () => {
       // even though its version is hyphen-preceded; historical tarballs
       // in exact grammar stay allowed.
       expect(artifactNameViolation(name as string)).toBeNull();
-      if (name === `lugas-${CANDIDATE_VERSION}.tgz`) {
+      if (name === `lugas-${EXPECTED.packageVersion}.tgz`) {
         candidateEntries.push(sha as string);
+      }
+      // Astra R1 P1: the historical manifest must not gain a tarball newer
+      // than the attested packet (e.g. appending the beta.10 rehearsal
+      // entry would silently extend the attested set). Historical entries
+      // at or below the attested version remain allowed.
+      const tarballVersion = /^lugas-(\d+\.\d+\.\d+-beta\.\d+)\.tgz$/.exec(name as string)?.[1];
+      if (tarballVersion !== undefined) {
+        const cmp = compareBeta(tarballVersion, EXPECTED.packageVersion);
+        expect(cmp).not.toBeNull();
+        expect(cmp as number).toBeLessThanOrEqual(0);
       }
     }
     expect(new Set(names).size).toBe(names.length);
@@ -165,7 +219,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
   test("artifact-name grammar rejects decorated candidate copies (mutation regression)", () => {
     // Well-formed: candidate + historical tarballs, plain packet files.
     for (const ok of [
-      `lugas-${CANDIDATE_VERSION}.tgz`,
+      `lugas-${EXPECTED.packageVersion}.tgz`,
       "lugas-0.1.0-beta.8.tgz",
       "provenance.json",
       "release-evidence-beta5-quiet-host-verification.json",
@@ -220,9 +274,9 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(evidence["alerts"]).toBe(0);
   });
 
-  test("checklist, packet README, and release packet name only the same candidate identity", () => {
+  test("checklist, packet README, and release packet name only the attested packet identity", () => {
     const checklist = readText(join(BETA, "CHECKLIST.md"));
-    expect(checklist).toContain(`lugas@${CANDIDATE_VERSION}`);
+    expect(checklist).toContain(`lugas@${EXPECTED.packageVersion}`);
     expect(checklist).toContain(EXPECTED.sourceCommit);
     // The executable preflight copy must agree too, not just the prose.
     // Capture EVERY assignment, not only well-formed quoted ones: an
@@ -233,8 +287,8 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(assignments.length).toBeGreaterThan(0);
     for (const assignment of assignments) {
       expect([
-        `BETA_VERSION='${CANDIDATE_VERSION}'`,
-        `BETA_VERSION="${CANDIDATE_VERSION}"`,
+        `BETA_VERSION='${EXPECTED.packageVersion}'`,
+        `BETA_VERSION="${EXPECTED.packageVersion}"`,
       ]).toContain(assignment);
     }
     expectOnlyCandidateTokens(checklist);
@@ -246,7 +300,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expectOnlyCandidateTokens(readme);
 
     const packet = readText(join(BETA, "RELEASE_PACKET.md"));
-    expect(packet).toContain(CANDIDATE_VERSION);
+    expect(packet).toContain(EXPECTED.packageVersion);
     expect(packet).toContain(EXPECTED.sourceCommit);
     expectOnlyCandidateTokens(packet);
   });
@@ -280,7 +334,7 @@ describe("S9 RC integrity — candidate identity binding", () => {
         heading,
         /(?<![0-9A-Za-z.-])\d+\.\d+\.\d+-beta\.\d+(?![0-9A-Za-z.-])/g,
       );
-      if (versions.includes(CANDIDATE_VERSION)) {
+      if (versions.includes(CANDIDATE_VERSION) || versions.includes(EXPECTED.packageVersion)) {
         expect(heading).not.toMatch(/(?<!un)\bpublished\b/i);
         expect(heading).toMatch(/\b(?:unpublished|attested|unreleased)\b/i);
       }

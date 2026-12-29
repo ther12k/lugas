@@ -3,6 +3,9 @@
  * Fail-closed: provenance, release evidence, and (when supplied) the actual
  * tarball bytes must agree on source commit, version, and sha256.
  * Rehearsal provenance is NOT registry attestation; publish stays owner-gated.
+ * EXPECTED pins the ATTESTED historical beta.9 packet, deliberately distinct
+ * from CANDIDATE_VERSION (beta.10 since GO-1 2026-12-29): bumping the
+ * candidate must not rewrite or re-attest the preserved beta.9 bytes.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
