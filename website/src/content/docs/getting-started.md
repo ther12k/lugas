@@ -62,7 +62,7 @@ bun add -d typescript@7.0.2 @types/bun@1.5.0
 }
 ```
 
-Then run `bun x tsc --noEmit`. Omitting either setting fails *inside the installed Lugas sources* (e.g. `Bun.HeadersInit` vs the DOM `HeadersInit`, `Uint8Array` vs `BodyInit`) — that is a lib conflict, not a bug in your app. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
+Use this configuration as the recommended baseline: `types` supplies the Bun globals and `lib` without "dom" avoids DOM/Bun web-type conflicts (e.g. `HeadersInit`, `BodyInit`). Run `bun x tsc --noEmit` after creating `app.ts` and `server.ts` below — in an empty directory it fails with TS18003 because there are no inputs yet. For `main`, the verified types pin is `@types/bun@1.5.0`; it describes the primary runtime and does not enable missing APIs on Bun 1.4.
 
 ## Hello world
 
@@ -102,7 +102,11 @@ const server = app.serve({
 console.log(`Lugas is listening on ${server.url}`);
 ```
 
-Run it:
+Type-check, then run it:
+
+```bash
+bun x tsc --noEmit
+```
 
 ```bash
 bun run server.ts
