@@ -115,8 +115,32 @@ describe("S9 RC integrity — candidate identity binding", () => {
     expect(EXPECTED.packageVersion).toMatch(/^\d+\.\d+\.\d+-beta\.\d+$/);
     // Candidate must not go backwards from the attested packet; equality is
     // the pre-cut state, a later beta is a cut awaiting its own packet.
-    const betaNum = (v: string): number => Number(/-beta\.(\d+)$/.exec(v)?.[1]);
-    expect(betaNum(CANDIDATE_VERSION)).toBeGreaterThanOrEqual(betaNum(EXPECTED.packageVersion));
+    // Full ordering (Dot R1 P2): compare the whole core version first, then
+    // the beta ordinal — suffix-only comparison would accept a lower core
+    // with a higher beta suffix. Canonical numeric form only: leading-zero
+    // components are rejected so "beta.010" cannot alias beta.10.
+    const parseBeta = (v: string): [number, number, number, number] | null => {
+      const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)$/.exec(v);
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
+    };
+    const candidateNotBeforeAttested = (candidate: string, attested: string): boolean => {
+      const c = parseBeta(candidate);
+      const a = parseBeta(attested);
+      if (!c || !a) return false;
+      for (let i = 0; i < 4; i++) {
+        if (c[i] !== a[i]) return (c[i] as number) > (a[i] as number);
+      }
+      return true;
+    };
+    expect(candidateNotBeforeAttested(CANDIDATE_VERSION, EXPECTED.packageVersion)).toBe(true);
+    // Regression table: same pin and later beta/core pass; lower core,
+    // lower ordinal, and noncanonical forms fail closed.
+    for (const ok of ["0.1.0-beta.9", "0.1.0-beta.10", "0.1.1-beta.1", "0.2.0-beta.1", "1.0.0-beta.1"]) {
+      expect(candidateNotBeforeAttested(ok, "0.1.0-beta.9")).toBe(true);
+    }
+    for (const bad of ["0.0.9-beta.99", "0.1.0-beta.8", "0.0.0-beta.10", "0.1.0-beta.010", "00.1.0-beta.10", "0.1.0-beta.10.1", "0.1.0"]) {
+      expect(candidateNotBeforeAttested(bad, "0.1.0-beta.9")).toBe(false);
+    }
     expect(provenance["packageVersion"]).toBe(EXPECTED.packageVersion);
     expect(inventory["version"]).toBe(EXPECTED.packageVersion);
     expect(sbom["packageVersion"]).toBe(EXPECTED.packageVersion);
