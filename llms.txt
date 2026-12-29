@@ -105,6 +105,7 @@ See docs/diagnostics.md.
 - docs/migrate-from-elysia.md — from Elysia
 - docs/migrate-from-raw-bun.md — from raw Bun
 - docs/openapi.md — OpenAPI 3.1 + Scalar
+- docs/operational-baseline.md
 - docs/performance-gates.md — perf budgets
 - docs/production.md
 - docs/rate-limit.md — rateLimit() guard, app-owned store
