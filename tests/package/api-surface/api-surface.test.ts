@@ -65,6 +65,8 @@ test("regex literals cannot hide later type exports or wildcard rejection", () =
     .toEqual(["Rates"]);
   expect(readExports("const rate = (n?: number) => ({ perSecond: n! / 60 }); // normalize\n export type R2 = ReturnType<typeof rate>;", "fixture.ts").types)
     .toEqual(["R2"]);
+  expect(readExports("const rate2 = (c: { in?: number }) => ({ v: c.in! / 60 }); // normalize\n export type R3 = ReturnType<typeof rate2>;", "fixture.ts").types)
+    .toEqual(["R3"]);
   expect(readExports("const m = (s: string) => /\\{/.test(s); export type Added = string;", "fixture.ts").types)
     .toEqual(["Added"]);
   expect(() => readExports("const p = /\\{/; export type * from \"./other\";", "fixture.ts"))

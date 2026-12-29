@@ -44,7 +44,7 @@ function tokenize(source: string): string[] {
     const quoted = /^"(?:\\.|[^"\\])*"|^'(?:\\.|[^'\\])*'|^`(?:\\.|[^`\\])*`/.exec(rest)?.[0];
     if (quoted !== undefined) { tokens.push(quoted); i += quoted.length; continue; }
     const prev = tokens.at(-1) ?? ";";
-    const bangPrefix = prev !== "!" || regexPrefix.has(tokens.at(-2) ?? ";");
+    const bangPrefix = prev !== "!" || (regexPrefix.has(tokens.at(-2) ?? ";") && tokens.at(-3) !== ".");
     if (rest.startsWith("/") && regexPrefix.has(prev) && tokens.at(-2) !== "." && bangPrefix) {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { tokens.push(regex); i += regex.length; continue; }
