@@ -30,13 +30,39 @@ tags:
   use the approved directory. An isolated run does not print a command
   for publication.
 
+## Astra final review fixes
+
+Astra final review scored the initial S16 **87 / FAIL**. The fix round
+started with a clean `agent/s16-rehearsal-isolation` at
+`f9101b0486d980368050c0c11398858cb3a16636`:
+
+- **P1:** An outside destination with an attested packet marker
+  (`release-evidence.json` or `RELEASE_PACKET.md`) is refused even with
+  `--overwrite-attested-packet`. The caller checks the resolved directory
+  with `lstat` (including dangling symlink entries) and passes the marker
+  to the pure guard before inspecting provenance. Tests model a sibling
+  worktree with each marker, with or without same-version provenance,
+  and with or without the override. No real sibling packet was used.
+- **P2:** When provenance is present, both `packageVersion` and
+  `sourceCommit` must be non-blank strings. Malformed JSON and missing,
+  blank or wrong-type fields are refused in both modes. An explicit
+  overwrite may bypass provenance checks only in the active checkout's
+  exact attested directory. With valid provenance, attested mode still
+  matches `sourceCommit` to HEAD and isolated mode matches `packageVersion`
+  to the candidate version.
+- **P3:** Provenance `publishCommandDryRunValidated` and `note` use
+  the actual `publishDry.code === 0` result. A failed validation records
+  `false` and says it failed; the rehearsal result and attested command
+  annotation use the same outcome. No publish dry-run was executed in
+  this fix round.
+
 ## Files and acceptance
 
 | File | Ownership | Acceptance |
 | --- | --- | --- |
-| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Reject invalid arguments and unsafe paths; protect attested source and isolated version boundaries. |
-| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight before mkdir, staging and installs; archive the approved commit; route all writes and output logs consistently. |
-| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Valid and rejected arguments; attested missing, matching, conflicting and invalid provenance; isolated version collision; segment-aware, normalized paths. Synthetic fixtures only. |
+| [`scripts/release/rehearsal-guard.ts`](../../../scripts/release/rehearsal-guard.ts) | Owned | Pure parser and destination decision. Reject invalid arguments, unsafe paths, isolated packet markers and invalid provenance; protect attested source and isolated version boundaries. |
+| [`scripts/release/package-beta.ts`](../../../scripts/release/package-beta.ts) | Owned | Read-only preflight checks resolved output entries and markers before writes, staging and installs; archive the approved commit; report the actual dry-run result. |
+| [`tests/release/rehearsal-guard.test.ts`](../../../tests/release/rehearsal-guard.test.ts) | Owned | Argument and path cases; provenance validation in both modes; sibling worktree markers and overwrite scope. Synthetic fixtures only. |
 | `docs/reports/issues/S16-rehearsal-isolation.md` | Owned | Scoped verification, refusal and handoff evidence. |
 
 No adjacent files, protected files, public exports, dependencies,
@@ -44,22 +70,21 @@ packet files or candidate version changed. RC integrity checks the
 existing packet alongside the new guard tests. The refusal proof checks
 default CLI behavior on the committed implementation.
 
-## Verification
+## Verification (Astra fix round)
 
-Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0`
-(`34cbb9a40`). `df -h .` reported 9.7G available, 97% used.
+Commands used `PATH="$HOME/.bun/bin:$PATH"` and Bun `1.4.0` (`34cbb9a40`).
 
 | Command | Result |
 | --- | --- |
-| `bun test tests/release/rehearsal-guard.test.ts tests/release/rc-integrity.test.ts` | Exit 0: 32 pass, 0 fail, 651 `expect()` calls across 2 files (26 guard tests and 6 RC integrity tests). |
+| `bun test tests/release/rehearsal-guard.test.ts tests/release/rc-integrity.test.ts` | Exit 0: 36 pass, 0 fail, 699 `expect()` calls across 2 files (30 guard tests and 6 RC integrity tests). |
 | `bun test tests/docs` | Exit 0: 34 pass, 0 fail, 97 `expect()` calls across 4 files. |
 | `bun run verify:docs` | Exit 0: `verify:docs passed: 0 error(s), 0 warning(s)`. |
-| `bun run scripts/generate-llms.ts --check` | Skipped: only a nested evidence file was added under `docs/reports/issues/`; the generator inventories root `docs/*.md` only, and no guide or generator changed. |
+| `bun run scripts/generate-llms.ts --check` | Skipped: only a nested evidence file changed under `docs/reports/issues/`; the generator inventories root `docs/*.md` only, and no guide or generator changed. |
 | `git diff --check` / `git diff --cached --check` | Exit 0, no output. |
-| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four owned paths in the implementation delta. |
-| `bun run typecheck` | Not attempted: `node_modules` and `node_modules/.bin/tsc` are absent, `tsc` is not on the selected `PATH`, and no `@types/bun` or `dist` is present. No install; CI is the full gate. |
+| `git status --short --branch` / `git diff --stat` / `git diff --cached --stat` | Only the four owned paths in the fix delta. |
+| `bun run typecheck` | Not attempted: `node_modules/.bin/tsc` is absent and `tsc` is not on the selected `PATH`. No install; CI is the full gate. |
 
-## Committed refusal proof
+## Initial committed refusal proof
 
 Tested implementation commit `b9f1b7fd68e2e5d74532af0600064894debceef5`
 on `agent/s16-rehearsal-isolation`. `git status --short` was empty before
@@ -86,8 +111,7 @@ a272ff32e7cabe7522a77887ebec3ba413cfad639a4899bd92faca1d8c732d84  docs/releases/
 ```
 
 `git diff --exit-code b37dfbd HEAD -- docs/releases/beta scripts/release/candidate-version.ts`
-exited 0 with no output. This follow-up evidence commit does not change
-the tested code.
+exited 0 with no output at the time of the initial proof.
 
 ## Assumptions, security and limits
 
@@ -96,11 +120,12 @@ the tested code.
   paths so a symlink cannot silently cross into the attested destination
   or bypass repository containment. Known output entries must be
   unshared regular files if present. Unreadable paths fail closed.
-- Attested decisions check the existing `sourceCommit`; isolated
-  decisions check `packageVersion`. These are routing checks, not release
-  provenance or checksum verification. `--overwrite-attested-packet`
-  is the caller's explicit opt-in for an owner-directed re-cut, not an
-  authorization check. It cannot override isolated version checks.
+- Both modes validate the shape of existing provenance; attested mode
+  compares `sourceCommit` and isolated mode compares `packageVersion`.
+  These are routing checks, not release provenance or checksum
+  verification. `--overwrite-attested-packet` is the caller's explicit
+  opt-in for an owner-directed re-cut, not an authorization check.
+  It cannot override an isolated marker or provenance refusal.
 - Preflight is not a filesystem lock; use a dedicated output directory
   and do not change it concurrently. It is not a transactional packet
   update. No full default, override or isolated rehearsal was run
@@ -112,7 +137,7 @@ the tested code.
 - No dependency or protected-file prerequisite. There is no soak or perf
   qualification: Baseline/RC remain pending, #519 stays 0/3, and #451
   stays open and unsigned. Adapters and observability remain design-only.
-- Merge includes a `docs/**` delta and triggers Pages deployment; this
+- Stable remains HOLD. Merge includes a `docs/**` delta and triggers Pages deployment; this
   needs separate owner GO. Publish, tag and dist-tag remain HOLD. No
   push, PR, merge, release, deployment or package publication in S16.
 - Worktree was clean at baseline. Only the four owned files are included;

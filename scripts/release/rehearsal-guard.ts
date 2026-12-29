@@ -1,5 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
+export const ATTESTED_PACKET_MARKERS = ["release-evidence.json", "RELEASE_PACKET.md"] as const;
+
 type RehearsalArgs = {
   outDir?: string;
   overwriteAttestedPacket: boolean;
@@ -29,6 +31,7 @@ type RehearsalInput = {
   repoRoot: string;
   outDir: string;
   attestedPacketDir: string;
+  attestedPacketMarker: (typeof ATTESTED_PACKET_MARKERS)[number] | null;
   headCommit: string;
   provenanceText: string | null;
   candidateVersion: string;
@@ -69,28 +72,37 @@ export function decideRehearsalOutDir(input: RehearsalInput): RehearsalDecision 
   if (containsPath(repoRoot, outDir) && !attested) {
     return { ok: false, reason: `Output directory ${outDir} is inside the repository; use --out-dir <outside> for an isolated rehearsal.` };
   }
+  if (!attested && input.attestedPacketMarker !== null) {
+    return {
+      ok: false,
+      reason: `Isolated output directory ${outDir} contains attested packet marker ${input.attestedPacketMarker}; choose a fresh --out-dir <outside>. --overwrite-attested-packet applies only to the active checkout's attested directory.`,
+    };
+  }
   if (input.provenanceText === null) return { ok: true };
 
   const provenance = parseProvenance(input.provenanceText);
   const version = nonBlankString(provenance?.packageVersion);
-  if (attested) {
-    const source = nonBlankString(provenance?.sourceCommit);
-    if (source === input.headCommit || input.overwriteAttestedPacket) return { ok: true };
+  const source = nonBlankString(provenance?.sourceCommit);
+  const isolatedRemedy = "Choose a fresh --out-dir <outside>.";
+  const attestedRemedy = "Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.";
+  if (attested && input.overwriteAttestedPacket) return { ok: true };
 
-    const existing = source
-      ? `Existing ${version ?? "(unknown version)"} provenance is bound to sourceCommit ${source}, not HEAD ${input.headCommit}.`
-      : `Existing provenance in ${outDir} is malformed or missing sourceCommit.`;
+  if (!version || !source) {
     return {
       ok: false,
-      reason: `${existing} Use --out-dir <outside> for an isolated rehearsal, or --overwrite-attested-packet only for an owner-directed candidate re-cut.`,
+      reason: `Output directory ${outDir} has malformed provenance; packageVersion and sourceCommit must be non-blank strings. ${attested ? attestedRemedy : isolatedRemedy}`,
     };
   }
 
-  if (!version) {
-    return { ok: false, reason: `Isolated output directory ${outDir} has malformed provenance or is missing packageVersion; choose a fresh --out-dir <outside>.` };
+  if (attested) {
+    if (source === input.headCommit) return { ok: true };
+    return {
+      ok: false,
+      reason: `Existing ${version} provenance is bound to sourceCommit ${source}, not HEAD ${input.headCommit}. ${attestedRemedy}`,
+    };
   }
   if (version !== input.candidateVersion) {
-    return { ok: false, reason: `Isolated output directory ${outDir} already contains ${version}, not ${input.candidateVersion}; choose a fresh --out-dir <outside>.` };
+    return { ok: false, reason: `Isolated output directory ${outDir} already contains ${version}, not ${input.candidateVersion}. ${isolatedRemedy}` };
   }
   return { ok: true };
 }

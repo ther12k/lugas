@@ -19,6 +19,7 @@ function decide(overrides: Partial<Input> = {}) {
   return decideRehearsalOutDir({
     repoRoot,
     attestedPacketDir,
+    attestedPacketMarker: null,
     outDir: attestedPacketDir,
     headCommit,
     candidateVersion,
@@ -52,11 +53,27 @@ describe("rehearsal output guard", () => {
     expect(decide({ provenanceText: provenance(previousCommit), overwriteAttestedPacket: true })).toEqual({ ok: true });
   });
 
-  test.each(["{broken", "null", "[]", "{}", '{"sourceCommit":" "}', '{"sourceCommit":17}'])(
-    "refuses malformed or missing attested source (%s) unless explicitly overridden",
-    (provenanceText) => {
-      expect(refusal({ provenanceText })).toContain("malformed or missing sourceCommit");
+  const invalidProvenance: [string, string][] = [
+    ["invalid JSON", "{broken"],
+    ["null", "null"],
+    ["array", "[]"],
+    ["missing packageVersion", JSON.stringify({ sourceCommit: headCommit })],
+    ["blank packageVersion", provenance(headCommit, " \t")],
+    ["wrong-type packageVersion", JSON.stringify({ sourceCommit: headCommit, packageVersion: 17 })],
+    ["missing sourceCommit", JSON.stringify({ packageVersion: candidateVersion })],
+    ["blank sourceCommit", provenance(" \t")],
+    ["wrong-type sourceCommit", JSON.stringify({ sourceCommit: 17, packageVersion: candidateVersion })],
+  ];
+
+  test.each(invalidProvenance)(
+    "requires valid provenance in both modes (%s); only the active attested destination allows override",
+    (_label, provenanceText) => {
+      const requirement = "packageVersion and sourceCommit must be non-blank strings";
+      expect(refusal({ provenanceText })).toContain(requirement);
       expect(decide({ provenanceText, overwriteAttestedPacket: true })).toEqual({ ok: true });
+      for (const overwriteAttestedPacket of [false, true]) {
+        expect(refusal({ outDir: isolated, provenanceText, overwriteAttestedPacket })).toContain(requirement);
+      }
     },
   );
 
@@ -78,8 +95,27 @@ describe("rehearsal output guard", () => {
     expect(reason).toContain(candidateVersion);
   });
 
-  test.each(["{broken", '{"sourceCommit":"other"}'])("refuses invalid isolated provenance (%s)", (provenanceText) => {
-    expect(refusal({ outDir: isolated, provenanceText, overwriteAttestedPacket: true })).toContain("malformed provenance");
+  const packetMarkers = ["release-evidence.json", "RELEASE_PACKET.md"] as const;
+  test.each([...packetMarkers])(
+    "refuses a different worktree's packet marked by %s, with or without override",
+    (attestedPacketMarker) => {
+      const outDir = join(dirname(repoRoot), "other-worktree", "docs", "releases", "beta");
+      for (const provenanceText of [null, provenance(previousCommit)]) {
+        for (const overwriteAttestedPacket of [false, true]) {
+          const reason = refusal({ outDir, attestedPacketMarker, provenanceText, overwriteAttestedPacket });
+          expect(reason).toContain(outDir);
+          expect(reason).toContain(`attested packet marker ${attestedPacketMarker}`);
+          expect(reason).toContain("--overwrite-attested-packet applies only to the active checkout");
+        }
+      }
+    },
+  );
+
+  test("a marker does not block the active attested directory's same-HEAD or explicit overwrite paths", () => {
+    const attestedPacketMarker = "release-evidence.json";
+    expect(decide({ attestedPacketMarker })).toEqual({ ok: true });
+    expect(decide({ attestedPacketMarker, provenanceText: provenance(previousCommit), overwriteAttestedPacket: true }))
+      .toEqual({ ok: true });
   });
 
   test("refuses other in-repo paths even with overwrite and no provenance", () => {

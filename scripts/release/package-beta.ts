@@ -39,7 +39,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
-import { decideRehearsalOutDir, parseRehearsalArgs } from "./rehearsal-guard";
+import { ATTESTED_PACKET_MARKERS, decideRehearsalOutDir, parseRehearsalArgs } from "./rehearsal-guard";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const ATTESTED_PACKET_DIR = resolve(ROOT, "docs", "releases", "beta");
@@ -82,32 +82,7 @@ function resolveOutputPath(path: string): string {
   return join(resolveOutputPath(parent), basename(path));
 }
 
-function prepareRehearsal(argv: string[]) {
-  const args = parseRehearsalArgs(argv);
-  const requested = resolve(args.outDir ?? ATTESTED_PACKET_DIR);
-  const commit = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim();
-  const facts = {
-    headCommit: commit,
-    candidateVersion: BETA_VERSION,
-    overwriteAttestedPacket: args.overwriteAttestedPacket,
-  };
-  const requestedDecision = decideRehearsalOutDir({
-    ...facts, repoRoot: ROOT, outDir: requested,
-    attestedPacketDir: ATTESTED_PACKET_DIR, provenanceText: null,
-  });
-  if (!requestedDecision.ok) throw new Error(requestedDecision.reason);
-
-  const repoRoot = realpathSync(ROOT);
-  const attestedPacketDir = join(repoRoot, "docs", "releases", "beta");
-  const outDir = resolveOutputPath(requested);
-  const attested = relative(attestedPacketDir, outDir) === "";
-  if (attested !== (relative(ATTESTED_PACKET_DIR, requested) === "")) {
-    throw new Error(`Output directory ${requested} resolves to ${outDir} across the attested packet boundary.`);
-  }
-  const destination = { ...facts, repoRoot, outDir, attestedPacketDir };
-  const locationDecision = decideRehearsalOutDir({ ...destination, provenanceText: null });
-  if (!locationDecision.ok) throw new Error(locationDecision.reason);
-
+function readOutputProvenance(outDir: string): string | null {
   // Shared output entries could redirect writes even in an external directory.
   let provenanceText: string | null = null;
   for (const name of [...ARTIFACT_NAMES, "SHA256SUMS", REHEARSAL_RESULT_NAME]) {
@@ -119,7 +94,44 @@ function prepareRehearsal(argv: string[]) {
     }
     if (name === "provenance.json") provenanceText = readFileSync(path, "utf8");
   }
-  const decision = decideRehearsalOutDir({ ...destination, provenanceText });
+  return provenanceText;
+}
+
+function prepareRehearsal(argv: string[]) {
+  const args = parseRehearsalArgs(argv);
+  const requested = resolve(args.outDir ?? ATTESTED_PACKET_DIR);
+  const commit = execSync("git rev-parse HEAD", { cwd: ROOT, encoding: "utf8" }).trim();
+  const facts = {
+    headCommit: commit,
+    candidateVersion: BETA_VERSION,
+    overwriteAttestedPacket: args.overwriteAttestedPacket,
+  };
+  const uncheckedEntries = { attestedPacketMarker: null, provenanceText: null };
+  const requestedDecision = decideRehearsalOutDir({
+    ...facts, repoRoot: ROOT, outDir: requested,
+    attestedPacketDir: ATTESTED_PACKET_DIR, ...uncheckedEntries,
+  });
+  if (!requestedDecision.ok) throw new Error(requestedDecision.reason);
+
+  const repoRoot = realpathSync(ROOT);
+  const attestedPacketDir = join(repoRoot, "docs", "releases", "beta");
+  const outDir = resolveOutputPath(requested);
+  const attested = relative(attestedPacketDir, outDir) === "";
+  if (attested !== (relative(ATTESTED_PACKET_DIR, requested) === "")) {
+    throw new Error(`Output directory ${requested} resolves to ${outDir} across the attested packet boundary.`);
+  }
+  const destination = { ...facts, repoRoot, outDir, attestedPacketDir };
+  const locationDecision = decideRehearsalOutDir({ ...destination, ...uncheckedEntries });
+  if (!locationDecision.ok) throw new Error(locationDecision.reason);
+
+  const attestedPacketMarker = attested
+    ? null
+    : ATTESTED_PACKET_MARKERS.find((name) => lstatSync(join(outDir, name), { throwIfNoEntry: false })) ?? null;
+  const decision = decideRehearsalOutDir({
+    ...destination,
+    attestedPacketMarker,
+    provenanceText: attestedPacketMarker === null ? readOutputProvenance(outDir) : null,
+  });
   if (!decision.ok) throw new Error(decision.reason);
   return { outDir, attested, commit };
 }
@@ -517,10 +529,11 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     `npm publish ${JSON.stringify(tgzSource)} --dry-run --access public --tag beta`,
     stagePkg,
   );
+  const publishCommandDryRunValidated = publishDry.code === 0;
   check(
     "exact publish command passes --dry-run validation (--tag beta)",
-    publishDry.code === 0,
-    publishDry.code === 0 ? `npm ${npmVersion} accepted candidate; tag=beta access=public` : publishDry.stderr.slice(0, 300),
+    publishCommandDryRunValidated,
+    publishCommandDryRunValidated ? `npm ${npmVersion} accepted candidate; tag=beta access=public` : publishDry.stderr.slice(0, 300),
   );
 
   // ------------------------------------------------------------------
@@ -591,8 +604,10 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     platform: `${process.platform}-${process.arch}`,
     generatedAt: new Date().toISOString(),
     publishedToRegistry: false,
-    publishCommandDryRunValidated: true,
-    note: "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run.",
+    publishCommandDryRunValidated,
+    note: publishCommandDryRunValidated
+      ? "REHEARSAL ONLY — no registry publication occurred; real publish requires owner approval (M6-010 / M6-GATE) and differs from the validated command only by dropping --dry-run."
+      : "REHEARSAL ONLY — no registry publication occurred; publish dry-run validation failed. Real publish requires owner approval (M6-010 / M6-GATE).",
   };
   writeFileSync(join(outDir, "provenance.json"), JSON.stringify(provenance, null, 2));
 
@@ -633,7 +648,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
     entryCount,
     noticePresent: results.some((r) => r.name.startsWith("NOTICE") && r.ok),
     licensePresent: results.some((r) => r.name.startsWith("license") && r.ok),
-    dryRunPublishPassed: results.some((r) => r.name.includes("dry-run") && r.ok),
+    dryRunPublishPassed: publishCommandDryRunValidated,
     generatedAt: new Date().toISOString(),
   };
   const resultPath = join(outDir, REHEARSAL_RESULT_NAME);
@@ -645,7 +660,7 @@ export default defineApp({ routes: { "/x": { GET: route({ handler: () => text(20
   if (attested) {
     console.log(`
 Publication command (DOCUMENTED, NOT EXECUTED):
-    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # = validated dry-run minus --dry-run; requires owner approval`);
+    npm publish ./docs/releases/beta/${tgzName} --access public --tag beta   # ${publishCommandDryRunValidated ? "= validated dry-run minus --dry-run" : "dry-run validation failed"}; requires owner approval`);
   } else {
     console.log(`Isolated rehearsal at ${outDir}; no publish command for this directory.`);
   }
