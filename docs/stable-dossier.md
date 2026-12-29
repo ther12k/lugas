@@ -25,19 +25,28 @@ remain in effect.
 | Line | Identity and evidence |
 | --- | --- |
 | Published | As recorded in the [roadmap](./roadmap.md#release-status), npm `beta` is `0.1.0-beta.8`, published 2026-12-13 from tag `v0.1.0-beta.8` (source and attestation `1e96d14`). `latest` stays `0.1.0-beta.4`. |
-| Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json). The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
-| Reviewed `main` | S14 merge `c5cb78698eb3edd14ccb2abe23fc0ec37f5f9ebd`. [CI](https://github.com/ther12k/lugas/actions/runs/52467336508), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52467336643) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52467336567) succeeded at that SHA. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke) tested a clean source checkout of that SHA, not a packaged artifact. None of this selects or qualifies a stable candidate. |
+| Unpublished prerelease packet | [`lugas-0.1.0-beta.9.tgz`](./releases/beta/lugas-0.1.0-beta.9.tgz), source and attestation `684344648b79e4656b507936343e288bb6486779`, SHA-256 `57398034295aeabbd58ba9b66a9c90a383ac76a98d975a596395d1d5bbd6745c`. See the [checklist](./releases/beta/CHECKLIST.md), [packet](./releases/beta/RELEASE_PACKET.md) and [provenance](./releases/beta/provenance.json) generated 2026-12-25. The [assembly report](./reports/issues/beta9-qualify-2026-12-25.md) records zero blocking failures and zero alerts on attempt 2 after two alerts on attempt 1; the pass is specific to those bytes and that run. Owner checks remain pending. |
+| Reviewed `main` | S17 merge `1602b1a5dea2d76612683c07ef8a66f72e607d82`; [S18 isolated rehearsal](./reports/issues/S18-beta10-rc-refresh.md) at that exact SHA. The [S15 Smoke](./reports/issues/S15-stable-dossier.md#soak-smoke) and its green [CI](https://github.com/ther12k/lugas/actions/runs/52467336508), [Compatibility](https://github.com/ther12k/lugas/actions/runs/52467336643) and [Docs site](https://github.com/ther12k/lugas/actions/runs/52467336567) references are historical evidence for `c5cb78698eb3edd14ccb2abe23fc0ec37f5f9ebd` only. None of this selects or qualifies a stable candidate. |
 
 Beta.9 predates these integrated slices. Neither their evidence nor the
 source changes since beta.9 are covered by its packet.
 
-| Slice | Merge | Evidence on `main` |
+| Slice | Merge | Change class and evidence on `main` |
 | --- | --- | --- |
 | S9 | [#534](https://github.com/ther12k/lugas/pull/534), `0d273d9` | [RC integrity](../tests/release/rc-integrity.test.ts): checks identities agree across packet artifacts. |
-| S10 | [#535](https://github.com/ther12k/lugas/pull/535), `35e44bc` | [Benchmark protocol v3](./reports/issues/519-repeatability-s10.md): CRUD persistence and SSE; no counting session. |
-| S12 | [#536](https://github.com/ther12k/lugas/pull/536), `e246bf4` | [DX clean-room](./reports/issues/457.md): source onboarding, with live and registry limitations. |
-| S13 | [#537](https://github.com/ther12k/lugas/pull/537), `04ab969` | [API freeze guard](./reports/issues/S13-api-freeze.md): source and package surface inventory, not installed-artifact qualification. |
-| S14 | [#538](https://github.com/ther12k/lugas/pull/538), `c5cb786` | [Operational baseline and soak harness](./reports/issues/S14-operational-baseline.md): 5 s/c2 local check, not a tier. |
+| S10 | [#535](https://github.com/ther12k/lugas/pull/535), `35e44bc` | Benchmark tooling, tests and evidence only. [Protocol v3](./reports/issues/519-repeatability-s10.md) covers CRUD persistence and SSE; no counting session. |
+| S12 | [#536](https://github.com/ther12k/lugas/pull/536), `e246bf4` | Docs and fixtures, including the **shipped README text**; no runtime API change. [DX clean-room](./reports/issues/457.md) covers source onboarding with live and registry limitations. |
+| S13 | [#537](https://github.com/ther12k/lugas/pull/537), `04ab969` | Docs and tests only. [API freeze guard](./reports/issues/S13-api-freeze.md) inventories the surface; it does not change or qualify it. |
+| S14 | [#538](https://github.com/ther12k/lugas/pull/538), `c5cb786` | Ops docs, soak tooling and tests only. [Operational baseline](./reports/issues/S14-operational-baseline.md) records a 5 s/c2 check, not a soak tier. |
+| S15 | [#539](https://github.com/ther12k/lugas/pull/539), `b37dfbd` | Governance docs, evidence and inventory tooling only. [Dossier and Smoke](./reports/issues/S15-stable-dossier.md); no packaged artifact. |
+| S16 | [#540](https://github.com/ther12k/lugas/pull/540), `3e604d7` | Release tooling, tests and evidence only. [Output guard](./reports/issues/S16-rehearsal-isolation.md) protects the attested directory and isolates rehearsal writes. |
+| S17 | [#541](https://github.com/ther12k/lugas/pull/541), `1602b1a` | Release tooling, tests and evidence only. [npm capture and pack verification](./reports/issues/S17-isolated-rehearsal.md) unblock the [S18 rehearsal at the merge SHA](./reports/issues/S18-beta10-rc-refresh.md). |
+
+**Staleness:** beta.9 covers none of #535-#541. Those seven merges
+changed no runtime source or package exports, but #536 changed content
+that ships in the tarball. The larger packet-source-to-reviewed-main
+diff also includes earlier runtime changes, such as opt-in Brotli and
+`lugas/client/bun`; see [version alignment](./version-alignment.md#feature-availability).
 
 - **Option A: qualify the existing beta.9 for a separate prerelease.** Reuses
   attested bytes and can gather feedback on the older surface, but needs its
@@ -52,6 +61,58 @@ source changes since beta.9 are covered by its packet.
   attestation, clean-consumer and matrix evidence, release performance and
   soak qualification. Preserve beta.9 unchanged and recommend superseding
   it unpublished if the owner chooses this path. No selection is made here.
+
+## S18 beta.10 RC refresh
+
+**`0.1.0-beta.10` is a proposed name only.** No candidate was cut or
+selected. [`CANDIDATE_VERSION`](../scripts/release/candidate-version.ts)
+is still `0.1.0-beta.9`. A standalone bump is a candidate-input change
+that breaks [S9 identity binding](../tests/release/rc-integrity.test.ts)
+until a complete new packet is attested. That cut needs separate owner
+approval of the exact SHA and version.
+
+The [S18 offline rehearsal](./reports/issues/S18-beta10-rc-refresh.md)
+exited 0, with 34/34 checks passed from clean source
+`1602b1a5dea2d76612683c07ef8a66f72e607d82`. Its provenance and rehearsal
+result identify that SHA. The 237-entry `lugas-0.1.0-beta.9.tgz` had
+SHA-256 `84a52f1659a178e896c776411c15ae2444f29604a7c2ed583aaa5f8ccdded3ce`.
+These were **isolated, unattested rehearsal bytes** with the unchanged
+beta.9 version stamp. The differing digest is expected for a different
+source and build; it is not a replacement for the attested beta.9
+tarball or a beta.10 digest. All 20 attested packet files were unchanged.
+
+**Future cut checklist (not authorization):**
+
+1. Obtain owner approval of the exact source SHA and `0.1.0-beta.10`.
+   With that approval, commit the `CANDIDATE_VERSION` change and confirm
+   the exact resulting candidate SHA before building.
+2. Rehearse from that clean commit into a fresh external directory; verify
+   tarball, version, source/tree, checksums, inventory and SBOM. Preserve
+   the historical beta.9 packet.
+3. Run candidate-bound strict release performance on the baseline host
+   and attest a complete new packet with zero blocking failures, zero
+   alerts and no deferral.
+4. Reverify the exact tarball in clean consumers and collect the
+   [supported matrix](./compatibility.md) for that candidate. Require
+   independent gate95 review of the exact evidence.
+5. Keep publication on HOLD pending separate owner GO. This prerequisite
+   does not close #451, count toward #519 (0/3), or replace Baseline/RC soak
+   (not run).
+
+**Consumer, upgrade and rollback.** The S18 local tarball installed
+offline into a fresh project; imports from `lugas` and `lugas/client`
+passed, and package and runtime metadata agreed on `0.1.0-beta.9`. For a
+future published beta.10, test upgrades from both recorded exact pins,
+`0.1.0-beta.8` (`beta`) and `0.1.0-beta.4` (`latest`), in fresh fixtures.
+Review the [migration notes](./version-alignment.md#migration-notes)
+for body limits, cookie parsing, serve defaults and opt-in origin guards.
+Only after publication and registry-byte verification, exact-pin the
+approved version and commit the tested lockfile; do not float on a tag.
+Plan only: leave `latest` unchanged on a prerelease rollout. If `beta`
+is separately approved to move and rollout fails, the owner repoints
+`beta` to the verified previous target. Consumers restore their own
+previous exact pin, lockfile and compatible configuration. A yank is
+a separate owner decision per the [rollback plan](#draft-dist-tag-and-rollback-plan).
 
 ## #451 acceptance mapping
 
