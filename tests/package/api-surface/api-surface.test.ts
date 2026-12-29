@@ -59,6 +59,8 @@ test("source inventory uses public aliases and ignores non-exported type names",
 test("regex literals cannot hide later type exports or wildcard rejection", () => {
   const source = "const p = /^\\s*\\{/; export type Pattern = typeof p;";
   expect(readExports(source, "fixture.ts").types).toEqual(["Pattern"]);
+  expect(readExports("const m = (s: string) => /\\{/.test(s); export type Added = string;", "fixture.ts").types)
+    .toEqual(["Added"]);
   expect(() => readExports("const p = /\\{/; export type * from \"./other\";", "fixture.ts"))
     .toThrow("wildcard re-exports can hide type-only names");
 });
@@ -68,6 +70,7 @@ test("CLI inventory sees switch-case and membership-list spellings", () => {
     for (const arg of args) {
       if (arg === "serve") continue;
       switch (arg) { case "--json": continue; }
+      switch (args[1]) { case "phantom": continue; }
       if (["--yaml"].includes(arg)) continue;
     }
   }`;

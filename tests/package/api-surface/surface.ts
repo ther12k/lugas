@@ -29,7 +29,7 @@ export function readPackage() {
 
 const identifier = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*$/u;
 
-const regexPrefix = new Set(["=", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case"]);
+const regexPrefix = new Set(["=", "=>", "(", ",", ":", "[", "!", "&", "|", "?", "{", "}", ";", "return", "typeof", "case"]);
 
 // Lexical scan treating comments, quoted text and regex literals as units, so
 // braces inside them cannot hide a later top-level export. A slash only opens
@@ -47,6 +47,7 @@ function tokenize(source: string): string[] {
       const regex = /^\/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^\/\\\r\n])+\/[a-z]*/.exec(rest)?.[0];
       if (regex !== undefined) { tokens.push(regex); i += regex.length; continue; }
     }
+    if (rest.startsWith("=>")) { tokens.push("=>"); i += 2; continue; }
     const word = /^[$_\p{ID_Start}][$\p{ID_Continue}\u200c\u200d]*/u.exec(rest)?.[0];
     if (word !== undefined) { tokens.push(word); i += word.length; continue; }
     tokens.push(rest[0]!); i++;
@@ -129,11 +130,26 @@ export function readCliSource(cliSource: string) {
   const commands = new Set<string>();
   const flags = new Set<string>();
   const add = (name: string) => (name.startsWith("-") ? flags : commands).add(name);
-  for (const [, exact, prefix, branch] of parser.matchAll(
-    /\barg === "([^"]+)"|\barg\.startsWith\("([^"]+)="\)|\bcase "([^"]+)"\s*:/g,
+  for (const [, exact, prefix] of parser.matchAll(
+    /\barg === "([^"]+)"|\barg\.startsWith\("([^"]+)="\)/g,
   )) {
-    const name = exact ?? prefix ?? branch;
+    const name = exact ?? prefix;
     if (name !== undefined) add(name);
+  }
+  // Case labels count only when bound to switch (arg), not unrelated switches.
+  for (const match of parser.matchAll(/\bswitch\s*\(\s*arg\s*\)\s*\{/g)) {
+    let depth = 1;
+    let i = (match.index ?? 0) + match[0].length;
+    const start = i;
+    while (i < parser.length && depth > 0) {
+      if (parser[i] === "{") depth++;
+      else if (parser[i] === "}") depth--;
+      i++;
+    }
+    const block = parser.slice(start, i - 1);
+    // Drop nested switch blocks so their cases are not attributed to arg.
+    const own = block.replace(/\bswitch\s*\([^)]*\)\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+    for (const [, name] of own.matchAll(/\bcase "([^"]+)"\s*:/g)) if (name) add(name);
   }
   // Literal membership lists are another spelling source: ["--json"].includes(arg)
   for (const [, list] of parser.matchAll(/\[([^\]]*)\]\.includes\(arg\)/g)) {
