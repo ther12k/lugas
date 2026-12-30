@@ -68,7 +68,7 @@ export type SessionManager<TData> = {
   guard(options?: {
     readonly name?: string | undefined;
     readonly optional?: boolean | undefined;
-  }): GuardDescriptor<unknown, SessionGuardResult<TData>>;
+  }): GuardDescriptor<unknown, Promise<SessionGuardResult<TData>>>;
 };
 
 export type SessionGuardResult<TData> =
