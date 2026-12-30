@@ -64,8 +64,11 @@ anchor and main both do ~27.5k static-only.
 
 ## Decision needed (owner, not this slice)
 
-Counting sessions cannot pass the static target under the current
-canonical protocol on this host even with calibration-anchor code.
+Counting sessions have not passed the static target under the
+current canonical protocol on this host (three attempts, main code);
+no canonical-protocol run of anchor code exists, so whether anchor
+code would pass canonically is untested — the A/B only proves
+anchor/main parity under the static-only protocol.
 Options, in recommended order:
 
 1. **Test the protocol hypothesis**: fresh process per scenario in
@@ -77,8 +80,9 @@ Options, in recommended order:
    anchor medians (owner-approved rule, as v4 was), accepting that
    the target then reflects interleaved-process throughput.
 3. Wait for a quieter/dedicated host window and retry; weakest
-   option — three sessions across the day already agree, and the A/B
-   shows the ceiling moves with protocol, not just load.
+   option — three sessions across the day already agree at ~24.5k,
+   though host drift remains a candidate cause the A/B did not
+   exclude.
 
 Until the owner picks, thresholds stay as-is and #519 stays 0/3.
 No performance claim is made from this A/B beyond anchor/main parity
