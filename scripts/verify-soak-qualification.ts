@@ -1,0 +1,272 @@
+/**
+ * Fail-closed audit of one soak tier record against the quiet-host
+ * qualification protocol in docs/operational-baseline.md.
+ *
+ * The harness (scripts/soak-baseline.ts) proves only the measurement.
+ * This verifier recomputes the measurement verdict from the unmodified
+ * harness stdout object and separately checks the tier verdict inputs:
+ * pinned SHA/Bun/host, reservation, go/no-go, full-window process
+ * records, and the qualified previous tier. A record qualifies only
+ * when both verdicts pass and any claimed verdicts match the recomputed
+ * ones. It never relaxes a threshold and defines no load-average cutoff.
+ */
+
+export type SoakTier = "smoke" | "baseline" | "rc";
+
+export type TierSpec = {
+  durationSeconds: number;
+  p99BudgetMs: number;
+  previousTier: SoakTier | null;
+  quietHost: boolean;
+};
+
+export const TIER_SPECS: Record<SoakTier, TierSpec> = {
+  smoke: { durationSeconds: 60, p99BudgetMs: 100, previousTier: null, quietHost: false },
+  baseline: { durationSeconds: 600, p99BudgetMs: 50, previousTier: "smoke", quietHost: true },
+  rc: { durationSeconds: 3600, p99BudgetMs: 50, previousTier: "baseline", quietHost: true },
+};
+
+const CONCURRENCY = 8;
+const MIB = 1_048_576;
+const RSS_END_BOUND = 128 * MIB;
+const RSS_PEAK_BOUND = 192 * MIB;
+const DRAIN_DEADLINE_MS = 10_000;
+/** Process records sample at roughly the 30 s load cadence; allow one missed sample. */
+const MAX_PROCESS_GAP_SECONDS = 60;
+const PATHS = ["/health", "/ready", "/json", "/missing", "/echo"] as const;
+
+export type QualificationVerdict = {
+  tier: SoakTier | null;
+  measurement: { passed: boolean; failures: string[] };
+  tierVerdict: { passed: boolean; failures: string[] };
+  qualified: boolean;
+};
+
+type Obj = Record<string, unknown>;
+
+function isObj(value: unknown): value is Obj {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isNum(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function parseTime(value: unknown): number | null {
+  if (!isNonEmptyString(value)) return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function isSha(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
+}
+
+/** Recompute the measurement verdict from the harness stdout object alone. */
+function measurementFailures(tier: SoakTier, soak: unknown): string[] {
+  const spec = TIER_SPECS[tier];
+  if (!isObj(soak)) return ["soak-record-missing"];
+  const failures: string[] = [];
+  if (soak.schemaVersion !== 1 || soak.kind !== "lugas-soak-baseline") {
+    failures.push("soak-record-kind");
+  }
+  const config = isObj(soak.config) ? soak.config : {};
+  if (config.durationSeconds !== spec.durationSeconds) failures.push("duration-mismatch");
+  if (config.concurrency !== CONCURRENCY) failures.push("concurrency-mismatch");
+  if (config.maxErrorRate !== 0) failures.push("error-rate-budget-mismatch");
+  if (config.p99BudgetMs !== spec.p99BudgetMs) failures.push("p99-budget-mismatch");
+
+  const requests = isObj(soak.requests) ? soak.requests : {};
+  if (!isNum(requests.attempted) || requests.attempted <= 0) failures.push("no-request-samples");
+  if (requests.errors !== 0 || requests.errorRate !== 0
+    || requests.networkErrors !== 0 || requests.unexpectedStatuses !== 0) {
+    failures.push("request-errors");
+  }
+  const attemptsByPath = isObj(requests.attemptsByPath) ? requests.attemptsByPath : {};
+  for (const path of PATHS) {
+    const attempts = attemptsByPath[path];
+    if (!isNum(attempts) || attempts <= 0) {
+      failures.push(`path-not-exercised:${path}`);
+    }
+  }
+
+  const latency = isObj(soak.latency) ? soak.latency : {};
+  if (!isNum(latency.p99Ms) || latency.p99Ms > spec.p99BudgetMs) failures.push("p99-over-budget");
+
+  const rss = isObj(soak.rss) ? soak.rss : {};
+  if (!isNum(rss.startBytes) || !isNum(rss.endBytes) || !isNum(rss.peakBytes)
+    || rss.endBytes - rss.startBytes > RSS_END_BOUND
+    || rss.peakBytes - rss.startBytes > RSS_PEAK_BOUND) {
+    failures.push("rss-over-bound");
+  }
+
+  const shutdown = isObj(soak.shutdown) ? soak.shutdown : {};
+  const outcome = isObj(shutdown.outcome) ? shutdown.outcome : null;
+  if (!outcome || outcome.connectionsClosed !== true || outcome.trackedWorkCompleted !== true
+    || outcome.disposalCompleted !== true || outcome.cooperated !== true
+    || outcome.deadlineExpired !== false
+    || !Array.isArray(outcome.disposalFailures) || outcome.disposalFailures.length !== 0
+    || !isNum(shutdown.durationMs) || shutdown.durationMs > DRAIN_DEADLINE_MS) {
+    failures.push("shutdown-drain");
+  }
+
+  const thresholds = isObj(soak.thresholds) ? soak.thresholds : {};
+  if (thresholds.passed !== true
+    || !Array.isArray(thresholds.failures) || thresholds.failures.length !== 0) {
+    failures.push("harness-thresholds-not-passed");
+  }
+  return failures;
+}
+
+/** Check the tier (entry-criteria / quiet-host) inputs around the measurement. */
+function tierFailures(tier: SoakTier, record: Obj): string[] {
+  const spec = TIER_SPECS[tier];
+  const failures: string[] = [];
+  const soak = isObj(record.soak) ? record.soak : {};
+  const runtime = isObj(soak.runtime) ? soak.runtime : {};
+  const startedAt = parseTime(soak.startedAt);
+  const runEnd = startedAt === null ? null : startedAt + spec.durationSeconds * 1000;
+
+  if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
+  if (!isNonEmptyString(record.bunVersion)) failures.push("bun-version-not-pinned");
+  if (isNonEmptyString(record.bunVersion) && runtime.bunVersion !== record.bunVersion) {
+    failures.push("bun-version-mismatch");
+  }
+  if (!isNonEmptyString(record.host)) failures.push("host-not-recorded");
+  if (record.worktreeClean !== true) failures.push("worktree-not-clean");
+  if (startedAt === null) failures.push("started-at-missing");
+
+  if (!spec.quietHost) return failures;
+
+  const reservation = isObj(record.reservation) ? record.reservation : null;
+  if (!reservation) {
+    failures.push("reservation-missing");
+  } else {
+    if (reservation.gitSha !== record.gitSha) failures.push("reservation-sha-mismatch");
+    if (reservation.bunVersion !== record.bunVersion) failures.push("reservation-bun-mismatch");
+    if (reservation.host !== record.host) failures.push("reservation-host-mismatch");
+    const windowStart = parseTime(reservation.windowStart);
+    const windowEnd = parseTime(reservation.windowEnd);
+    if (windowStart === null || windowEnd === null || startedAt === null || runEnd === null
+      || windowStart > startedAt || windowEnd < runEnd) {
+      failures.push("reservation-window-does-not-cover-run");
+    }
+  }
+
+  const goNoGo = isObj(record.goNoGo) ? record.goNoGo : null;
+  if (!goNoGo) {
+    failures.push("go-no-go-missing");
+  } else {
+    const recordedAt = parseTime(goNoGo.recordedAt);
+    if (recordedAt === null || startedAt === null || recordedAt > startedAt) {
+      failures.push("go-no-go-not-before-run");
+    }
+    if (goNoGo.competingLanesPaused !== true) failures.push("competing-lanes-not-paused");
+    if (!isNum(goNoGo.ambientLoad) || goNoGo.ambientLoad < 0) {
+      failures.push("ambient-load-not-recorded");
+    }
+    if (!Array.isArray(goNoGo.processes)
+      || goNoGo.processes.some((entry) => !isNonEmptyString(entry))) {
+      failures.push("ambient-processes-not-recorded");
+    }
+  }
+
+  const previous = isObj(record.previousTier) ? record.previousTier : null;
+  if (!previous) {
+    failures.push("previous-tier-missing");
+  } else {
+    if (previous.tier !== spec.previousTier) failures.push("previous-tier-mismatch");
+    if (previous.verdict !== "qualified") failures.push("previous-tier-not-qualified");
+    if (previous.gitSha !== record.gitSha) failures.push("previous-tier-sha-mismatch");
+    if (previous.bunVersion !== record.bunVersion) failures.push("previous-tier-bun-mismatch");
+    if (previous.host !== record.host) failures.push("previous-tier-host-mismatch");
+  }
+
+  const processRecords = isObj(record.processRecords) ? record.processRecords : null;
+  if (!processRecords) {
+    failures.push("process-records-missing");
+  } else {
+    const coverageStart = parseTime(processRecords.coverageStart);
+    const coverageEnd = parseTime(processRecords.coverageEnd);
+    if (coverageStart === null || coverageEnd === null || startedAt === null || runEnd === null
+      || coverageStart > startedAt || coverageEnd < runEnd) {
+      failures.push("process-records-do-not-cover-run");
+    }
+    if (!isNum(processRecords.maxGapSeconds) || processRecords.maxGapSeconds < 0
+      || processRecords.maxGapSeconds > MAX_PROCESS_GAP_SECONDS) {
+      failures.push("process-records-gap-too-large");
+    }
+    if (!Array.isArray(processRecords.disturbances) || processRecords.disturbances.length !== 0) {
+      failures.push("disturbance-recorded");
+    }
+    if (processRecords.unexplainedActivity !== false) {
+      failures.push("unexplained-activity");
+    }
+  }
+  return failures;
+}
+
+/**
+ * Audit one qualification record. Claimed verdicts, when present, must
+ * match the recomputed verdicts; a mismatch fails the tier verdict so a
+ * passing measurement can never be relabelled as a qualified tier.
+ */
+export function verifySoakQualification(record: unknown): QualificationVerdict {
+  if (!isObj(record) || record.schemaVersion !== 1
+    || record.kind !== "lugas-soak-qualification"
+    || (record.tier !== "smoke" && record.tier !== "baseline" && record.tier !== "rc")) {
+    return {
+      tier: null,
+      measurement: { passed: false, failures: ["record-kind"] },
+      tierVerdict: { passed: false, failures: ["record-kind"] },
+      qualified: false,
+    };
+  }
+  const tier = record.tier;
+  const measurement = measurementFailures(tier, record.soak);
+  const tierChecks = tierFailures(tier, record);
+
+  const claimed = isObj(record.verdicts) ? record.verdicts : null;
+  if (claimed) {
+    if (claimed.measurement !== undefined
+      && claimed.measurement !== (measurement.length === 0 ? "pass" : "fail")) {
+      tierChecks.push("claimed-measurement-verdict-mismatch");
+    }
+    if (claimed.tier !== undefined
+      && claimed.tier !== (measurement.length === 0 && tierChecks.length === 0
+        ? "qualified" : "not-qualified")) {
+      tierChecks.push("claimed-tier-verdict-mismatch");
+    }
+  }
+
+  const measurementPassed = measurement.length === 0;
+  const tierPassed = tierChecks.length === 0;
+  return {
+    tier,
+    measurement: { passed: measurementPassed, failures: measurement },
+    tierVerdict: { passed: tierPassed, failures: tierChecks },
+    qualified: measurementPassed && tierPassed,
+  };
+}
+
+if (import.meta.main) {
+  const path = process.argv[2];
+  if (!path || process.argv.length !== 3) {
+    console.error("usage: bun run scripts/verify-soak-qualification.ts <record.json>");
+    process.exit(2);
+  }
+  let record: unknown;
+  try {
+    record = JSON.parse(await Bun.file(path).text());
+  } catch (error) {
+    console.error(`cannot read qualification record: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+  const verdict = verifySoakQualification(record);
+  console.log(JSON.stringify(verdict));
+  if (!verdict.qualified) process.exitCode = 1;
+}

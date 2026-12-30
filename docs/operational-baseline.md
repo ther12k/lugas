@@ -157,6 +157,21 @@ and the tier verdict. The harness enforces the error-rate, p99 (when set)
 and drain checks; the reviewer checks the workload counts, RSS bounds and
 host conditions. Preserve failed runs as well.
 
+Audit each tier record before claiming qualification with
+`bun run scripts/verify-soak-qualification.ts <record.json>`. The record
+(`kind: "lugas-soak-qualification"`, `schemaVersion: 1`) embeds the
+unmodified harness stdout object as `soak`, plus `tier`, pinned `gitSha`,
+`bunVersion`, `host` and `worktreeClean`; Baseline and RC also carry the
+`reservation`, pre-tier `goNoGo`, qualified `previousTier` and full-window
+`processRecords` from the protocol above, and the claimed
+`verdicts: { measurement, tier }`. The verifier recomputes both verdicts
+fail-closed (tier duration/concurrency/error/p99/RSS/drain bounds, all five
+paths, reservation and process-record coverage of the run, previous tier
+qualified on the same SHA, Bun version and host) and exits non-zero unless
+the tier is qualified. It defines no load-average cutoff; ambient load is
+recorded for the reviewer, and any recorded disturbance or unexplained
+activity leaves the tier not qualified.
+
 - Each attempt gets one latency sample through response-body consumption
   or failure. The 0.25 ms histogram uses 4,000 regular buckets and one
   overflow bucket (1,000 ms and up). Percentiles are nearest-rank upper
