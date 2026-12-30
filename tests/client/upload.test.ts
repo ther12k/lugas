@@ -75,3 +75,14 @@ describe("uploadFile (#575)", () => {
     })).rejects.toThrow("Blob");
   });
 });
+
+describe("uploadFile credentials omit", () => {
+  test("omit fails closed instead of sending same-origin cookies", async () => {
+    const { transport } = fakeTransport();
+    await expect(uploadFile("https://app.test/upload", {
+      file: new Blob(["x"]),
+      credentials: "omit",
+      transport,
+    })).rejects.toThrow("omit");
+  });
+});
