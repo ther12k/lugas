@@ -38,7 +38,7 @@ const csrf = csrfGuard({ trustedOrigins: [ORIGIN] });
 const credentials = new Map<string, PasskeyCredential & { userId: string }>();
 type Message = { id: number; channel: string; userId: string; text: string; at: number };
 const channels = new Map<string, Message[]>([["general", []]]);
-const subscribers = new Set<(message: Message) => void>();
+const subscribers = new Set<{ channel: string; send: (message: Message) => void }>();
 let nextMessageId = 1;
 
 const readJson = async (request: Request): Promise<Record<string, unknown>> => {
@@ -71,15 +71,22 @@ export const app = defineApp({
         before: [csrf],
         handler: async (ctx) => {
           const body = await readJson(ctx.request);
+          const userId = String(body["userId"] ?? "");
+          // Registration creates the account only when the user has no
+          // credential yet; adding one later requires that user's session.
+          const existing = [...credentials.values()].some((c) => c.userId === userId);
+          if (existing) {
+            const session = await sessions.authenticate(ctx.request);
+            if (session?.data.userId !== userId) {
+              return problem(409, { title: "User already registered; log in first", status: 409 });
+            }
+          }
           const credential = await passkeys.verifyRegistration({
             response: body["response"] as never,
             expectedChallenge: String(body["challenge"] ?? ""),
           });
-          credentials.set(credential.credentialId, {
-            ...credential,
-            userId: String(body["userId"] ?? ""),
-          });
-          const issued = await sessions.issue({ userId: String(body["userId"] ?? "") });
+          credentials.set(credential.credentialId, { ...credential, userId });
+          const issued = await sessions.issue({ userId });
           return new Response(JSON.stringify({ ok: true }), {
             status: 201,
             headers: { "content-type": "application/json", "set-cookie": issued.setCookie },
@@ -173,7 +180,9 @@ export const app = defineApp({
             at: Date.now(),
           };
           messages.push(message);
-          for (const subscriber of subscribers) subscriber(message);
+          for (const subscriber of subscribers) {
+            if (subscriber.channel === message.channel) subscriber.send(message);
+          }
           return json(201, { message });
         },
       }),
@@ -182,22 +191,27 @@ export const app = defineApp({
       GET: route({
         before: [sessions.guard()],
         handler: (ctx) => {
+          const channel = new URL(ctx.request.url).searchParams.get("channel") ?? "";
+          const messages = channels.get(channel);
+          if (!messages) return problem(404, { title: "No such channel", status: 404 });
           const lastEventId = Number(ctx.request.headers.get("last-event-id") ?? 0);
           return sse({
             heartbeatMs: 15_000,
             start: (writer) => {
               writer.retry(3000);
-              // Replay everything after the client's cursor, then go live.
-              for (const messages of channels.values()) {
-                for (const message of messages) {
-                  if (message.id > lastEventId) {
-                    writer.send({ id: String(message.id), event: "message", data: message });
-                  }
+              // Replay this channel after the cursor, then go live.
+              for (const message of messages) {
+                if (message.id > lastEventId) {
+                  writer.send({ id: String(message.id), event: "message", data: message });
                 }
               }
-              writer.send({ event: "presence", data: { online: subscribers.size + 1 } });
-              const subscriber = (message: Message) => {
-                writer.send({ id: String(message.id), event: "message", data: message });
+              const online = [...subscribers].filter((s) => s.channel === channel).length + 1;
+              writer.send({ event: "presence", data: { online } });
+              const subscriber = {
+                channel,
+                send: (message: Message) => {
+                  writer.send({ id: String(message.id), event: "message", data: message });
+                },
               };
               subscribers.add(subscriber);
               return () => subscribers.delete(subscriber);
