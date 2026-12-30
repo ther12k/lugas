@@ -130,6 +130,54 @@ describe("llms.txt snippet fixtures", () => {
   }
 });
 
+/**
+ * S32: same compile-tested contract for llms-full.txt — every ```ts
+ * fence matches, verbatim and in order, a fixture under
+ * tests/docs/fixtures/llms-full/ that root typecheck compiles.
+ */
+describe("llms-full.txt snippet fixtures", () => {
+  const FIXTURES = [
+    "llms-full/app.ts",
+    "llms-full/validation.ts",
+    "llms-full/guards.ts",
+    "llms-full/responses.ts",
+    "llms-full/client.ts",
+    "llms-full/testing.ts",
+    "llms-full/manifest.ts",
+  ] as const;
+  const fences: string[] = [];
+  let inFence = false;
+  let lang = "";
+  let buffer: string[] = [];
+  const full = readFileSync(resolve(import.meta.dir, "../../llms-full.txt"), "utf8");
+  for (const line of full.split("\n")) {
+    if (!inFence && line.trimStart().startsWith("```")) {
+      inFence = true;
+      lang = line.trim().slice(3).trim();
+      buffer = [];
+      continue;
+    }
+    if (inFence && line.trim() === "```") {
+      inFence = false;
+      if (lang === "ts") fences.push(buffer.join("\n"));
+      continue;
+    }
+    if (inFence) buffer.push(line);
+  }
+
+  test("llms-full.txt has exactly the expected number of ts fences, none unclosed", () => {
+    expect(inFence).toBe(false);
+    expect(fences.length).toBe(FIXTURES.length);
+  });
+
+  for (const [index, fixture] of FIXTURES.entries()) {
+    test(`fence #${index + 1} matches ${fixture} verbatim`, () => {
+      const source = readFileSync(resolve(import.meta.dir, "fixtures", fixture), "utf8").replace(/\n$/, "");
+      expect(fences[index]).toBe(source);
+    });
+  }
+});
+
 describe("generate-agent-docs --check", () => {
   const root = resolve(import.meta.dir, "../..");
   function fixture() {

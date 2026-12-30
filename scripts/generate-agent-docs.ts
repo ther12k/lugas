@@ -38,10 +38,13 @@ logging, OpenAPI 3.1 generation, and a Drizzle adapter.
 ## Server API: defineApp + route
 
 \`\`\`ts
-import { defineApp } from "lugas";
-import { route } from "lugas";
-import { json } from "lugas";
+import { defineApp, guard, json, route } from "lugas";
 import { z } from "zod";
+
+const authGuard = guard({
+  name: "auth",
+  handler: ({ request }) => (request.headers.get("authorization") ? {} : json(401, { error: "unauthorized" })),
+});
 
 const app = defineApp({
   routes: {
@@ -49,7 +52,7 @@ const app = defineApp({
       GET: route({
         params: z.object({ id: z.string() }),
         query: z.object({ verbose: z.boolean().optional() }),
-        handler: ({ params, query }) => json(200, { id: params.id }),
+        handler: ({ params }) => json(200, { id: params.id }),
       }),
     },
     "/users": {
@@ -61,6 +64,8 @@ const app = defineApp({
     },
   },
 });
+
+export default app;
 \`\`\`
 
 ## Validation (Standard Schema v1)
@@ -68,14 +73,16 @@ const app = defineApp({
 Use zod or valibot on any of the four slots:
 
 \`\`\`ts
-route({
-  params: z.object({ id: z.coerce.number() }),   // transformed output
+import { json, route } from "lugas";
+import { z } from "zod";
+
+export const validated = route({
+  params: z.object({ id: z.coerce.number() }), // transformed output
   query: z.object({ q: z.string().optional() }),
   headers: z.object({ authorization: z.string() }),
   body: z.object({ name: z.string(), tags: z.array(z.string()).optional() }),
-  handler: ({ params, query, headers, body }) => {
-    // params.id is number; query.q is string | undefined
-  },
+  // params.id is number; query.q is string | undefined
+  handler: ({ params }) => json(200, { id: params.id }),
 });
 \`\`\`
 
@@ -84,12 +91,14 @@ route({
 Ordered guards short-circuit with a Response or pass enrichment objects:
 
 \`\`\`ts
-const auth = guard({
+import { guard, json } from "lugas";
+
+export const auth = guard({
   name: "auth",
   handler: () => json(401, { error: "unauthorized" }), // short-circuit
 });
 
-const enrich = guard({
+export const enrich = guard({
   name: "enrich",
   handler: () => ({ user: { id: "u1" } }), // merged into ctx
 });
@@ -132,25 +141,33 @@ keys with different types (compile-time never).
 ## Responses
 
 \`\`\`ts
-json(200, { data: "..." })       // application/json
-text(200, "hello")               // text/plain
-empty(204)                       // no content
-problem(404, { title: "Not found", code: "NOT_FOUND" })
-redirect("/other")               // 302
+import { empty, json, problem, redirect, text } from "lugas";
+
+export const responses = [
+  json(200, { data: "..." }), // application/json
+  text(200, "hello"), // text/plain
+  empty(204), // no content
+  problem(404, { title: "Not found", code: "NOT_FOUND" }),
+  redirect("/other"), // 302
+];
 \`\`\`
 
 ## Typed client
 
+Client, testing, and manifest fences below import \`./app\` — the server
+fence above saved as \`app.ts\` (\`export default app\`).
+
 \`\`\`ts
 import { createClient } from "lugas/client";
 import type { AppContract } from "lugas";
+import type app from "./app";
 
 type API = AppContract<typeof app>;
 const client = createClient<API>({ baseUrl: "https://api.example.com" });
 
 // Path restrictions are compile-time enforced:
-const res = await client.get("/users/42", { query: { verbose: true } });
-if (res.ok) console.log(res.data);
+const res = await client.get("/users/:id", { params: { id: "42" }, query: { verbose: true } });
+if (res.ok) console.log(res.data.id);
 else console.log(res.status, res.error);
 \`\`\`
 
@@ -160,15 +177,19 @@ Opt-in (Unreleased, not in published beta) \`routeTree(client, {...})\` from \`l
 
 \`\`\`ts
 import { createTestServer } from "lugas/testing";
+import app from "./app";
 
 const ts = createTestServer(app); // ephemeral port, typed .client included
-const res = await ts.client.get("/users/42");
+const res = await ts.client.get("/users/:id", { params: { id: "42" }, query: {} });
+console.log(res.status);
 await ts.stop(); // deterministic cleanup
 \`\`\`
 
 ## Manifest inspection
 
 \`\`\`ts
+import app from "./app";
+
 const manifest = app.manifest; // readonly lugas-manifest-v1 object
 console.log(manifest.routes.length, manifest.modules);
 \`\`\`
