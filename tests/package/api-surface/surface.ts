@@ -14,14 +14,19 @@ function readSource(path: string): string {
 
 export function readPackage() {
   const pkg = JSON.parse(readSource("package.json")) as {
-    exports?: Record<string, Record<string, string>>;
+    exports?: Record<string, Record<string, string | Record<string, string>>>;
     bin?: Record<string, string>;
   };
   // Arrays retain manifest order in deep equality, including condition precedence.
   return {
     exports: Object.entries(pkg.exports ?? {}).map(([subpath, conditions]) => ({
       subpath,
-      conditions: Object.entries(conditions ?? {}),
+      // Flatten nested conditions (bun[types]/bun[default]) so precedence
+      // and targets stay pinned exactly as declared.
+      conditions: Object.entries(conditions ?? {}).flatMap(([key, target]) =>
+        typeof target === "string"
+          ? [[key, target]]
+          : Object.entries(target).map(([nested, nestedTarget]) => [`${key}[${nested}]`, nestedTarget])),
     })),
     bin: pkg.bin ?? {},
   };
@@ -237,7 +242,7 @@ export function readExports(source: string, path: string) {
 export function readEntrypoints(pkg: ReturnType<typeof readPackage>) {
   const entrypoints: Record<string, ReturnType<typeof readExports>> = {};
   for (const { subpath, conditions } of pkg.exports) {
-    const source = conditions.find(([condition]) => condition === "bun")?.[1];
+    const source = conditions.find(([condition]) => condition === "bun[default]")?.[1];
     if (source !== undefined) entrypoints[subpath] = readExports(readSource(source), source);
   }
   return entrypoints;
@@ -333,7 +338,7 @@ export function formatInventory(pkg = readPackage()): string {
     "## Package Exports", "",
     "| Subpath | Condition | Target |", "| --- | --- | --- |",
     ...pkg.exports.flatMap(({ subpath, conditions }) =>
-      conditions.map(([key, target]) => `| ${code(subpath)} | ${code(key)} | ${code(target)} |`)),
+      conditions.map(([key, target]) => `| ${code(subpath)} | ${code(key!)} | ${code(target!)} |`)),
     "", "## CLI", "",
     "| Item | Surface |", "| --- | --- |",
     ...Object.entries(pkg.bin).sort().map(([bin, path]) => `| Bin: ${code(bin)} | ${code(path)} |`),
