@@ -12,7 +12,10 @@ export {
 } from "./create-client";
 export type {
   ClientConfig,
+  ClientCredentials,
+  ClientDefaultHeaders,
   ClientFetch,
+  ClientHeadersProvider,
   LugasClient,
   NormalizedBaseUrl,
 } from "./create-client";

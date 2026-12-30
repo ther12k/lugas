@@ -25,6 +25,22 @@ import { parseResponse } from "./parse-response";
 
 export type ClientFetch = typeof fetch;
 
+/** Default headers applied to every request; `undefined` values are skipped. */
+export type ClientDefaultHeaders = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Static default headers, or a provider resolved per request — the auth
+ * channel: return the current bearer/session header and it is merged under
+ * any per-call headers (per-call string values win). Providers may be async
+ * (token refresh); a provider rejection rejects the call before dispatch.
+ */
+export type ClientHeadersProvider =
+  | ClientDefaultHeaders
+  | (() => ClientDefaultHeaders | Promise<ClientDefaultHeaders>);
+
+/** Fetch credentials mode (own type: the DOM lib name is not in scope). */
+export type ClientCredentials = "omit" | "same-origin" | "include";
+
 export type ClientConfig = {
   /** Origin (+ optional base path). Trailing slashes are normalized. */
   readonly baseUrl: string | URL;
@@ -33,6 +49,13 @@ export type ClientConfig = {
    * Defaults to the global `fetch`, captured when the client is created.
    */
   readonly fetch?: ClientFetch | undefined;
+  /** Default headers (auth) merged under per-call headers on every request. */
+  readonly headers?: ClientHeadersProvider | undefined;
+  /**
+   * Default `credentials` mode (cookie-session apps use `"include"`).
+   * A per-call platform `credentials` option wins.
+   */
+  readonly credentials?: ClientCredentials | undefined;
 };
 
 export type NormalizedBaseUrl = {
@@ -111,6 +134,14 @@ function slot<K extends string>(input: unknown, key: K): unknown {
   return (input as Record<string, unknown>)[key];
 }
 
+function isThenable(value: unknown): value is PromiseLike<ClientDefaultHeaders> {
+  return (
+    (typeof value === "object" || typeof value === "function")
+    && value !== null
+    && typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
 /**
  * Creates a typed client bound to a base URL and transport.
  * The `API` type parameter is accepted for end-to-end typing and erased:
@@ -122,24 +153,83 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
     throw new Error(`${DIAGNOSTIC_PREFIX} config must be an object`);
   }
   const baseUrl = normalizeBaseUrl(config.baseUrl);
+  if (
+    config.credentials !== undefined
+    && config.credentials !== "omit"
+    && config.credentials !== "same-origin"
+    && config.credentials !== "include"
+  ) {
+    throw new Error(`${DIAGNOSTIC_PREFIX} credentials must be "omit", "same-origin", or "include"`);
+  }
   const transport: ClientFetch =
     config.fetch ?? (globalThis.fetch.bind(globalThis) as ClientFetch);
+  const resolveDefaults = (): ClientDefaultHeaders | Promise<ClientDefaultHeaders> => {
+    const provider = config.headers;
+    if (provider === undefined) return {};
+    return typeof provider === "function" ? provider() : provider;
+  };
+  const mergeHeaders = (defaults: ClientDefaultHeaders, perCall: unknown): Record<string, unknown> => {
+    if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
+      throw new Error(`${DIAGNOSTIC_PREFIX} headers provider must return an object`);
+    }
+    // Header names are case-insensitive: normalize by lower-cased name so
+    // a per-call "Authorization" reliably replaces a default
+    // "authorization" instead of surviving as a second key.
+    const merged: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(defaults)) {
+      for (const existing of Object.keys(merged)) {
+        if (existing.toLowerCase() === key.toLowerCase()) delete merged[existing];
+      }
+      merged[key] = value;
+    }
+    if (typeof perCall === "object" && perCall !== null && !Array.isArray(perCall)) {
+      for (const [key, value] of Object.entries(perCall)) {
+        // Per-call strings win; an explicit undefined keeps the default so
+        // optional typed header slots cannot silently drop auth.
+        if (value !== undefined) {
+          for (const existing of Object.keys(merged)) {
+            if (existing.toLowerCase() === key.toLowerCase()) delete merged[existing];
+          }
+          merged[key] = value;
+        }
+      }
+      return merged;
+    }
+    // Non-object per-call headers reach buildRequestInit, which rejects them.
+    return perCall === undefined ? merged : (perCall as Record<string, unknown>);
+  };
+  const withCredentials = (init: unknown): unknown => {
+    if (config.credentials === undefined) return init;
+    if (init === undefined || init === null) return { credentials: config.credentials };
+    if (typeof init === "object" && !Array.isArray(init)
+      && (init as Record<string, unknown>)["credentials"] === undefined) {
+      return { ...(init as Record<string, unknown>), credentials: config.credentials };
+    }
+    return init;
+  };
   const send = <TResult>(method: HttpMethod, path: string, input?: unknown): Promise<TResult> => {
-    const target = appendQuery(
-      joinUrl(baseUrl, interpolatePath(path, slot(input, "params"))),
-      serializeQuery(slot(input, "query")),
-    );
-    const built = buildRequestInit({
-      method,
-      headers: slot(input, "headers"),
-      body: slot(input, "body"),
-      init: slot(input, "init"),
-    });
-    const parse = async () => {
-      const response: Response = await transport(target, built.init);
-      return parseResponse(response, { method });
+    const dispatch = (defaults: ClientDefaultHeaders): Promise<TResult> => {
+      const target = appendQuery(
+        joinUrl(baseUrl, interpolatePath(path, slot(input, "params"))),
+        serializeQuery(slot(input, "query")),
+      );
+      const built = buildRequestInit({
+        method,
+        headers: mergeHeaders(defaults, slot(input, "headers")),
+        body: slot(input, "body"),
+        init: withCredentials(slot(input, "init")),
+      });
+      const parse = async () => {
+        const response: Response = await transport(target, built.init);
+        return parseResponse(response, { method });
+      };
+      return parse() as Promise<TResult>;
     };
-    return parse() as Promise<TResult>;
+    const defaults = resolveDefaults();
+    // Preserve synchronous diagnostics unless the provider is async.
+    return isThenable(defaults)
+      ? Promise.resolve(defaults).then(dispatch)
+      : dispatch(defaults);
   };
   /**
    * Builds one typed method function. The internal implementation accepts
@@ -169,7 +259,18 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
           `${DIAGNOSTIC_PREFIX} unsupported request method ${JSON.stringify(String(method))}; expected one of ${CLIENT_HTTP_METHODS.join(", ")}`,
         );
       }
-      return transport(joinUrl(baseUrl, path), { method });
+      const dispatch = (defaults: ClientDefaultHeaders): Promise<Response> => {
+        const built = buildRequestInit({
+          method,
+          headers: mergeHeaders(defaults, undefined),
+          init: withCredentials(undefined),
+        });
+        return transport(joinUrl(baseUrl, path), built.init);
+      };
+      const defaults = resolveDefaults();
+      return isThenable(defaults)
+      ? Promise.resolve(defaults).then(dispatch)
+      : dispatch(defaults);
     },
   });
 }

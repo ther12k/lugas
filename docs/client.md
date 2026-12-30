@@ -32,7 +32,16 @@ import type { API } from "./shared-contract";
 const api = createClient<API>({ baseUrl: "https://api.example.com" });
 ```
 
-`createClient` takes two options: `baseUrl` (string or `URL`; trailing slashes normalized) and an optional `fetch` transport override (defaults to the global `fetch` captured at creation time — useful for auth wrappers and test doubles).
+`createClient` takes `baseUrl` (string or `URL`; trailing slashes normalized), an optional `fetch` transport override (defaults to the global `fetch` captured at creation time), and auth defaults: `headers` (a static map or a sync/async provider resolved per request, merged under per-call headers — per-call strings win, explicit `undefined` keeps the default) and `credentials` (default fetch credentials mode; cookie-session apps use `"include"`, a per-call platform `credentials` option wins). Set auth once instead of repeating it on every call:
+
+```ts
+const api = createClient<API>({
+  baseUrl: "https://api.example.com",
+  headers: () => ({ authorization: `Bearer ${currentToken()}` }),
+  credentials: "include",
+});
+await api.get("/me"); // auth header + cookies, no per-call repetition
+```
 
 ## Calling routes
 
