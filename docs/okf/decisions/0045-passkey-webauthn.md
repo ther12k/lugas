@@ -25,3 +25,8 @@ user-verification configurable, signature-counter clone detection.
 Attestation: `none` and packed self-attestation; packed x5c chains
 rejected fail-closed because no CA bundle ships — revisit only with
 a trust-store design. Fail-closed config validation throughout.
+
+Amendment (#586): challenges are bound server-side to ceremony kind
+and user via `CeremonyBinding` in the challenge store; verify returns
+the bound userId and cross-ceremony challenges are rejected. Callers
+must never trust a client-supplied userId at verify time.

@@ -16,20 +16,28 @@ export type PasskeyCredential = {
   readonly transports?: readonly string[] | undefined;
 };
 
+/** Server-side ceremony binding recorded when a challenge is issued.
+ * Verify returns it, so the caller never trusts a client-supplied userId:
+ * presenting someone else's challenge can only ever bind to the user and
+ * ceremony kind the server issued it for (#586). */
+export type CeremonyBinding =
+  | { readonly kind: "registration"; readonly userId: string }
+  | { readonly kind: "authentication"; readonly userId?: string | undefined };
+
 export type ChallengeStore = {
-  put(challenge: string, expiresAt: number): Promise<void> | void;
-  /** Single-use: returns true exactly once for a live challenge. */
-  take(challenge: string): Promise<boolean> | boolean;
+  put(challenge: string, expiresAt: number, binding: CeremonyBinding): Promise<void> | void;
+  /** Single-use: returns the binding exactly once for a live challenge. */
+  take(challenge: string): Promise<CeremonyBinding | undefined> | CeremonyBinding | undefined;
 };
 
 export function createMemoryChallengeStore(now: () => number = Date.now): ChallengeStore {
-  const challenges = new Map<string, number>();
+  const challenges = new Map<string, { expiresAt: number; binding: CeremonyBinding }>();
   return {
-    put: (challenge, expiresAt) => { challenges.set(challenge, expiresAt); },
+    put: (challenge, expiresAt, binding) => { challenges.set(challenge, { expiresAt, binding }); },
     take: (challenge) => {
-      const expiresAt = challenges.get(challenge);
+      const entry = challenges.get(challenge);
       challenges.delete(challenge);
-      return expiresAt !== undefined && now() < expiresAt;
+      return entry !== undefined && now() < entry.expiresAt ? entry.binding : undefined;
     },
   };
 }
@@ -73,15 +81,18 @@ export type PasskeyManager = {
   verifyRegistration(input: {
     response: RegistrationResponse;
     expectedChallenge: string;
-  }): Promise<PasskeyCredential>;
+  }): Promise<PasskeyCredential & { readonly userId: string }>;
   authenticationOptions(input?: {
     allowCredentialIds?: readonly string[] | undefined;
+    /** Bind the ceremony to this user; verify returns it for comparison
+     * against the credential owner. Omit for discoverable login. */
+    userId?: string | undefined;
   }): Promise<{ options: Record<string, unknown>; challenge: string }>;
   verifyAuthentication(input: {
     response: AuthenticationResponse;
     expectedChallenge: string;
     credential: PasskeyCredential;
-  }): Promise<{ counter: number; userVerified: boolean }>;
+  }): Promise<{ counter: number; userVerified: boolean; userId: string | undefined }>;
 };
 
 const PREFIX = "LUGAS_PASSKEY_001:";
@@ -344,22 +355,28 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
   const ttl = config.challengeTtlMs ?? 300_000;
   const timeout = config.timeoutMs ?? 60_000;
 
-  const newChallenge = async (): Promise<string> => {
+  const newChallenge = async (binding: CeremonyBinding): Promise<string> => {
     const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    await config.challengeStore.put(challenge, Date.now() + ttl);
+    await config.challengeStore.put(challenge, Date.now() + ttl, binding);
     return challenge;
   };
-  const consumeChallenge = async (expected: string, actual: string): Promise<void> => {
+  const consumeChallenge = async (
+    expected: string,
+    actual: string,
+    kind: CeremonyBinding["kind"],
+  ): Promise<CeremonyBinding> => {
     if (!timingSafeEqual(expected, actual)) fail("challenge mismatch");
-    if (!(await config.challengeStore.take(expected))) {
-      fail("challenge unknown, expired, or already used");
-    }
+    const binding = await config.challengeStore.take(expected);
+    if (binding === undefined) fail("challenge unknown, expired, or already used");
+    if (binding.kind !== kind) fail("challenge was issued for a different ceremony");
+    return binding;
   };
   const verifyClientData = async (
     clientDataJSON: string,
     type: "webauthn.create" | "webauthn.get",
     expectedChallenge: string,
-  ): Promise<Uint8Array> => {
+    kind: CeremonyBinding["kind"],
+  ): Promise<{ bytes: Uint8Array; binding: CeremonyBinding }> => {
     const bytes = base64UrlToBytes(clientDataJSON);
     let parsed: Record<string, unknown>;
     try {
@@ -375,8 +392,8 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     }
     if (parsed["crossOrigin"] === true) fail("cross-origin ceremonies are not accepted");
     // Consume last: a bad-origin request must not burn the real ceremony.
-    await consumeChallenge(expectedChallenge, parsed["challenge"]);
-    return bytes;
+    const binding = await consumeChallenge(expectedChallenge, parsed["challenge"], kind);
+    return { bytes, binding };
   };
   const verifyAuthData = async (authData: AuthData): Promise<void> => {
     const expectedHash = await sha256(new TextEncoder().encode(config.rpId));
@@ -408,7 +425,7 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
 
   return {
     registrationOptions: async (input) => {
-      const challenge = await newChallenge();
+      const challenge = await newChallenge({ kind: "registration", userId: input.userId });
       return {
         challenge,
         options: {
@@ -438,8 +455,8 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
       };
     },
     verifyRegistration: async ({ response, expectedChallenge }) => {
-      const clientDataBytes = await verifyClientData(
-        response.response.clientDataJSON, "webauthn.create", expectedChallenge,
+      const { bytes: clientDataBytes, binding } = await verifyClientData(
+        response.response.clientDataJSON, "webauthn.create", expectedChallenge, "registration",
       );
       const attestation = decodeCbor(base64UrlToBytes(response.response.attestationObject));
       if (!(attestation instanceof Map)) fail("attestationObject must be a CBOR map");
@@ -469,6 +486,7 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
         fail(`unsupported attestation format ${String(fmt)}`);
       }
       return {
+        userId: binding.kind === "registration" ? binding.userId : fail("challenge was issued for a different ceremony"),
         credentialId: response.id,
         publicKey: bytesToBase64Url(authData.cosePublicKey),
         counter: authData.counter,
@@ -476,7 +494,7 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
       };
     },
     authenticationOptions: async (input) => {
-      const challenge = await newChallenge();
+      const challenge = await newChallenge({ kind: "authentication", userId: input?.userId });
       return {
         challenge,
         options: {
@@ -493,8 +511,8 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     },
     verifyAuthentication: async ({ response, expectedChallenge, credential }) => {
       if (response.id !== credential.credentialId) fail("credential id mismatch");
-      const clientDataBytes = await verifyClientData(
-        response.response.clientDataJSON, "webauthn.get", expectedChallenge,
+      const { bytes: clientDataBytes, binding } = await verifyClientData(
+        response.response.clientDataJSON, "webauthn.get", expectedChallenge, "authentication",
       );
       const authDataBytes = base64UrlToBytes(response.response.authenticatorData);
       const authData = parseAuthData(authDataBytes);
@@ -511,7 +529,7 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
         && authData.counter <= credential.counter) {
         fail("signature counter did not increase (possible cloned authenticator)");
       }
-      return { counter: authData.counter, userVerified: authData.userVerified };
+      return { counter: authData.counter, userVerified: authData.userVerified, userId: binding.userId };
     },
   };
 }

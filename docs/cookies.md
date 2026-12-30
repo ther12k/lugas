@@ -175,7 +175,9 @@ route({ before: [sessions.guard()], handler: (ctx) => json(200, { userId: ctx.se
 
 `createPasskeyManager` verifies WebAuthn ceremonies with zero runtime
 dependencies: ES256/EdDSA/RS256 via WebCrypto, RP ID + origin binding,
-single-use challenges, counter clone detection. Attestation `none`
+single-use challenges bound server-side to the ceremony kind and user
+(verify returns the bound `userId`; never trust a client-supplied one),
+counter clone detection. Attestation `none`
 and packed self-attestation are accepted; packed x5c chains are
 rejected fail-closed. The app owns credential storage and recovery,
 and issues a session (above) after a verified assertion.

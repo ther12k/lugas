@@ -117,6 +117,7 @@ describe("passkey manager (#571)", () => {
       },
     });
     expect(credential.credentialId).toBe(bytesToBase64Url(auth.credentialId));
+    expect(credential.userId).toBe("u1");
 
     const login = await passkeys.authenticationOptions({ allowCredentialIds: [credential.credentialId] });
     const cd = clientData("webauthn.get", login.challenge);
@@ -133,7 +134,21 @@ describe("passkey manager (#571)", () => {
         },
       },
     });
-    expect(verified).toEqual({ counter: 1, userVerified: true });
+    expect(verified).toEqual({ counter: 1, userVerified: true, userId: undefined });
+
+    // A challenge issued for authentication cannot register a credential,
+    // and a registration binding carries its user server-side (#586).
+    const cross = await passkeys.authenticationOptions({ userId: "u1" });
+    await expect(passkeys.verifyRegistration({
+      expectedChallenge: cross.challenge,
+      response: {
+        id: bytesToBase64Url(auth.credentialId),
+        response: {
+          clientDataJSON: bytesToBase64Url(clientData("webauthn.create", cross.challenge)),
+          attestationObject: bytesToBase64Url(attestationObject),
+        },
+      },
+    })).rejects.toThrow("different ceremony");
 
     // Replay of the same challenge fails (single-use store).
     await expect(passkeys.verifyAuthentication({

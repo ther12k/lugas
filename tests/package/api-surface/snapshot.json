@@ -216,6 +216,7 @@
         "AppContract",
         "AuthenticatedSession",
         "AuthenticationResponse",
+        "CeremonyBinding",
         "ChallengeStore",
         "CompiledLogging",
         "CompiledOpenApi",

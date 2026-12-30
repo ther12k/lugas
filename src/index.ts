@@ -17,6 +17,7 @@ export {
 } from "./core/passkey";
 export type {
   AuthenticationResponse,
+  CeremonyBinding,
   ChallengeStore,
   PasskeyConfig,
   PasskeyCredential,
