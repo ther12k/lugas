@@ -306,6 +306,6 @@ export function routeTree<API, const D extends Descriptor>(
   return materialize(client as unknown as Dispatch, buildTree(descriptor)) as RouteTree<API, D>;
 }
 export type __S37Probe = ConflictingPaths<"/notes" | "/notes/:id" | "/health">;
-declare function __reveal<T>(x: T): T;
-const __s37Probe: "/notes" = __reveal(null as unknown as __S37Probe);
+type __AssertNever<T> = [T] extends [never] ? true : T;
+const __s37Probe: __AssertNever<__S37Probe> = true;
 void __s37Probe;
