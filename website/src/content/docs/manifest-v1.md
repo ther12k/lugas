@@ -26,6 +26,7 @@ type LugasManifestV1 = {
     readonly module: string | null;
     readonly kind: "native" | "lugas";
     readonly native?: "static" | "handler" | "directory";
+    readonly transport?: "websocket";
     readonly validates: ReadonlyArray<"params" | "query" | "headers" | "body">;
     readonly guards: readonly string[];
   }>;

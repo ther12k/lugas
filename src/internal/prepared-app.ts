@@ -331,9 +331,9 @@ export function prepareApp<TServices>(config: {
       facts.push(makeFact({ method, path, module: moduleName, kind: "lugas", ...declared }));
       rawDescriptors.set(`${method} ${path}`, kind.descriptor);
     } else if (kind.kind === "lugas-websocket") {
-      // ADR-0028: manifest vocabulary is unchanged — the route exists at its
-      // path/method; the transport kind is not manifest records.
-      facts.push(makeFact({ method, path, module: moduleName, kind: "lugas", ...descriptorFacts(kind.descriptor as Record<string, unknown>) }));
+      // #524: additive manifest transport fact so client-tree generation
+      // never manufactures HTTP leaves for a websocket upgrade route.
+      facts.push(makeFact({ method, path, module: moduleName, kind: "lugas", transport: "websocket", ...descriptorFacts(kind.descriptor as Record<string, unknown>) }));
     } else if (kind.kind === "native-handler") {
       facts.push(makeFact({ method, path, module: moduleName, kind: "native", native: "handler", validates: [], guards: [] }));
     } else if (kind.kind === "native-response" || kind.kind === "native-file") {
@@ -440,7 +440,7 @@ export function prepareApp<TServices>(config: {
         facts.push(makeFact({ method: "*", path, module: moduleName, kind: "lugas", ...declared }));
         rawDescriptors.set(`* ${path}`, kind.descriptor);
       } else if (kind.kind === "lugas-websocket") {
-        facts.push(makeFact({ method: "*", path, module: moduleName, kind: "lugas", ...descriptorFacts(kind.descriptor as Record<string, unknown>) }));
+        facts.push(makeFact({ method: "*", path, module: moduleName, kind: "lugas", transport: "websocket", ...descriptorFacts(kind.descriptor as Record<string, unknown>) }));
       } else if (kind.kind === "native-response" || kind.kind === "native-file") {
         facts.push(makeFact({ method: "*", path, module: moduleName, kind: "native", native: "static", validates: [], guards: [] }));
       } else if (kind.kind === "native-dir") {

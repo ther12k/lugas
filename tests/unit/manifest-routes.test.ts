@@ -10,6 +10,7 @@ import { defineApp } from "../../src/core/app";
 import { defineModule } from "../../src/core/module";
 import { route } from "../../src/core/route";
 import { json } from "../../src/core/response";
+import { websocket } from "../../src/core/websocket";
 
 function fixtureApp() {
   return defineApp({
@@ -117,6 +118,27 @@ describe("manifest route capture", () => {
     const assetsIndex = keys.indexOf("* /assets");
     expect(assetsIndex).toBeGreaterThanOrEqual(0);
     expect(keys[assetsIndex - 1]?.endsWith("/assets") ?? false).toBe(false);
+  });
+
+  test("websocket rows carry additive transport fact; HTTP rows omit it (#524)", () => {
+    const wsApp = defineApp({
+      routes: {
+        "/echo": { GET: websocket({ message: (ws, message) => ws.send(message) }) },
+        "/bare-all": route({ handler: () => json(200, { ok: true }) }),
+      },
+    });
+    const wsRecords = captureRouteRecords(
+      (wsApp as unknown as { prepared: { facts: never } }).prepared.facts,
+    );
+    const byKey = new Map(wsRecords.map((r) => [`${r.method} ${r.path}`, r]));
+    expect(byKey.get("GET /echo")).toMatchObject({ kind: "lugas", transport: "websocket" });
+    const all = byKey.get("* /bare-all")!;
+    expect(all.kind).toBe("lugas");
+    expect("transport" in all).toBe(false);
+    // Canonical key order: transport sits after kind, before validates.
+    const echoJson = JSON.stringify(byKey.get("GET /echo"));
+    expect(echoJson.indexOf('"kind"')).toBeLessThan(echoJson.indexOf('"transport"'));
+    expect(echoJson.indexOf('"transport"')).toBeLessThan(echoJson.indexOf('"validates"'));
   });
 
   test("capture is deterministic across repeated runs", () => {

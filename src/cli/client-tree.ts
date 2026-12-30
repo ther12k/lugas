@@ -7,11 +7,14 @@
  * emitted, plus one derived verb: a representable explicit GET row also
  * emits "head", mirroring the #523 HEAD-from-GET rule (Bun answers HEAD
  * from the GET handler; the canonical client and hand descriptors expose
- * the same leaf). Any-method ("*") rows are not expanded: manifest v1 cannot tell a
- * bare lugas descriptor (contract ALL) from a bare native Response (contract
- * GET) or a websocket upgrade, so guessing verbs would manufacture leaves the
- * contract may reject or the HTTP client must not call. Unrepresentable rows
- * are reported as skipped; strict mode turns any skip into a failure.
+ * the same leaf). Any-method ("*") rows expand only when the manifest
+ * proves a bare lugas descriptor (`kind: "lugas"`, no websocket
+ * transport): that is exactly the contract `ALL` entry, so all seven
+ * verbs are runtime truth, not a guess. Native any-method rows, websocket
+ * rows (additive `transport: "websocket"` fact), and legacy rows without
+ * `kind` skip with a reason instead of manufacturing leaves the contract
+ * may reject or the HTTP client must not call. Unrepresentable rows are
+ * reported as skipped; strict mode turns any skip into a failure.
  */
 
 const VERB_ORDER = ["get", "post", "put", "patch", "delete", "head", "options"] as const;
@@ -47,7 +50,12 @@ export type ClientTreeOptions = {
   readonly deriveHead?: boolean | undefined;
 };
 
-type ManifestRoute = { readonly method: string; readonly path: string };
+type ManifestRoute = {
+  readonly method: string;
+  readonly path: string;
+  readonly kind?: "native" | "lugas" | undefined;
+  readonly transport?: "websocket" | undefined;
+};
 
 function fail(message: string): never {
   throw new Error(`client-tree: ${message}`);
@@ -73,14 +81,25 @@ function parseManifest(manifestJson: string): readonly ManifestRoute[] {
     if (typeof row !== "object" || row === null || Array.isArray(row)) {
       fail(`manifest routes[${index}] must be an object`);
     }
-    const { method, path } = row as Record<string, unknown>;
+    const { method, path, kind, transport } = row as Record<string, unknown>;
     if (typeof method !== "string" || method === "" || typeof path !== "string" || path === "") {
       fail(`manifest routes[${index}] must carry non-empty string method and path`);
     }
-    const key = `${method} ${path}`;
+    if (kind !== undefined && kind !== "native" && kind !== "lugas") {
+      fail(`manifest routes[${index}] kind must be "native" or "lugas" when present`);
+    }
+    if (transport !== undefined && transport !== "websocket") {
+      fail(`manifest routes[${index}] transport must be "websocket" when present`);
+    }
+    const key = `${method} ${path} ${kind ?? ""} ${transport ?? ""}`;
     if (!seen.has(key)) {
       seen.add(key);
-      routes.push({ method, path });
+      routes.push({
+        method,
+        path,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(transport !== undefined ? { transport } : {}),
+      });
     }
   }
   return routes;
@@ -206,14 +225,38 @@ export function generateClientTreeDescriptor(
 
   const verbsByPath = new Map<string, Set<Verb>>();
   const skipped: ClientTreeSkippedRoute[] = [];
-  for (const { method, path } of selected) {
-    if (method === "*") {
+  for (const { method, path, kind, transport } of selected) {
+    if (transport === "websocket") {
       skipped.push({
         method,
         path,
-        reason:
-          "any-method row is not expanded (manifest v1 cannot distinguish ALL from GET-only or websocket); declare explicit methods or use the explicit client",
+        reason: "websocket transport route is not an HTTP client leaf; connect with a websocket client",
       });
+      continue;
+    }
+    if (method === "*") {
+      if (kind !== "lugas") {
+        skipped.push({
+          method,
+          path,
+          reason:
+            kind === "native"
+              ? "native any-method row has no lugas contract ALL entry; declare explicit methods or use the explicit client"
+              : "any-method row without manifest kind cannot prove contract ALL; regenerate the manifest or declare explicit methods",
+        });
+        continue;
+      }
+      const reason = unrepresentableReason(path);
+      if (reason !== undefined) {
+        skipped.push({ method, path, reason });
+        continue;
+      }
+      let verbs = verbsByPath.get(path);
+      if (verbs === undefined) {
+        verbs = new Set();
+        verbsByPath.set(path, verbs);
+      }
+      for (const verb of VERB_ORDER) verbs.add(verb);
       continue;
     }
     const verb = method.toLowerCase();
@@ -237,7 +280,7 @@ export function generateClientTreeDescriptor(
   // Derive the HEAD-from-GET leaf (#523) for every representable explicit
   // GET row. An explicit HEAD row already emitted the verb (set add is
   // idempotent); skipped rows never reach verbsByPath, so unrepresentable
-  // or any-method paths derive nothing.
+  // or skipped paths derive nothing (ALL rows already carry head).
   const deriveHead = options.deriveHead !== false;
   if (deriveHead) {
     for (const verbs of verbsByPath.values()) {
@@ -254,7 +297,7 @@ export function generateClientTreeDescriptor(
         .filter((row) => missing.includes(row.path))
         .map((row) => `${row.method} ${row.path}: ${row.reason}`)
         .join("; ");
-      fail(`--only path(s) have no representable explicit-method route: ${detail}`);
+      fail(`--only path(s) have no representable route: ${detail}`);
     }
   }
   if (options.strict === true && skipped.length > 0) {
@@ -262,7 +305,7 @@ export function generateClientTreeDescriptor(
     fail(`--strict: ${skipped.length} unrepresentable route(s): ${detail}`);
   }
   if (verbsByPath.size === 0) {
-    fail("no representable explicit-method routes; routeTree() requires at least one path");
+    fail("no representable routes; routeTree() requires at least one path");
   }
 
   const paths = [...verbsByPath.keys()].sort();

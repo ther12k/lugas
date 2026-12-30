@@ -34,6 +34,7 @@ type LugasManifestV1 = {
     readonly module: string | null;
     readonly kind: "native" | "lugas";
     readonly native?: "static" | "handler" | "directory";
+    readonly transport?: "websocket";
     readonly validates: ReadonlyArray<"params" | "query" | "headers" | "body">;
     readonly guards: readonly string[];
   }>;
@@ -60,6 +61,7 @@ reclassification ([ADR-0017](okf/decisions/0017-manifest-v1-method-and-provenanc
 | `routes[].module` | Owning module name, or `null` when declared at the app root. |
 | `routes[].kind` | `"native"` when the entry is a bare native value (`Response`, function, `{dir}`); `"lugas"` when it is a `route()` descriptor. |
 | `routes[].native` | Optional, present only on `kind: "native"` rows. Additive v1 field (M4-004): `"static"` for bare Response/Blob values, `"handler"` for plain functions, `"directory"` for `{dir}` entries. Runtime source: entry shape at composition time. Readers must ignore unknown fields per the compatibility policy. |
+| `routes[].transport` | Optional, present only on websocket descriptor rows. Additive v1 field (#524): `"websocket"` when the entry is a `websocket()` descriptor; absent means an ordinary HTTP route. Runtime source: entry classification at composition time. Readers must ignore unknown fields per the compatibility policy. |
 | `routes[].validates` | Which slots carry a Standard Schema validator on the descriptor — presence only, in canonical order. |
 | `routes[].guards` | Guard names in execution order (declaration order of `before`). |
 

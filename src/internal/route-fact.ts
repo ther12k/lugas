@@ -22,6 +22,12 @@ export type RouteFact = {
   readonly kind: "native" | "lugas";
   /** Present only when `kind === "native"` (ADR-0017). */
   readonly native?: NativeRouteShape | undefined;
+  /**
+   * Additive v1 field (#524): present only on websocket descriptor rows.
+   * Absent means an ordinary HTTP route; readers must ignore unknown
+   * fields, and writers targeting strict v1 consumers may omit it.
+   */
+  readonly transport?: "websocket" | undefined;
   /** Declared validator slots, canonical order. */
   readonly validates: readonly RouteCapability[];
   /** Guard names in execution order. */
@@ -29,8 +35,15 @@ export type RouteFact = {
 };
 
 export function makeFact(fact: RouteFact): RouteFact {
+  // Canonical key order (manifest schema order); optional fields are
+  // omitted entirely when absent so serialization stays byte-stable.
   return Object.freeze({
-    ...fact,
+    method: fact.method,
+    path: fact.path,
+    module: fact.module,
+    kind: fact.kind,
+    ...(fact.native !== undefined ? { native: fact.native } : {}),
+    ...(fact.transport !== undefined ? { transport: fact.transport } : {}),
     validates: Object.freeze([...fact.validates]),
     guards: Object.freeze([...fact.guards]),
   });
