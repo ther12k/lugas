@@ -63,6 +63,12 @@ export function subscribeSse<TData = unknown>(
 ): SseSubscription {
   if (typeof options !== "object" || options === null) fail("options must be an object");
   if (typeof options.onEvent !== "function") fail("onEvent must be a function");
+  if (options.credentials !== undefined
+    && options.credentials !== "omit"
+    && options.credentials !== "same-origin"
+    && options.credentials !== "include") {
+    fail('credentials must be "omit", "same-origin", or "include"');
+  }
   const target = url instanceof URL ? url.href : url;
   if (typeof target !== "string" || target.length === 0) fail("url must be a non-empty string or URL");
   const initialDelay = options.reconnect?.initialDelayMs ?? 1_000;
@@ -126,12 +132,13 @@ export function subscribeSse<TData = unknown>(
           }
         }
         if (lastEventId !== null) headers["last-event-id"] = lastEventId;
-        const response = await doFetch(target, {
+        const init: Record<string, unknown> = {
           method: "GET",
           headers,
-          credentials: options.credentials,
           signal: controller.signal,
-        });
+        };
+        if (options.credentials !== undefined) init["credentials"] = options.credentials;
+        const response = await doFetch(target, init as RequestInit);
         if (response.status === 401 || response.status === 403) {
           options.onError?.(new Error(`${PREFIX} stream rejected with ${response.status}; not retrying`));
           break;
