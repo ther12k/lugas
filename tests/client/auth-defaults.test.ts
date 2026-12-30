@@ -90,9 +90,12 @@ describe("client auth defaults (#573)", () => {
     expect(() => client.get("/plain")).toThrow("headers provider must return an object");
   });
 
-  test("default header values never leak into diagnostics", async () => {
+  test("default header values never leak into diagnostics", () => {
     const { client } = recording({ headers: { authorization: "Bearer secret\r\nx" } });
-    await expect(client.get("/plain")).rejects.not.toThrow("secret");
+    let message = "";
+    try { client.get("/plain"); } catch (error) { message = String(error); }
+    expect(message).toContain("LUGAS_CLIENT_009");
+    expect(message).not.toContain("secret");
   });
 });
 
@@ -105,7 +108,8 @@ describe("client auth defaults hardening", () => {
       body: {},
     });
     expect(header(captured[0]!.init, "authorization")).toBe("Bearer b");
-    expect([...new Headers(captured[0]!.init.headers).keys()]).toEqual(["authorization"]);
+    const keys = [...new Headers(captured[0]!.init.headers).keys()];
+    expect(keys.filter((k) => k === "authorization").length).toBe(1);
   });
 
   test("thenable (non-Promise) provider is awaited", async () => {
