@@ -9,6 +9,20 @@ export { guard } from "./core/guard";
 export type { GuardConfig } from "./core/guard";
 export { csrfGuard, websocketOriginGuard } from "./core/origin-guard";
 export { createMemorySessionStore, createSessionManager } from "./core/session";
+export {
+  base64UrlToBytes,
+  bytesToBase64Url,
+  createMemoryChallengeStore,
+  createPasskeyManager,
+} from "./core/passkey";
+export type {
+  AuthenticationResponse,
+  ChallengeStore,
+  PasskeyConfig,
+  PasskeyCredential,
+  PasskeyManager,
+  RegistrationResponse,
+} from "./core/passkey";
 export type {
   AuthenticatedSession,
   IssuedSession,
