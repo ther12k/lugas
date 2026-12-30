@@ -118,6 +118,7 @@ describe("llms.txt snippet fixtures", () => {
   }
 
   test("llms.txt has exactly the expected number of ts fences", () => {
+    expect(inFence).toBe(false); // no unclosed fence at EOF
     expect(fences.length).toBe(FIXTURES.length);
   });
 
