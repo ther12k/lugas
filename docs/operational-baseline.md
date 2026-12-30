@@ -83,6 +83,47 @@ For a release-candidate soak, apply the [quiet-host rules](./performance-gates.m
 before starting and do not overlap with benchmark qualification. Record and
 rerun a disturbed measurement; do not relax thresholds to rescue it.
 
+### Quiet-host qualification protocol
+
+S19, S24 and S26 all met their measurement thresholds without qualifying
+the Baseline or RC tier: competing activity was observed during the window,
+and the load samples could not attribute it. A measurement pass is therefore
+not a tier pass. The next Baseline/RC attempt must make the quiet condition
+auditable before, during and after the run, without changing any threshold
+above and without inventing a load-average cutoff, which the
+[quiet-host rules](./performance-gates.md#measurement-conditions) do not
+define:
+
+1. **Freeze and reserve.** Pin one SHA and Bun version for the whole
+   Smoke -> Baseline -> RC sequence, reserve a single window long enough for
+   all three tiers plus rerun slack, and record the reservation (host, window,
+   SHA, Bun version) before starting. No merge, build, test, benchmark or
+   other soak runs on that host during the window; a docs-only evidence merge
+   afterwards moves `main` but does not move the measured SHA, and the next
+   sequence re-runs Smoke on its own pinned SHA instead of inheriting an
+   earlier Smoke from a different SHA.
+2. **Gate sequentially.** Start Baseline only after Smoke has qualified on
+   the pinned SHA, and start RC only after Baseline has qualified on the same
+   SHA and Bun version. If a tier's measurement passes but its entry criteria
+   were disturbed, stop the sequence there: preserve the record, fix the
+   disturbance, and rerun that tier in a new reserved window instead of
+   spending the next tier's duration on a run that cannot qualify (S26 ran
+   RC3600 after an unqualified Baseline).
+3. **Attribute load, not just sample it.** Alongside the roughly 30 s
+   load-average samples, record a top-process CPU snapshot at the same
+   cadence (or at minimum at start, at every load peak and at exit) so any
+   burst names the competing process. Before Smoke, record the ambient
+   load and the processes already running; idle desktop/browser processes
+   present at that point are part of the recorded baseline condition, while
+   any build, test, soak, benchmark or other significant job that starts
+   during Baseline or RC is a disturbance.
+4. **Verdict separately.** The evidence record states two verdicts per tier:
+   the measurement verdict (thresholds, errors, p99, RSS, drain) and the
+   tier verdict (entry criteria met for the full window, with the
+   reservation, process snapshots and any disturbance named). Tier
+   qualification requires both; a disturbed window is preserved and rerun,
+   never rescued by relaxing thresholds or by arguing from a passing p99.
+
 ```sh
 bun run scripts/soak-baseline.ts --duration-seconds 60 --concurrency 8 --max-error-rate 0 --p99-budget-ms 100
 ```
