@@ -190,7 +190,8 @@ recorded `captureEnd` covering readiness, settling and drain. The verifier
 checks that this evidence is complete and internally consistent. Every
 record timestamp must be ISO-8601 with an explicit offset (`Z` or
 `+hh:mm`): offset-less or locale timestamps are rejected, because their
-meaning depends on the auditing host's timezone. The go/no-go must name
+meaning depends on the auditing host's timezone, and calendar fields
+must exist (e.g. February 30 is rejected, not normalized to March 2). The go/no-go must name
 at least one already-running process. Attributing
 recorded activity as competing or ambient remains the reviewer's judgement,
 recorded in `disturbances`/`unexplainedActivity`. It exits non-zero unless

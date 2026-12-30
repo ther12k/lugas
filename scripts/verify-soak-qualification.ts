@@ -87,11 +87,29 @@ function isNonEmptyString(value: unknown): value is string {
  * evidence: `Date.parse` also accepts locale strings and offset-less
  * times, whose meaning depends on the verifier host's timezone, so a
  * chronology check could pass or fail on where the audit runs.
+ * Calendar fields must also exist: `Date.parse` silently normalizes
+ * impossible dates (2026-02-30 becomes 2026-03-02), so a record could
+ * claim an instant that never occurred and still pass chronology.
+ * Every field is range-checked here, engine-independently, before
+ * `Date.parse` converts the validated string.
  */
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const ISO_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 function parseTime(value: unknown): number | null {
-  if (!isNonEmptyString(value) || !ISO_TIME.test(value)) return null;
+  if (!isNonEmptyString(value)) return null;
+  const match = ISO_TIME.exec(value);
+  if (!match) return null;
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
+  if (month < 1 || month > 12 || hour > 23 || minute > 59 || second > 59) return null;
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  if (day < 1 || day > daysInMonth) return null;
+  const offset = match[7];
+  if (offset !== "Z") {
+    const [offsetHour, offsetMinute] = offset.slice(1).split(":").map(Number);
+    if (offsetHour > 23 || offsetMinute > 59) return null;
+  }
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? null : ms;
 }
