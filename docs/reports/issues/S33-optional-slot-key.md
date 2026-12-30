@@ -41,7 +41,8 @@ generators `--check`. Visual: NOT REVIEWED (no UI).
 
 ## Limitations / HOLD
 
-Union query/headers inputs where only one branch accepts `{}` become
-key-optional; supplying the slot still typechecks per-branch. No
+Union query/headers inputs become key-optional only when every branch
+accepts `{}` (Luna P2); a required branch keeps the key required,
+covered by a union type test. No
 runtime change. Publish/tag/dist-tag HOLD. Perf #519 0/3, #451
 unsigned, Baseline/RC soak not qualified.
