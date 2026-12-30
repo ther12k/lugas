@@ -277,11 +277,12 @@ import { defineApp, guard, json, route } from "lugas";
 import { createTestServer } from "lugas/testing";
 import { z } from "zod";
 
-// Guard: return a Response to short-circuit, an object to enrich ctx.
+// Guard: Response short-circuits, object enriches ctx. DEMO token
+// check only — replace with real token verification in production.
 const auth = guard({
   name: "auth",
   handler: ({ request }) =>
-    request.headers.get("authorization") ? { userId: "u1" } : json(401, { error: "unauthorized" }),
+    request.headers.get("authorization") === "Bearer token" ? { userId: "u1" } : json(401, { error: "unauthorized" }),
 });
 
 const app = defineApp({

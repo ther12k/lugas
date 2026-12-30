@@ -37,10 +37,14 @@ turns the AI-token target wants to remove.
 - Recipe executed: `bun run tests/docs/fixtures/skill/recipe.ts`
   prints `201`, exit 0 — compile-tested and runtime-true.
 - `bun test tests/docs/` 51 pass; generator `--check` up to date.
-- Size: SKILL.md 2,771 → 2,922 chars (~+38 estimated tokens chars/4)
+- Size: SKILL.md 2,771 → 3,007 chars (~+59 estimated tokens chars/4)
   for a copy-paste-correct recipe replacing prose reconstruction.
 - Exact-head CI remains the merge authority. Visual: NOT REVIEWED
   (no UI).
+
+Luna R1 89 HOLD (P2: any-present-header fake auth under
+"copy as-is"); fixed with explicit demo-token equality +
+production-verification label in fixture/generator/SKILL lockstep.
 
 ## Limitations / HOLD
 
