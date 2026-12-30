@@ -75,3 +75,24 @@ No src/, package.json, baseline, or threshold changes.
 - Shared Oracle guest; physical-host drift not bounded by guest load.
 - One session; no cross-day variance claim.
 - Publish/tag/dist-tag HOLD. Merge only gate95 exact head + CI green.
+
+## Session-2 after fix merge (2026-12-30, same UTC day)
+
+PR #562 merged main `862f73ffe23345f1a183e3307409528a8d8e121b`
+(Luna `ccs/gpt-6-luna` high 96 PASS exact head, CI 11/11; Dot brief
+`1fee2ff2` posted, pickup stale since 07:25Z, verdict not returned at
+merge — labeled honestly, not a Dot pass).
+Reran canonical session index 2 at that merge commit on Oracle:
+`session-20261230-2.json`, load before [0.04, 0.34, 0.25], prescreen
+idle 93-96% steal 0. **`hostMatch=true`** (cpuModel `Neoverse-N1`,
+fix proven on baseline host), blocking 0, errors 0, but **alerts=1**:
+plain-static Lugas median 24,334 < 27,000 target (raw 24,411, overhead
+0.3%). plain-json 19,046 pass, validated-post 10,711 pass.
+`countsTowardRepeatability=false`. Progress remains **0/3**.
+
+Static ceiling is now raw-equivalent (~24.4k both sides, two sessions)
+vs Dec-23 calibration lugas 28,610/32,107 raw 24,675/25,529. Either
+host throughput dropped or the static path regressed to raw parity.
+Next: A/B anchor `44de4d1b` vs current main plain-static on Oracle in
+one quiet window to separate host drift from regression before any
+owner calibration decision. Thresholds unchanged.
