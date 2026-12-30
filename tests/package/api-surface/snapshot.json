@@ -5,11 +5,11 @@
         "subpath": ".",
         "conditions": [
           [
-            "bun.types",
+            "bun[types]",
             "./src/index.ts"
           ],
           [
-            "bun.default",
+            "bun[default]",
             "./src/index.ts"
           ],
           [
@@ -34,11 +34,11 @@
         "subpath": "./client",
         "conditions": [
           [
-            "bun.types",
+            "bun[types]",
             "./src/client/index.ts"
           ],
           [
-            "bun.default",
+            "bun[default]",
             "./src/client/index.ts"
           ],
           [
@@ -72,11 +72,11 @@
         "subpath": "./client/bun",
         "conditions": [
           [
-            "bun.types",
+            "bun[types]",
             "./src/client/bun.ts"
           ],
           [
-            "bun.default",
+            "bun[default]",
             "./src/client/bun.ts"
           ],
           [
@@ -101,11 +101,11 @@
         "subpath": "./drizzle",
         "conditions": [
           [
-            "bun.types",
+            "bun[types]",
             "./src/drizzle/index.ts"
           ],
           [
-            "bun.default",
+            "bun[default]",
             "./src/drizzle/index.ts"
           ],
           [
@@ -130,11 +130,11 @@
         "subpath": "./testing",
         "conditions": [
           [
-            "bun.types",
+            "bun[types]",
             "./src/testing/index.ts"
           ],
           [
-            "bun.default",
+            "bun[default]",
             "./src/testing/index.ts"
           ],
           [

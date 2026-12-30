@@ -21,12 +21,12 @@ export function readPackage() {
   return {
     exports: Object.entries(pkg.exports ?? {}).map(([subpath, conditions]) => ({
       subpath,
-      // Flatten nested conditions (bun.types/bun.default) so precedence
+      // Flatten nested conditions (bun[types]/bun[default]) so precedence
       // and targets stay pinned exactly as declared.
       conditions: Object.entries(conditions ?? {}).flatMap(([key, target]) =>
         typeof target === "string"
           ? [[key, target]]
-          : Object.entries(target).map(([nested, nestedTarget]) => [`${key}.${nested}`, nestedTarget])),
+          : Object.entries(target).map(([nested, nestedTarget]) => [`${key}[${nested}]`, nestedTarget])),
     })),
     bin: pkg.bin ?? {},
   };

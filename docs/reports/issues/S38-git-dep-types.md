@@ -15,5 +15,5 @@ unchanged; runtime resolution is unchanged for Bun and Node.
 `lugas/client/browser` remains bundle-only and is documented as such.
 
 API-surface snapshot/flattening and `docs/api-freeze.md` inventory pin
-the nested `bun.types`/`bun.default` conditions in declared order.
+the nested `bun[types]`/`bun[default]` conditions in declared order.
 Exact-head CI is the authority (API-authored; clone not processed).
