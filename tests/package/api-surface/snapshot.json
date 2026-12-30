@@ -283,7 +283,8 @@
         "normalizeBaseUrl",
         "parseResponse",
         "routeTree",
-        "serializeQuery"
+        "serializeQuery",
+        "subscribeSse"
       ],
       "types": [
         "BuildRequestOptions",
@@ -317,6 +318,9 @@
         "MethodQueryInput",
         "NormalizedBaseUrl",
         "RouteTree",
+        "SseClientEvent",
+        "SseSubscribeOptions",
+        "SseSubscription",
         "StatusBranch"
       ]
     },
