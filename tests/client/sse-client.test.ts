@@ -96,3 +96,63 @@ describe("subscribeSse (#574)", () => {
     expect(errors[0]).toContain("maxEventBytes");
   });
 });
+
+describe("subscribeSse hardening", () => {
+  test("many small data lines cannot bypass maxEventBytes", async () => {
+    const errors: string[] = [];
+    const sub = subscribeSse("https://app.test/events", {
+      maxEventBytes: 64,
+      reconnect: { maxAttempts: 0 },
+      sleep: async () => {},
+      fetch: (async () => streamOf([Array.from({ length: 20 }, () => "data: xxxxxxxx\n").join("") + "\n"])) as unknown as typeof fetch,
+      onEvent: () => {},
+      onError: (error) => errors.push(error.message),
+    });
+    await sub.done;
+    expect(errors[0]).toContain("maxEventBytes");
+  });
+
+  test("CR-only endings, id-only cursor, empty event name", async () => {
+    const seen: SseClientEvent<unknown>[] = [];
+    const sub = subscribeSse("https://app.test/events", {
+      reconnect: { maxAttempts: 0 },
+      sleep: async () => {},
+      fetch: (async () => streamOf(["id: 5\r\rid: 6\revent:\rdata: \"hi\"\r\r"])) as unknown as typeof fetch,
+      onEvent: (event) => seen.push(event),
+    });
+    await sub.done;
+    expect(seen.length).toBe(1);
+    expect(seen[0]?.event).toBe("message");
+    expect(seen[0]?.data).toBe("hi");
+    expect(sub.lastEventId).toBe("6");
+  });
+
+  test("throwing onEvent does not reconnect; already-aborted signal never fetches", async () => {
+    let calls = 0;
+    const errors: string[] = [];
+    const sub = subscribeSse("https://app.test/events", {
+      reconnect: { maxAttempts: 3 },
+      sleep: async () => {},
+      fetch: (async () => {
+        calls += 1;
+        return streamOf(["data: 1\n\ndata: 2\n\n"]);
+      }) as unknown as typeof fetch,
+      onEvent: () => { throw new Error("consumer boom"); },
+      onError: (error) => errors.push(error.message),
+    });
+    await sub.done;
+    expect(calls).toBe(1);
+    expect(errors).toEqual(["consumer boom", "consumer boom"]);
+
+    const controller = new AbortController();
+    controller.abort();
+    let fetched = false;
+    const aborted = subscribeSse("https://app.test/events", {
+      signal: controller.signal,
+      fetch: (async () => { fetched = true; return streamOf([]); }) as unknown as typeof fetch,
+      onEvent: () => {},
+    });
+    await aborted.done;
+    expect(fetched).toBe(false);
+  });
+});
