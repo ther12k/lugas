@@ -70,12 +70,10 @@ type DescriptorPaths<D extends Descriptor> = keyof {
 // while grouping is linear in total segments. Each entry keeps its original
 // path beside the unconsumed suffix so a conflict marks exactly the paths
 // in the offending param branches, as the pairwise check did.
-type PathEntry = readonly [path: string, rest: string];
 type RestSegment<Rest> = Rest extends `/${infer Segment}/${string}` ? Segment
   : Rest extends `/${infer Segment}` ? Exclude<Segment, ""> : never;
 type RestTail<Rest> = Rest extends `/${string}/${infer Tail}` ? `/${Tail}` : "/";
 type EntrySegment<Entry> = Entry extends readonly [string, infer Rest] ? RestSegment<Rest> : never;
-type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
 type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
   ? [Segment] extends [RestSegment<Rest>]
     ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never
