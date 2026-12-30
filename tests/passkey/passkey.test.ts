@@ -57,7 +57,18 @@ async function makeAuthenticator(alg: "ES256" | "EdDSA") {
     signed.set(authData);
     signed.set(await sha256(clientData), authData.length);
     const params = alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "Ed25519" };
-    return new Uint8Array(await crypto.subtle.sign(params as never, keyPair.privateKey, signed as never));
+    const raw = new Uint8Array(await crypto.subtle.sign(params as never, keyPair.privateKey, signed as never));
+    if (alg !== "ES256") return raw;
+    // Real authenticators DER-encode ES256 signatures.
+    const derInt = (part: Uint8Array) => {
+      let trimmed = part;
+      while (trimmed.length > 1 && trimmed[0] === 0) trimmed = trimmed.subarray(1);
+      const body = trimmed[0]! & 0x80 ? new Uint8Array([0, ...trimmed]) : trimmed;
+      return new Uint8Array([0x02, body.length, ...body]);
+    };
+    const r = derInt(raw.subarray(0, 32));
+    const sPart = derInt(raw.subarray(32));
+    return new Uint8Array([0x30, r.length + sPart.length, ...r, ...sPart]);
   };
   const authData = async (counter: number, attested: boolean) => {
     const rpHash = await sha256(new TextEncoder().encode(RP_ID));
@@ -157,7 +168,7 @@ describe("passkey manager (#571)", () => {
   });
 
   test("EdDSA packed self-attestation; wrong origin and challenge rejected", async () => {
-    const passkeys = createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: [ORIGIN] });
+    const passkeys = createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: [ORIGIN], challengeStore: createMemoryChallengeStore() });
     const auth = await makeAuthenticator("EdDSA");
     const reg = await passkeys.registrationOptions({ userId: "u1", userName: "rizky" });
     const cd = clientData("webauthn.create", reg.challenge);
@@ -197,8 +208,13 @@ describe("passkey manager (#571)", () => {
   });
 
   test("config validation fails closed", () => {
-    expect(() => createPasskeyManager({ rpId: "https://app.example", rpName: "App", origins: [ORIGIN] }))
+    const store = createMemoryChallengeStore();
+    expect(() => createPasskeyManager({ rpId: "https://app.example", rpName: "App", origins: [ORIGIN], challengeStore: store }))
       .toThrow("rpId");
-    expect(() => createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: [] })).toThrow("origins");
+    expect(() => createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: [], challengeStore: store })).toThrow("origins");
+    expect(() => createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: ["https://evil.example"], challengeStore: store }))
+      .toThrow("subdomain");
+    expect(() => createPasskeyManager({ rpId: RP_ID, rpName: "App", origins: [ORIGIN] } as never))
+      .toThrow("challengeStore");
   });
 });
