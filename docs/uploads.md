@@ -114,16 +114,25 @@ that, stream the raw request body to storage in a plain route handler
 and enforce your own byte cap while counting — never buffer whole:
 
 ```ts
-handler: async (ctx) => {
+handler: async (ctx) => { // import { unlink } from "node:fs/promises"
   const sink = Bun.file(path).writer();
   let seen = 0;
   for await (const chunk of ctx.request.body!) {
     seen += chunk.byteLength;
-    if (seen > MAX_BYTES) { await sink.end(); return problem(413, { title: "Too large", status: 413 }); }
+    if (seen > MAX_BYTES) {
+      await sink.end();
+      await unlink(path); // never leave a partial file behind
+      return problem(413, { title: "Too large", status: 413 });
+    }
     sink.write(chunk);
   }
   await sink.end();
-  await scanFile(path); // virus-scan hook point: quarantine on failure
+  try {
+    await scanFile(path); // virus-scan hook point
+  } catch {
+    await unlink(path); // quarantine/delete on scan failure, never serve it
+    return problem(422, { title: "Upload rejected", status: 422 });
+  }
   return json(201, { size: seen });
 }
 ```
