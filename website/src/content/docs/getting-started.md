@@ -37,6 +37,17 @@ Use [Bun](https://bun.sh) **1.5.0**, the primary runtime for `main`. The stable 
 >
 > Run the install before the first import. When a project has no `node_modules` yet, Bun installs a package it cannot find by itself on first import and takes the version behind `latest`, not the newest prerelease (observed on Bun 1.4.4). The program then runs an older Lugas, and nothing reports it.
 
+### Git dependency (unreleased main)
+
+Pinning Lugas from git (`github:ther12k/lugas#<sha>`) works without a
+build step: the `bun` export condition resolves both runtime and types
+from `src/`, since `dist/` is not committed. TypeScript only follows
+that condition when `customConditions: ["bun"]` is set (included in the
+tsconfig recipe below); without it, `tsc` looks for the published
+`dist/` declarations and fails with TS2307. No `paths` workaround is
+needed. `lugas/client/browser` is the exception: it ships only as a
+built bundle, so git consumers should import `lugas/client` instead.
+
 ## Type checking
 
 Bun runs the `.ts` sources directly — a typechecker is optional but recommended, since the whole point of Lugas is the compile-time contract. Two settings are load-bearing:
@@ -52,6 +63,7 @@ bun add -d typescript@7.0.2 @types/bun@1.5.0
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "customConditions": ["bun"], // resolve lugas types from src, matching the Bun runtime condition
     "types": ["@types/bun"],   // Bun globals, bun:sqlite, process — not node's
     "lib": ["esnext"],         // NO "dom": @types/bun provides the web types;
                                // lib.dom's HeadersInit/BodyInit conflict with them

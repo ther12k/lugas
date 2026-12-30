@@ -14,14 +14,19 @@ function readSource(path: string): string {
 
 export function readPackage() {
   const pkg = JSON.parse(readSource("package.json")) as {
-    exports?: Record<string, Record<string, string>>;
+    exports?: Record<string, Record<string, string | Record<string, string>>>;
     bin?: Record<string, string>;
   };
   // Arrays retain manifest order in deep equality, including condition precedence.
   return {
     exports: Object.entries(pkg.exports ?? {}).map(([subpath, conditions]) => ({
       subpath,
-      conditions: Object.entries(conditions ?? {}),
+      // Flatten nested conditions (bun.types/bun.default) so precedence
+      // and targets stay pinned exactly as declared.
+      conditions: Object.entries(conditions ?? {}).flatMap(([key, target]) =>
+        typeof target === "string"
+          ? [[key, target]]
+          : Object.entries(target).map(([nested, nestedTarget]) => [`${key}.${nested}`, nestedTarget])),
     })),
     bin: pkg.bin ?? {},
   };

@@ -6,16 +6,22 @@
   "type": "module",
   "exports": {
     ".": {
+      "bun": {
+        "types": "./src/index.ts",
+        "default": "./src/index.ts"
+      },
       "types": "./dist/index.d.ts",
       "lugas-dist": "./dist/index.js",
-      "bun": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./client": {
+      "bun": {
+        "types": "./src/client/index.ts",
+        "default": "./src/client/index.ts"
+      },
       "types": "./dist/client/index.d.ts",
       "lugas-dist": "./dist/client/index.js",
-      "bun": "./src/client/index.ts",
       "import": "./dist/client/index.js",
       "default": "./dist/client/index.js"
     },
@@ -23,23 +29,32 @@
       "default": "./build/lugas-client.esm.js"
     },
     "./client/bun": {
+      "bun": {
+        "types": "./src/client/bun.ts",
+        "default": "./src/client/bun.ts"
+      },
       "types": "./dist/client/bun.d.ts",
       "lugas-dist": "./dist/client/bun.js",
-      "bun": "./src/client/bun.ts",
       "import": "./dist/client/bun.js",
       "default": "./dist/client/bun.js"
     },
     "./drizzle": {
+      "bun": {
+        "types": "./src/drizzle/index.ts",
+        "default": "./src/drizzle/index.ts"
+      },
       "types": "./dist/drizzle/index.d.ts",
       "lugas-dist": "./dist/drizzle/index.js",
-      "bun": "./src/drizzle/index.ts",
       "import": "./dist/drizzle/index.js",
       "default": "./dist/drizzle/index.js"
     },
     "./testing": {
+      "bun": {
+        "types": "./src/testing/index.ts",
+        "default": "./src/testing/index.ts"
+      },
       "types": "./dist/testing/index.d.ts",
       "lugas-dist": "./dist/testing/index.js",
-      "bun": "./src/testing/index.ts",
       "import": "./dist/testing/index.js",
       "default": "./dist/testing/index.js"
     }
