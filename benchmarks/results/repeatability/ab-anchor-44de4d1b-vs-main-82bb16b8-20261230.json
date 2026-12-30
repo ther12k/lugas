@@ -1,0 +1,418 @@
+{
+  "scenario": "plain-static A/B anchor vs main",
+  "anchorCommit": "44de4d1b006767c15ae9cb3614ca5e5849024f0c",
+  "mainCommit": "82bb16b884ae286b2c0781ddaa67ecf49d214499",
+  "bunVersion": "1.4.0",
+  "platform": "linux",
+  "arch": "arm64",
+  "timestamp": "2026-12-30T14:20:34.868Z",
+  "config": {
+    "rounds": 11,
+    "durationMs": 2000,
+    "concurrency": 8
+  },
+  "loadBefore": [
+    0.09,
+    0.4,
+    0.37
+  ],
+  "loadAfter": [
+    1.7,
+    0.81,
+    0.51
+  ],
+  "orderLog": [
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ],
+    [
+      "raw-bun",
+      "main-82bb16b8",
+      "anchor-44de4d1b"
+    ],
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ],
+    [
+      "raw-bun",
+      "main-82bb16b8",
+      "anchor-44de4d1b"
+    ],
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ],
+    [
+      "raw-bun",
+      "main-82bb16b8",
+      "anchor-44de4d1b"
+    ],
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ],
+    [
+      "raw-bun",
+      "main-82bb16b8",
+      "anchor-44de4d1b"
+    ],
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ],
+    [
+      "raw-bun",
+      "main-82bb16b8",
+      "anchor-44de4d1b"
+    ],
+    [
+      "anchor-44de4d1b",
+      "main-82bb16b8",
+      "raw-bun"
+    ]
+  ],
+  "summary": {
+    "anchor-44de4d1b": {
+      "medianRps": 27497,
+      "minRps": 23832,
+      "maxRps": 28649,
+      "medianP99us": 729,
+      "samples": [
+        {
+          "rps": 26921,
+          "total": 53841,
+          "p50us": 292,
+          "p95us": 498,
+          "p99us": 747
+        },
+        {
+          "rps": 27427,
+          "total": 54854,
+          "p50us": 294,
+          "p95us": 481,
+          "p99us": 721
+        },
+        {
+          "rps": 28649,
+          "total": 57297,
+          "p50us": 281,
+          "p95us": 426,
+          "p99us": 663
+        },
+        {
+          "rps": 27497,
+          "total": 54994,
+          "p50us": 280,
+          "p95us": 490,
+          "p99us": 732
+        },
+        {
+          "rps": 28003,
+          "total": 56005,
+          "p50us": 278,
+          "p95us": 472,
+          "p99us": 697
+        },
+        {
+          "rps": 26508,
+          "total": 53016,
+          "p50us": 297,
+          "p95us": 518,
+          "p99us": 757
+        },
+        {
+          "rps": 28083,
+          "total": 56165,
+          "p50us": 280,
+          "p95us": 432,
+          "p99us": 718
+        },
+        {
+          "rps": 27672,
+          "total": 55344,
+          "p50us": 284,
+          "p95us": 473,
+          "p99us": 729
+        },
+        {
+          "rps": 27839,
+          "total": 55678,
+          "p50us": 275,
+          "p95us": 469,
+          "p99us": 728
+        },
+        {
+          "rps": 23832,
+          "total": 47663,
+          "p50us": 306,
+          "p95us": 579,
+          "p99us": 1256
+        },
+        {
+          "rps": 25880,
+          "total": 51759,
+          "p50us": 291,
+          "p95us": 532,
+          "p99us": 803
+        }
+      ]
+    },
+    "main-82bb16b8": {
+      "medianRps": 27578,
+      "minRps": 25319,
+      "maxRps": 28492,
+      "medianP99us": 733,
+      "samples": [
+        {
+          "rps": 27671,
+          "total": 55342,
+          "p50us": 285,
+          "p95us": 476,
+          "p99us": 749
+        },
+        {
+          "rps": 28492,
+          "total": 56984,
+          "p50us": 281,
+          "p95us": 430,
+          "p99us": 666
+        },
+        {
+          "rps": 28399,
+          "total": 56798,
+          "p50us": 275,
+          "p95us": 437,
+          "p99us": 685
+        },
+        {
+          "rps": 28459,
+          "total": 56918,
+          "p50us": 275,
+          "p95us": 445,
+          "p99us": 689
+        },
+        {
+          "rps": 27578,
+          "total": 55156,
+          "p50us": 285,
+          "p95us": 474,
+          "p99us": 733
+        },
+        {
+          "rps": 25319,
+          "total": 50638,
+          "p50us": 301,
+          "p95us": 507,
+          "p99us": 874
+        },
+        {
+          "rps": 28087,
+          "total": 56174,
+          "p50us": 280,
+          "p95us": 448,
+          "p99us": 718
+        },
+        {
+          "rps": 27206,
+          "total": 54412,
+          "p50us": 283,
+          "p95us": 492,
+          "p99us": 724
+        },
+        {
+          "rps": 27243,
+          "total": 54486,
+          "p50us": 276,
+          "p95us": 495,
+          "p99us": 752
+        },
+        {
+          "rps": 26696,
+          "total": 53391,
+          "p50us": 282,
+          "p95us": 524,
+          "p99us": 831
+        },
+        {
+          "rps": 26734,
+          "total": 53467,
+          "p50us": 282,
+          "p95us": 487,
+          "p99us": 819
+        }
+      ]
+    },
+    "raw-bun": {
+      "medianRps": 27369,
+      "minRps": 25378,
+      "maxRps": 28500,
+      "medianP99us": 728,
+      "samples": [
+        {
+          "rps": 28058,
+          "total": 56116,
+          "p50us": 282,
+          "p95us": 474,
+          "p99us": 728
+        },
+        {
+          "rps": 28498,
+          "total": 56995,
+          "p50us": 273,
+          "p95us": 454,
+          "p99us": 682
+        },
+        {
+          "rps": 27369,
+          "total": 54737,
+          "p50us": 292,
+          "p95us": 492,
+          "p99us": 724
+        },
+        {
+          "rps": 28500,
+          "total": 57000,
+          "p50us": 272,
+          "p95us": 446,
+          "p99us": 698
+        },
+        {
+          "rps": 26723,
+          "total": 53445,
+          "p50us": 296,
+          "p95us": 484,
+          "p99us": 847
+        },
+        {
+          "rps": 28003,
+          "total": 56005,
+          "p50us": 283,
+          "p95us": 454,
+          "p99us": 687
+        },
+        {
+          "rps": 27010,
+          "total": 54019,
+          "p50us": 290,
+          "p95us": 480,
+          "p99us": 738
+        },
+        {
+          "rps": 28407,
+          "total": 56813,
+          "p50us": 274,
+          "p95us": 432,
+          "p99us": 664
+        },
+        {
+          "rps": 25378,
+          "total": 50756,
+          "p50us": 294,
+          "p95us": 553,
+          "p99us": 913
+        },
+        {
+          "rps": 27190,
+          "total": 54379,
+          "p50us": 281,
+          "p95us": 504,
+          "p99us": 771
+        },
+        {
+          "rps": 26695,
+          "total": 53390,
+          "p50us": 291,
+          "p95us": 500,
+          "p99us": 772
+        }
+      ]
+    }
+  },
+  "paired": [
+    {
+      "round": 1,
+      "anchorRps": 26921,
+      "mainRps": 27671,
+      "rawRps": 28058,
+      "mainVsAnchorPct": 2.79
+    },
+    {
+      "round": 2,
+      "anchorRps": 27427,
+      "mainRps": 28492,
+      "rawRps": 28498,
+      "mainVsAnchorPct": 3.88
+    },
+    {
+      "round": 3,
+      "anchorRps": 28649,
+      "mainRps": 28399,
+      "rawRps": 27369,
+      "mainVsAnchorPct": -0.87
+    },
+    {
+      "round": 4,
+      "anchorRps": 27497,
+      "mainRps": 28459,
+      "rawRps": 28500,
+      "mainVsAnchorPct": 3.5
+    },
+    {
+      "round": 5,
+      "anchorRps": 28003,
+      "mainRps": 27578,
+      "rawRps": 26723,
+      "mainVsAnchorPct": -1.52
+    },
+    {
+      "round": 6,
+      "anchorRps": 26508,
+      "mainRps": 25319,
+      "rawRps": 28003,
+      "mainVsAnchorPct": -4.49
+    },
+    {
+      "round": 7,
+      "anchorRps": 28083,
+      "mainRps": 28087,
+      "rawRps": 27010,
+      "mainVsAnchorPct": 0.01
+    },
+    {
+      "round": 8,
+      "anchorRps": 27672,
+      "mainRps": 27206,
+      "rawRps": 28407,
+      "mainVsAnchorPct": -1.68
+    },
+    {
+      "round": 9,
+      "anchorRps": 27839,
+      "mainRps": 27243,
+      "rawRps": 25378,
+      "mainVsAnchorPct": -2.14
+    },
+    {
+      "round": 10,
+      "anchorRps": 23832,
+      "mainRps": 26696,
+      "rawRps": 27190,
+      "mainVsAnchorPct": 12.02
+    },
+    {
+      "round": 11,
+      "anchorRps": 25880,
+      "mainRps": 26734,
+      "rawRps": 26695,
+      "mainVsAnchorPct": 3.3
+    }
+  ],
+  "medianMainVsAnchorPct": 0.01
+}
