@@ -81,6 +81,24 @@ describe("generateClientTreeDescriptor()", () => {
     expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual(["* /get-plus-any"]);
   });
 
+  test("deriveHead: false emits explicit rows only and records the mode in the bytes", () => {
+    const json = manifest([
+      { method: "GET", path: "/health" },
+      { method: "HEAD", path: "/explicit" },
+      { method: "GET", path: "/explicit" },
+    ]);
+    const generation = generateClientTreeDescriptor(json, { deriveHead: false });
+    expect(generation.descriptor).toEqual({
+      "/explicit": ["get", "head"],
+      "/health": ["get"],
+    });
+    expect(generation.source).toContain(
+      "// Derived HEAD-from-GET leaves disabled (--no-derived-head): explicit rows only.",
+    );
+    // Mode is part of the checked bytes: default generation differs.
+    expect(generateClientTreeDescriptor(json).source).not.toBe(generation.source);
+  });
+
   test("any-method, wildcard, reserved, then-param and bad-param rows skip with reasons", () => {
     const generation = generateClientTreeDescriptor(
       manifest([
@@ -224,6 +242,26 @@ describe("lugas client-tree CLI", () => {
       expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
       expect(readFileSync(out, "utf8")).toContain('"/notes": ["post"],');
       expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("--no-derived-head: explicit rows only; --check requires the same flag", () => {
+    const { dir, entry } = fixture(`"/health": { GET: () => new Response("ok") }`);
+    const out = join(dir, "route-tree.generated.ts");
+    try {
+      const stdout = cli(["client-tree", entry, "--no-derived-head"]);
+      expect(stdout.exitCode).toBe(0);
+      expect(stdout.stdout).toContain('"/health": ["get"],');
+      expect(stdout.stdout).toContain("--no-derived-head");
+
+      expect(cli(["client-tree", entry, "--no-derived-head", "--out", out]).exitCode).toBe(0);
+      expect(cli(["client-tree", entry, "--no-derived-head", "--check", out]).exitCode).toBe(0);
+      // Omitting the flag is drift, not a silent pass.
+      const mismatch = cli(["client-tree", entry, "--check", out]);
+      expect(mismatch.exitCode).toBe(1);
+      expect(mismatch.stderr).toContain("is stale");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

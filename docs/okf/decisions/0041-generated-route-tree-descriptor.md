@@ -193,7 +193,9 @@ explicit GET row. This is not verb guessing: the derivation is the
 documented server behavior, an explicit HEAD row dedupes, and any-method
 rows remain unexpanded. Known boundary: manifest v1 cannot see type-level
 `never`/optional `HEAD`/`ALL` entries beside a usable GET, where descriptor
-validation conservatively blocks the fallback; such a generated file fails
-the call-site type-check (fail-closed) and needs a hand descriptor or
-`--only` exclusion until the manifest carries that distinction. Evidence:
+validation conservatively blocks the fallback, so `--no-derived-head`
+preserves explicit-only generation for those contracts (mode recorded in
+the generated header; `--check` must use the same flag), keeping the
+previously valid generated `get` leaf instead of forcing a hand descriptor.
+Evidence:
 `docs/reports/issues/524-head-fallback.md`.

@@ -4,6 +4,7 @@ import { route } from "../../src/core/route";
 import type { AppContract } from "../../src/core/contract";
 import type { HttpMethod } from "../../src/core/types";
 import type { LugasClient } from "../../src/client/create-client";
+import { routeTree } from "../../src/client/route-tree";
 import type { PathsForMethod, RouteEntryForMethod } from "../../src/client/types";
 
 type Expect<T extends true> = T;
@@ -130,4 +131,22 @@ function syntheticNegatives(client: LugasClient<Synthetic>) {
   client.head("/dead");
   // @ts-expect-error a never-valued path map proves no verb
   client.get("/dead");
+}
+
+// 6. Generated-descriptor call site (#524 residual): derivation is the
+//    default, but a contract whose type-level HEAD/ALL entries block the
+//    fallback must keep a valid explicit-only descriptor — the shape
+//    `lugas client-tree --no-derived-head` emits for the same manifest.
+function generatedDescriptorCallSite(client: LugasClient<Synthetic>) {
+  // Explicit rows only: valid beside never/optional HEAD and optional ALL.
+  routeTree(client, {
+    "/head-never": ["get"],
+    "/head-optional": ["get"],
+    "/all-optional": ["get"],
+    "/ok": ["get", "head"],
+  });
+  // @ts-expect-error derived head is rejected where HEAD: never blocks the fallback
+  routeTree(client, { "/head-never": ["get", "head"] });
+  // @ts-expect-error derived head is rejected where optional ALL blocks the fallback
+  routeTree(client, { "/all-optional": ["get", "head"] });
 }
