@@ -38,7 +38,7 @@ export type PasskeyConfig = {
   readonly rpId: string;
   readonly rpName: string;
   readonly origins: readonly string[];
-  readonly challengeStore?: ChallengeStore | undefined;
+  readonly challengeStore: ChallengeStore;
   readonly challengeTtlMs?: number | undefined;
   readonly requireUserVerification?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
@@ -164,6 +164,7 @@ function decodeCbor(bytes: Uint8Array): CborValue {
         const map = new Map<unknown, CborValue>();
         for (let i = 0; i < info; i += 1) {
           const key = decode(depth + 1);
+          if (map.has(key)) fail("duplicate CBOR map key");
           map.set(key, decode(depth + 1));
         }
         return map;
@@ -273,6 +274,41 @@ function parseAuthData(bytes: Uint8Array): AuthData {
   return result;
 }
 
+/** WebAuthn ES256 signatures are DER; WebCrypto wants raw r||s. */
+function derToRawEcdsa(der: Uint8Array): Uint8Array {
+  let offset = 0;
+  const readByte = (): number => {
+    if (offset >= der.length) fail("truncated DER signature");
+    return der[offset++]!;
+  };
+  if (readByte() !== 0x30) fail("DER signature must be a SEQUENCE");
+  const sequenceLength = readByte();
+  if (sequenceLength & 0x80) fail("DER long-form length is not accepted");
+  if (offset + sequenceLength !== der.length) fail("DER signature length mismatch");
+  const readInteger = (): Uint8Array => {
+    if (readByte() !== 0x02) fail("DER signature part must be an INTEGER");
+    const length = readByte();
+    if (length === 0 || length > 33 || offset + length > der.length) {
+      fail("DER integer length invalid");
+    }
+    let part = der.subarray(offset, offset + length);
+    offset += length;
+    if (part[0]! & 0x80) fail("DER integer must be positive");
+    if (part.length === 33) {
+      if (part[0] !== 0) fail("DER integer too large");
+      part = part.subarray(1);
+    }
+    const padded = new Uint8Array(32);
+    padded.set(part, 32 - part.length);
+    return padded;
+  };
+  const raw = new Uint8Array(64);
+  raw.set(readInteger(), 0);
+  raw.set(readInteger(), 32);
+  if (offset !== der.length) fail("trailing DER bytes");
+  return raw;
+}
+
 async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as never));
 }
@@ -291,18 +327,29 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     || config.origins.some((origin) => typeof origin !== "string" || URL.parse(origin)?.origin !== origin)) {
     fail("origins must be exact serialized origins");
   }
+  for (const origin of config.origins) {
+    const host = new URL(origin).hostname;
+    if (host !== config.rpId && !host.endsWith(`.${config.rpId}`)) {
+      fail("every origin host must be the rpId or its subdomain");
+    }
+  }
+  if (typeof config.challengeStore !== "object" || config.challengeStore === null
+    || typeof config.challengeStore.put !== "function"
+    || typeof config.challengeStore.take !== "function") {
+    fail("challengeStore with put/take is required for single-use challenges");
+  }
   const origins = new Set(config.origins);
   const ttl = config.challengeTtlMs ?? 300_000;
   const timeout = config.timeoutMs ?? 60_000;
 
   const newChallenge = async (): Promise<string> => {
     const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    await config.challengeStore?.put(challenge, Date.now() + ttl);
+    await config.challengeStore.put(challenge, Date.now() + ttl);
     return challenge;
   };
   const consumeChallenge = async (expected: string, actual: string): Promise<void> => {
     if (!timingSafeEqual(expected, actual)) fail("challenge mismatch");
-    if (config.challengeStore && !(await config.challengeStore.take(expected))) {
+    if (!(await config.challengeStore.take(expected))) {
       fail("challenge unknown, expired, or already used");
     }
   };
@@ -320,11 +367,13 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     }
     if (parsed["type"] !== type) fail("clientData type mismatch");
     if (typeof parsed["challenge"] !== "string") fail("clientData challenge missing");
-    await consumeChallenge(expectedChallenge, parsed["challenge"]);
+    if (!timingSafeEqual(expectedChallenge, parsed["challenge"])) fail("challenge mismatch");
     if (typeof parsed["origin"] !== "string" || !origins.has(parsed["origin"])) {
       fail("origin is not allowed");
     }
     if (parsed["crossOrigin"] === true) fail("cross-origin ceremonies are not accepted");
+    // Consume last: a bad-origin request must not burn the real ceremony.
+    await consumeChallenge(expectedChallenge, parsed["challenge"]);
     return bytes;
   };
   const verifyAuthData = async (authData: AuthData): Promise<void> => {
@@ -349,7 +398,7 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     const ok = await crypto.subtle.verify(
       cose.verifyParams,
       cose.key,
-      signature as never,
+      (cose.alg === -7 ? derToRawEcdsa(signature) : signature) as never,
       signed as never,
     );
     if (!ok) fail("signature verification failed");
