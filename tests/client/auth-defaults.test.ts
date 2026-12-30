@@ -1,9 +1,9 @@
 /** #573 typed client auth defaults: headers provider + credentials. */
 import { describe, expect, test } from "bun:test";
-import { createClient } from "../../src/client/create-client";
+import { createClient, type ClientConfig } from "../../src/client/create-client";
 import type { MatrixAPI } from "./fixtures";
 
-function recording(config: Parameters<typeof createClient<MatrixAPI>>[0]) {
+function recording(config: Omit<ClientConfig, "baseUrl" | "fetch">) {
   const captured: Array<{ url: string; init: RequestInit }> = [];
   const client = createClient<MatrixAPI>({
     baseUrl: "https://matrix.test/api",
@@ -30,10 +30,11 @@ describe("client auth defaults (#573)", () => {
 
   test("per-call header wins; explicit undefined keeps the default", async () => {
     const { client, captured } = recording({ headers: { authorization: "Bearer a" } });
-    await client.post("/m/:id", { params: { id: "1" }, headers: { authorization: "Bearer b" } });
+    await client.post("/m/:id", { params: { id: "1" }, headers: { authorization: "Bearer b" }, body: {} });
     await client.post("/m/:id", {
       params: { id: "1" },
       headers: { authorization: undefined as unknown as string },
+      body: {},
     });
     expect(header(captured[0]!.init, "authorization")).toBe("Bearer b");
     expect(header(captured[1]!.init, "authorization")).toBe("Bearer a");
@@ -101,6 +102,7 @@ describe("client auth defaults hardening", () => {
     await client.post("/m/:id", {
       params: { id: "1" },
       headers: { Authorization: "Bearer b" } as never,
+      body: {},
     });
     expect(header(captured[0]!.init, "authorization")).toBe("Bearer b");
     expect([...new Headers(captured[0]!.init.headers).keys()]).toEqual(["authorization"]);
