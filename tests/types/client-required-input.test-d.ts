@@ -36,6 +36,24 @@ const app = defineApp({
     "/ping": {
       GET: route({ handler: () => json(200, { ok: true }) }),
     },
+    "/search": {
+      GET: route({
+        query: z.object({ q: z.string().optional(), verbose: z.boolean().optional() }),
+        handler: () => json(200, { ok: true }),
+      }),
+    },
+    "/search-required": {
+      GET: route({
+        query: z.object({ q: z.string() }),
+        handler: () => json(200, { ok: true }),
+      }),
+    },
+    "/meta": {
+      GET: route({
+        headers: z.object({ "x-trace": z.string().optional() }),
+        handler: () => json(200, { ok: true }),
+      }),
+    },
   },
   modules: [users],
 });
@@ -71,5 +89,19 @@ client.get("/ping", {});
 
 // @ts-expect-error null body not allowed on routes without a null body schema
 client.post("/users/:id", { params: { id: "1" }, body: null });
+
+// All-optional query/headers schemas: slot key itself optional (S33) ------
+
+client.get("/search");
+client.get("/search", {});
+client.get("/search", { query: {} });
+client.get("/search", { query: { q: "lugas" } });
+client.get("/meta");
+client.get("/meta", { headers: {} });
+
+// @ts-expect-error required query field still forces the query key
+client.get("/search-required");
+
+client.get("/search-required", { query: { q: "lugas" } });
 
 export {};
