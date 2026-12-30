@@ -218,3 +218,72 @@ describe("passkey manager (#571)", () => {
       .toThrow("challengeStore");
   });
 });
+
+describe("passkey RS256", () => {
+  test("RS256 registration and authentication verify", async () => {
+    const passkeys = createPasskeyManager({
+      rpId: RP_ID, rpName: "App", origins: [ORIGIN],
+      challengeStore: createMemoryChallengeStore(),
+    });
+    const keyPair = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true, ["sign", "verify"],
+    ) as CryptoKeyPair;
+    const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
+    const cose = cbor(new Map<number, unknown>([
+      [1, 3], [3, -257],
+      [-1, base64UrlToBytes(jwk.n!)],
+      [-2, base64UrlToBytes(jwk.e!)],
+    ]));
+    const credentialId = crypto.getRandomValues(new Uint8Array(16));
+    const rpHash = await sha256(new TextEncoder().encode(RP_ID));
+    const head = new Uint8Array(37);
+    head.set(rpHash);
+    head[32] = 0x01 | 0x04 | 0x40;
+    const tail = new Uint8Array(16 + 2 + credentialId.length + cose.length);
+    new DataView(tail.buffer).setUint16(16, credentialId.length);
+    tail.set(credentialId, 18);
+    tail.set(cose, 18 + credentialId.length);
+    const attested = new Uint8Array(head.length + tail.length);
+    attested.set(head);
+    attested.set(tail, head.length);
+    const reg = await passkeys.registrationOptions({ userId: "u1", userName: "rizky" });
+    const credential = await passkeys.verifyRegistration({
+      expectedChallenge: reg.challenge,
+      response: {
+        id: bytesToBase64Url(credentialId),
+        response: {
+          clientDataJSON: bytesToBase64Url(clientData("webauthn.create", reg.challenge)),
+          attestationObject: bytesToBase64Url(cbor(new Map<string, unknown>([
+            ["fmt", "none"], ["attStmt", new Map()], ["authData", attested],
+          ]))),
+        },
+      },
+    });
+    const login = await passkeys.authenticationOptions();
+    const cd = clientData("webauthn.get", login.challenge);
+    const ad = new Uint8Array(37);
+    ad.set(rpHash);
+    ad[32] = 0x01 | 0x04;
+    new DataView(ad.buffer).setUint32(33, 1);
+    const signed = new Uint8Array(ad.length + 32);
+    signed.set(ad);
+    signed.set(await sha256(cd), ad.length);
+    const signature = new Uint8Array(await crypto.subtle.sign(
+      { name: "RSASSA-PKCS1-v1_5" }, keyPair.privateKey, signed as never,
+    ));
+    const verified = await passkeys.verifyAuthentication({
+      expectedChallenge: login.challenge,
+      credential,
+      response: {
+        id: credential.credentialId,
+        response: {
+          clientDataJSON: bytesToBase64Url(cd),
+          authenticatorData: bytesToBase64Url(ad),
+          signature: bytesToBase64Url(signature),
+        },
+      },
+    });
+    expect(verified.counter).toBe(1);
+  });
+});
