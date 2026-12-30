@@ -238,24 +238,6 @@ export function subscribeSse<TData = unknown>(
           // Never leave an abandoned response running after failure/close.
           await reader.cancel().catch(() => {});
         }
-            } else if (line.startsWith(":")) {
-              // comment / heartbeat
-            } else {
-              const colon = line.indexOf(":");
-              const field = colon === -1 ? line : line.slice(0, colon);
-              let fieldValue = colon === -1 ? "" : line.slice(colon + 1);
-              if (fieldValue.startsWith(" ")) fieldValue = fieldValue.slice(1);
-              if (field === "data") dataLines.push(fieldValue);
-              else if (field === "event") eventName = fieldValue;
-              else if (field === "id" && !fieldValue.includes("\0")) eventId = fieldValue;
-              else if (field === "retry" && /^\d+$/.test(fieldValue)) {
-                serverRetryMs = Number(fieldValue);
-              }
-            }
-            newline = buffer.indexOf("\n");
-          }
-        }
-        dispatch();
       } catch (error) {
         if (closed) break;
         options.onError?.(error instanceof Error ? error : new Error(String(error)));
