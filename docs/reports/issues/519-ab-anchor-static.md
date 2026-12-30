@@ -38,15 +38,19 @@ raw in the same window. The static path did not regress between
 `44de4d1b` and `82bb16b8`.
 
 Both Lugas sides also clear the 27,000 target in this static-only
-fresh-process protocol, yet the canonical session run immediately
-after in the same window (index 3, below) again medians ~24.5k. The
-~10% gap is therefore protocol/process-state and/or minute-scale host
-throughput, not code: canonical sessions interleave seven scenarios in
-one process (RSS 37 -> 84 MiB across session-3), while this A/B
-measures static only. The 2026-12-23 calibration itself used the
-pre-#519 `benchmark-plain.ts` serial protocol, not the canonical
-repeatability session, so the 27,000 target was never calibrated
-under the protocol that now has to reach it.
+protocol (fresh server per sample, one Bun process), yet the
+canonical session run immediately after in the same window (index 3,
+below) again medians ~24.5k. This A/B does **not** establish why:
+candidates include protocol/process-state (canonical sessions
+interleave seven scenarios in one process, RSS 37 -> 84 MiB across
+session-3, while this A/B measures static only), the different
+load-before (A/B 0.09 vs session-3 1.12, decaying from the A/B
+itself), and minute-scale shared-host drift. What is established is
+only that the gap is not an anchor-to-main code change. Separately,
+the 2026-12-23 calibration used the pre-#519 `benchmark-plain.ts`
+serial protocol, not the canonical repeatability session, so the
+27,000 target was never calibrated under the protocol that now has
+to reach it.
 
 ## Canonical session-3 (same window, still not counting)
 
@@ -64,9 +68,11 @@ Counting sessions cannot pass the static target under the current
 canonical protocol on this host even with calibration-anchor code.
 Options, in recommended order:
 
-1. **Fresh process per scenario** in the repeatability runner, then
-   re-measure anchor + main canonically; if static returns to ~27k+,
-   the target stands and sessions restart under the fixed protocol.
+1. **Test the protocol hypothesis**: fresh process per scenario in
+   the repeatability runner (or a static-only canonical-order replay),
+   then re-measure anchor + main; if static returns to ~27k+, the
+   target stands and sessions restart under the fixed protocol. This
+   is a hypothesis to test, not a proven fix.
 2. **Recalibrate baseline v5 under the canonical protocol** from
    anchor medians (owner-approved rule, as v4 was), accepting that
    the target then reflects interleaved-process throughput.
@@ -92,7 +98,8 @@ No src/, package.json, baseline, or threshold changes.
 - [x] A/B anchor vs main plain-static, one quiet Oracle window,
   interleaved with raw control, exact-contract requests.
 - [x] Regression vs host/protocol separated: parity proven, alert
-  cause isolated to canonical-protocol absolute level.
+  cause narrowed to canonical-protocol absolute level (protocol /
+  process-state vs host drift not yet separated).
 - [ ] >=3 counting sessions distinct days, same commit, 0 blocking /
   0 alert — still 0/3; blocked on owner protocol/calibration decision
   above, not on code.
