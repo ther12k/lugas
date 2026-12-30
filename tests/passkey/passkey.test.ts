@@ -49,8 +49,8 @@ async function makeAuthenticator(alg: "ES256" | "EdDSA") {
     : await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   const cose = alg === "ES256"
-    ? cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, base64UrlToBytes(jwk.x!)], [-3, base64UrlToBytes(jwk.y!)]]))
-    : cbor(new Map([[1, 1], [3, -8], [-1, 6], [-2, base64UrlToBytes(jwk.x!)]]));
+    ? cbor(new Map<number, unknown>([[1, 2], [3, -7], [-1, 1], [-2, base64UrlToBytes(jwk.x!)], [-3, base64UrlToBytes(jwk.y!)]]))
+    : cbor(new Map<number, unknown>([[1, 1], [3, -8], [-1, 6], [-2, base64UrlToBytes(jwk.x!)]]));
   const credentialId = crypto.getRandomValues(new Uint8Array(16));
   const sign = async (authData: Uint8Array, clientData: Uint8Array) => {
     const signed = new Uint8Array(authData.length + 32);
