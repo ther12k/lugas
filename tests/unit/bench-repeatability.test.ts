@@ -19,6 +19,7 @@ import {
   executeCrudUnit,
   executeStreamingUnit,
   expectedRunOrder,
+  resolveCpuModel,
   SESSION_SCENARIOS,
   STREAM_EXPECTED_BODY,
   summarize,
@@ -195,6 +196,21 @@ describe("host mismatch never counts (#519)", () => {
     const session = makeSession("2026-12-27", 1, { ...BASELINE_HOST, cpuModel: "" });
     expect(session.verdict.hostMatch).toBe(false);
     expect(session.verdict.countsTowardRepeatability).toBe(false);
+  });
+
+  test("resolveCpuModel: arm64 os.cpus() 'unknown' falls back to lscpu Model name", () => {
+    const lscpu = "Architecture: aarch64\nModel name: Neoverse-N1\nModel: 1\n";
+    expect(resolveCpuModel("unknown", lscpu)).toBe("Neoverse-N1");
+    expect(resolveCpuModel(" Unknown ", lscpu)).toBe("Neoverse-N1");
+    expect(resolveCpuModel("", lscpu)).toBe("Neoverse-N1");
+    expect(resolveCpuModel(undefined, lscpu)).toBe("Neoverse-N1");
+  });
+
+  test("resolveCpuModel: real os model wins, both missing fails closed blank", () => {
+    expect(resolveCpuModel("AMD EPYC 7763", "Model name: Neoverse-N1\n")).toBe("AMD EPYC 7763");
+    expect(resolveCpuModel("unknown", undefined)).toBe("");
+    expect(resolveCpuModel("unknown", "Model name: unknown\n")).toBe("");
+    expect(resolveCpuModel(undefined, "Architecture: aarch64\n")).toBe("");
   });
 
   test("non-canonical config on baseline host does not count", () => {
