@@ -89,7 +89,7 @@ type EntryPaths<Entries> = Entries extends readonly [infer Path, string] ? Path 
 type ConflictingEntries<Entries, Grouped = GroupedEntries<Entries>> =
   // Deeper conflicts inside each static branch.
   | (Exclude<keyof Grouped, `:${string}` | "*"> extends infer Segment
-      ? Segment extends string ? ConflictingEntries<Grouped[Segment]> : never
+      ? Segment extends keyof Grouped ? ConflictingEntries<Grouped[Segment]> : never
       : never)
   // Two param names at this node conflict every path under either branch;
   // a single param name recurses into its branch for deeper conflicts.
