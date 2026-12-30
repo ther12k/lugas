@@ -242,7 +242,7 @@ export function readExports(source: string, path: string) {
 export function readEntrypoints(pkg: ReturnType<typeof readPackage>) {
   const entrypoints: Record<string, ReturnType<typeof readExports>> = {};
   for (const { subpath, conditions } of pkg.exports) {
-    const source = conditions.find(([condition]) => condition === "bun")?.[1];
+    const source = conditions.find(([condition]) => condition === "bun[default]")?.[1];
     if (source !== undefined) entrypoints[subpath] = readExports(readSource(source), source);
   }
   return entrypoints;
