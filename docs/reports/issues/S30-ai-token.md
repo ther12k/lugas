@@ -29,7 +29,7 @@ repair turns, and the docs inventory repeated a summary per page.
   `docs/*.md` guide pages so llms inventory + ai-agents links resolve locally (AGENTS.md already shipped).
 - `scripts/generate-llms.ts` + regenerated `llms.txt`: self-contained
   canonical snippets (zod + guard imports, routeTree client), docs
-  inventory names-only. 4,984 -> 3,902 chars (~1,246 -> ~976 estimated
+  inventory names-only. 4,984 -> 3,973 chars (~1,246 -> ~993 estimated
   tokens at chars/4, -22% per agent read; estimate, not a tokenizer
   measurement).
 - `tests/docs/llms.test.ts`: snippet self-containment, packaged AI
