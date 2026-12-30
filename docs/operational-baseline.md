@@ -162,13 +162,17 @@ Audit each tier record before claiming qualification with
 (`kind: "lugas-soak-qualification"`, `schemaVersion: 1`) embeds the
 unmodified harness stdout object as `soak`, plus `tier`, pinned `gitSha`,
 `bunVersion`, `host` and `worktreeClean`; Baseline and RC also carry the
-`reservation`, pre-tier `goNoGo`, qualified `previousTier` and full-window
-`processRecords` from the protocol above, and the claimed
-`verdicts: { measurement, tier }`. The verifier recomputes both verdicts
-fail-closed (tier duration/concurrency/error/p99/RSS/drain bounds, all five
-paths, reservation and process-record coverage of the run, previous tier
-qualified on the same SHA, Bun version and host) and exits non-zero unless
-the tier is qualified. It defines no load-average cutoff; ambient load is
+`reservation`, pre-tier `goNoGo`, the previous tier's full embedded
+qualification record as `previousTier.record`, and full-window
+`processRecords` with timestamped `samples` from the protocol above, plus
+the claimed `verdicts: { measurement, tier }` (both required). The verifier
+recomputes both verdicts fail-closed: actual elapsed duration and workload
+counter consistency (samples, attempted, expected, statuses and per-path
+counts must agree), tier concurrency/error/p99/RSS/drain bounds, all five
+paths, reservation coverage, process-sample gaps computed over the real run
+interval including settling and drain, and the embedded previous record
+re-verified recursively on the same SHA, Bun version and host, completed
+before this tier started. It exits non-zero unless the tier is qualified. It defines no load-average cutoff; ambient load is
 recorded for the reviewer, and any recorded disturbance or unexplained
 activity leaves the tier not qualified.
 

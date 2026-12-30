@@ -94,11 +94,47 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
     }
   }
 
+  // Actual elapsed time, not only the configured duration: the harness
+  // load window plus settling must cover the whole tier duration.
+  if (!isNum(soak.durationMs) || soak.durationMs < spec.durationSeconds * 1000) {
+    failures.push("actual-duration-short");
+  }
+  if (parseTime(soak.startedAt) === null) failures.push("started-at-missing");
+  const runtime = isObj(soak.runtime) ? soak.runtime : {};
+  if (!isNonEmptyString(runtime.bunVersion) || !isNonEmptyString(runtime.platform)
+    || !isNonEmptyString(runtime.arch)) {
+    failures.push("runtime-identity-missing");
+  }
+  // Workload counters must be internally consistent, not just positive:
+  // samples = attempted = expected = sum(statuses) = sum(attemptsByPath).
+  const statuses = isObj(requests.statuses) ? requests.statuses : {};
+  const statusTotal = Object.values(statuses)
+    .reduce((sum, count) => sum + (isNum(count) ? count : Number.NaN), 0);
+  const pathTotal = PATHS.reduce((sum, path) => {
+    const attempts = attemptsByPath[path];
+    return sum + (isNum(attempts) ? attempts : Number.NaN);
+  }, 0);
+  const latencySamples = isObj(soak.latency) ? soak.latency.samples : undefined;
+  if (!Number.isInteger(requests.attempted) || requests.expected !== requests.attempted
+    || latencySamples !== requests.attempted || statusTotal !== requests.attempted
+    || pathTotal !== requests.attempted
+    || statuses["404"] !== attemptsByPath["/missing"]
+    || !isNum(statuses["200"]) || !isNum(attemptsByPath["/missing"])
+    || statuses["200"] !== (requests.attempted as number) - attemptsByPath["/missing"]) {
+    failures.push("workload-counts-inconsistent");
+  }
+
   const latency = isObj(soak.latency) ? soak.latency : {};
   if (!isNum(latency.p99Ms) || latency.p99Ms > spec.p99BudgetMs) failures.push("p99-over-budget");
+  if (!isNum(latency.p50Ms) || !isNum(latency.p95Ms) || !isNum(latency.maxMs)
+    || latency.p50Ms > latency.p95Ms || latency.p95Ms > (latency.p99Ms as number)
+    || (latency.p99Ms as number) > latency.maxMs) {
+    failures.push("latency-percentiles-inconsistent");
+  }
 
   const rss = isObj(soak.rss) ? soak.rss : {};
-  if (!isNum(rss.startBytes) || !isNum(rss.endBytes) || !isNum(rss.peakBytes)
+  if (!isNum(rss.startBytes) || rss.startBytes <= 0 || !isNum(rss.endBytes) || rss.endBytes <= 0
+    || !isNum(rss.peakBytes) || rss.peakBytes < Math.max(rss.startBytes, rss.endBytes)
     || rss.endBytes - rss.startBytes > RSS_END_BOUND
     || rss.peakBytes - rss.startBytes > RSS_PEAK_BOUND) {
     failures.push("rss-over-bound");
@@ -129,7 +165,10 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   const soak = isObj(record.soak) ? record.soak : {};
   const runtime = isObj(soak.runtime) ? soak.runtime : {};
   const startedAt = parseTime(soak.startedAt);
-  const runEnd = startedAt === null ? null : startedAt + spec.durationSeconds * 1000;
+  const shutdownMs = isObj(soak.shutdown) && isNum(soak.shutdown.durationMs)
+    ? soak.shutdown.durationMs : 0;
+  const elapsedMs = isNum(soak.durationMs) ? soak.durationMs : spec.durationSeconds * 1000;
+  const runEnd = startedAt === null ? null : startedAt + elapsedMs + shutdownMs;
 
   if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
   if (!isNonEmptyString(record.bunVersion)) failures.push("bun-version-not-pinned");
@@ -175,15 +214,37 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     }
   }
 
+  // The prerequisite is not an assertion: embed the previous tier's full
+  // qualification record and re-verify it recursively, so the whole
+  // Smoke -> Baseline -> RC chain is machine-checked on one SHA/Bun/host,
+  // completed before this tier started.
   const previous = isObj(record.previousTier) ? record.previousTier : null;
   if (!previous) {
     failures.push("previous-tier-missing");
   } else {
-    if (previous.tier !== spec.previousTier) failures.push("previous-tier-mismatch");
-    if (previous.verdict !== "qualified") failures.push("previous-tier-not-qualified");
-    if (previous.gitSha !== record.gitSha) failures.push("previous-tier-sha-mismatch");
-    if (previous.bunVersion !== record.bunVersion) failures.push("previous-tier-bun-mismatch");
-    if (previous.host !== record.host) failures.push("previous-tier-host-mismatch");
+    const previousRecord = isObj(previous.record) ? previous.record : null;
+    if (!previousRecord) {
+      failures.push("previous-tier-record-missing");
+    } else {
+      if (previousRecord.tier !== spec.previousTier) failures.push("previous-tier-mismatch");
+      if (!verifySoakQualification(previousRecord).qualified) {
+        failures.push("previous-tier-not-qualified");
+      }
+      if (previousRecord.gitSha !== record.gitSha) failures.push("previous-tier-sha-mismatch");
+      if (previousRecord.bunVersion !== record.bunVersion) {
+        failures.push("previous-tier-bun-mismatch");
+      }
+      if (previousRecord.host !== record.host) failures.push("previous-tier-host-mismatch");
+      const previousSoak = isObj(previousRecord.soak) ? previousRecord.soak : {};
+      const previousStart = parseTime(previousSoak.startedAt);
+      const previousElapsed = isNum(previousSoak.durationMs) ? previousSoak.durationMs : null;
+      const previousShutdown = isObj(previousSoak.shutdown)
+        && isNum(previousSoak.shutdown.durationMs) ? previousSoak.shutdown.durationMs : 0;
+      if (previousStart === null || previousElapsed === null || startedAt === null
+        || previousStart + previousElapsed + previousShutdown > startedAt) {
+        failures.push("previous-tier-not-completed-before-run");
+      }
+    }
   }
 
   const processRecords = isObj(record.processRecords) ? record.processRecords : null;
@@ -196,9 +257,38 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       || coverageStart > startedAt || coverageEnd < runEnd) {
       failures.push("process-records-do-not-cover-run");
     }
-    if (!isNum(processRecords.maxGapSeconds) || processRecords.maxGapSeconds < 0
-      || processRecords.maxGapSeconds > MAX_PROCESS_GAP_SECONDS) {
-      failures.push("process-records-gap-too-large");
+    // Timestamped samples are the evidence; the gap is computed from
+    // them over the real run interval, never taken from a declaration.
+    const samples = Array.isArray(processRecords.samples) ? processRecords.samples : null;
+    if (!samples || samples.length === 0) {
+      failures.push("process-samples-missing");
+    } else {
+      const times: number[] = [];
+      let malformed = false;
+      for (const sample of samples) {
+        const at = isObj(sample) ? parseTime(sample.at) : null;
+        const processes = isObj(sample) ? sample.processes : undefined;
+        if (at === null || !Array.isArray(processes) || processes.length === 0
+          || processes.some((entry) => !isNonEmptyString(entry))) {
+          malformed = true;
+        } else {
+          times.push(at);
+        }
+      }
+      if (malformed || startedAt === null || runEnd === null) {
+        failures.push("process-samples-malformed");
+      } else {
+        times.sort((a, b) => a - b);
+        const points = [startedAt, ...times.filter((at) => at >= startedAt && at <= runEnd), runEnd];
+        let maxGapMs = 0;
+        for (let i = 1; i < points.length; i += 1) {
+          maxGapMs = Math.max(maxGapMs, points[i]! - points[i - 1]!);
+        }
+        if (times[0]! > startedAt || times[times.length - 1]! < runEnd
+          || maxGapMs > MAX_PROCESS_GAP_SECONDS * 1000) {
+          failures.push("process-records-gap-too-large");
+        }
+      }
     }
     if (!Array.isArray(processRecords.disturbances) || processRecords.disturbances.length !== 0) {
       failures.push("disturbance-recorded");
@@ -231,14 +321,14 @@ export function verifySoakQualification(record: unknown): QualificationVerdict {
   const tierChecks = tierFailures(tier, record);
 
   const claimed = isObj(record.verdicts) ? record.verdicts : null;
-  if (claimed) {
-    if (claimed.measurement !== undefined
-      && claimed.measurement !== (measurement.length === 0 ? "pass" : "fail")) {
+  if (!claimed || claimed.measurement === undefined || claimed.tier === undefined) {
+    tierChecks.push("verdicts-missing");
+  } else {
+    if (claimed.measurement !== (measurement.length === 0 ? "pass" : "fail")) {
       tierChecks.push("claimed-measurement-verdict-mismatch");
     }
-    if (claimed.tier !== undefined
-      && claimed.tier !== (measurement.length === 0 && tierChecks.length === 0
-        ? "qualified" : "not-qualified")) {
+    if (claimed.tier !== (measurement.length === 0 && tierChecks.length === 0
+      ? "qualified" : "not-qualified")) {
       tierChecks.push("claimed-tier-verdict-mismatch");
     }
   }
