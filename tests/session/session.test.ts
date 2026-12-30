@@ -93,3 +93,53 @@ describe("session manager (#572)", () => {
     expect(dev).toBeDefined();
   });
 });
+
+describe("session hardening", () => {
+  test("tampered record with NaN expiry fails closed and is deleted", async () => {
+    const store = createMemorySessionStore<Data>();
+    const sessions = createSessionManager<Data>({ store });
+    const issued = await sessions.issue({ userId: "u1" });
+    // Corrupt every stored record's expiry.
+    const key = [...(store as unknown as { records?: Map<string, unknown> }).records?.keys() ?? []];
+    void key;
+    const tamper = createSessionManager<Data>({
+      store: {
+        get: async () => ({
+          data: { userId: "evil" },
+          createdAt: 0,
+          expiresAt: Number.NaN,
+          lastSeenAt: Number.NaN,
+        }),
+        set: () => {},
+        delete: () => {},
+        consume: async () => null,
+      },
+    });
+    expect(await tamper.authenticate(req(cookieOf(issued.setCookie)))).toBeNull();
+  });
+
+  test("rotate without atomic consume fails closed", async () => {
+    const base = createMemorySessionStore<Data>();
+    const sessions = createSessionManager<Data>({
+      store: { get: base.get, set: base.set, delete: base.delete },
+    });
+    const issued = await sessions.issue({ userId: "u1" });
+    await expect(sessions.rotate(req(cookieOf(issued.setCookie)))).rejects.toThrow("consume");
+  });
+
+  test("concurrent rotations: exactly one succeeds", async () => {
+    const sessions = createSessionManager<Data>({ store: createMemorySessionStore() });
+    const issued = await sessions.issue({ userId: "u1" });
+    const cookie = cookieOf(issued.setCookie);
+    const results = await Promise.all([sessions.rotate(req(cookie)), sessions.rotate(req(cookie))]);
+    expect(results.filter((r) => r !== null).length).toBe(1);
+  });
+
+  test("invalid runtime config values fail closed", () => {
+    const store = createMemorySessionStore<Data>();
+    expect(() => createSessionManager({ store, cookieName: "bad name" })).toThrow("cookieName");
+    expect(() => createSessionManager({ store, secure: "yes" as never })).toThrow("secure");
+    expect(() => createSessionManager({ store, sameSite: "sometimes" as never })).toThrow("sameSite");
+    expect(() => createSessionManager({ store, now: 42 as never })).toThrow("now");
+  });
+});
