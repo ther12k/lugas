@@ -2,7 +2,7 @@
   "name": "lugas",
   "private": true,
   "version": "0.0.0",
-  "description": "LugasJS — small, explicit, Bun-native TypeScript framework (pre-release workspace)",
+  "description": "LugasJS \u2014 small, explicit, Bun-native TypeScript framework (pre-release workspace)",
   "type": "module",
   "exports": {
     ".": {
