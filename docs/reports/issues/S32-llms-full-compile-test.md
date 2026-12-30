@@ -32,7 +32,7 @@ manifest fences used an undefined `app`.
   used, `export default app;`, validation handler returns a typed
   `json(...)`, responses exported as one array, client/testing call
   `"/users/:id"` with `params`, `./app` imports resolve to the server
-  fence. Net +442 chars (8,939 -> 9,381; ~110 estimated tokens at
+  fence. Net +454 chars (8,939 -> 9,393; ~110 estimated tokens at
   chars/4) — correctness over brevity for the full reference; the lean
   `llms.txt` stays ~1,000 estimated tokens.
 - `tests/docs/fixtures/llms-full/{app,validation,guards,responses,
@@ -40,6 +40,13 @@ manifest fences used an undefined `app`.
   compiles them against the real public API.
 - `tests/docs/llms.test.ts`: fence/fixture verbatim drift guard with
   unclosed-fence assertion, same as S31.
+
+Compile-testing immediately caught a real DX friction: a route with an
+optional query schema still requires the `query` key in client call
+input (exact-optional input type), so the testing fence passes
+`query: {}`. Whether optional slots should make the key itself
+optional is a client-typing question for a later slice, recorded here
+rather than silently worked around.
 
 ## Verification
 
