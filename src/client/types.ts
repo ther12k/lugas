@@ -81,8 +81,11 @@ type UsableInVariant<Map, K extends string> = K extends keyof Map
     ? false // optional key: not proof the route answers this verb
     : UsableValue<Map[K]>
   : false;
-type MethodUsable<Map, K extends string> =
-  false extends (Map extends unknown ? UsableInVariant<Map, K> : never) ? false : true;
+type MethodUsable<Map, K extends string> = [Map] extends [never]
+  ? false // a never-valued path map proves no verb (distribution is vacuous)
+  : false extends (Map extends unknown ? UsableInVariant<Map, K> : never)
+  ? false
+  : true;
 type EntryValue<Map, K extends string> = Map extends unknown
   ? K extends keyof Map
     ? Map[K]

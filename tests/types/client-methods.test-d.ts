@@ -98,6 +98,7 @@ type Synthetic = {
   "/union-head-one": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry };
   "/union-head-both": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry; HEAD: SyntheticEntry };
   "/union-post-never-one": { ALL: SyntheticEntry; POST: never } | { ALL: SyntheticEntry };
+  "/dead": never;
 };
 type _t10 = Expect<
   Equal<
@@ -125,4 +126,8 @@ function syntheticNegatives(client: LugasClient<Synthetic>) {
   client.head("/union-head-never-one");
   // @ts-expect-error HEAD usable in only one union variant is not proof
   client.head("/union-head-one");
+  // @ts-expect-error a never-valued path map proves no verb, HEAD included
+  client.head("/dead");
+  // @ts-expect-error a never-valued path map proves no verb
+  client.get("/dead");
 }
