@@ -67,6 +67,11 @@ export async function uploadFile<TData = unknown>(
     && options.credentials !== "include") {
     fail('credentials must be "omit", "same-origin", or "include"');
   }
+  if (options.credentials === "omit") {
+    // XHR cannot suppress same-origin cookies; fail closed instead of
+    // silently sending them.
+    fail('credentials "omit" is not supported by the XHR transport');
+  }
   if (options.signal?.aborted) fail("upload aborted before start");
 
   const provided = typeof options.headers === "function"
@@ -94,6 +99,7 @@ export async function uploadFile<TData = unknown>(
     const onAbort = () => xhr.abort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
     const cleanup = () => options.signal?.removeEventListener("abort", onAbort);
+    try {
     xhr.open("POST", target);
     xhr.withCredentials = options.credentials === "include";
     if (provided) {
@@ -125,6 +131,11 @@ export async function uploadFile<TData = unknown>(
         reject(error instanceof Error ? error : new Error(String(error)));
       }
     };
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
     xhr.onerror = () => {
       cleanup();
       reject(new Error(`${PREFIX} upload network error`));
@@ -133,6 +144,11 @@ export async function uploadFile<TData = unknown>(
       cleanup();
       reject(new Error(`${PREFIX} upload aborted`));
     };
-    xhr.send(form);
+    try {
+      xhr.send(form);
+    } catch (error) {
+      cleanup();
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
   });
 }
