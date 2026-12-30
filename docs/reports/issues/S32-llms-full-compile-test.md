@@ -28,11 +28,12 @@ manifest fences used an undefined `app`.
 ## Change
 
 - `scripts/generate-agent-docs.ts` + regenerated `llms-full.txt`: all
-  seven fences standalone — merged imports, `authGuard` defined and
+  seven fences compile as written, with the `./app` prerequisite
+  (server fence saved as `app.ts`) stated in the text — merged imports, `authGuard` defined and
   used, `export default app;`, validation handler returns a typed
   `json(...)`, responses exported as one array, client/testing call
   `"/users/:id"` with `params`, `./app` imports resolve to the server
-  fence. Net +454 chars (8,939 -> 9,393; ~110 estimated tokens at
+  fence. Net +567 chars (8,939 -> 9,506; ~110 estimated tokens at
   chars/4) — correctness over brevity for the full reference; the lean
   `llms.txt` stays ~1,000 estimated tokens.
 - `tests/docs/fixtures/llms-full/{app,validation,guards,responses,
