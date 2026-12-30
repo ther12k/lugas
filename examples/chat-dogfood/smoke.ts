@@ -96,7 +96,7 @@ await runSmoke("chat-dogfood", async () => {
     check(posted.message.text === "halo", "message text");
 
     // SSE replay from cursor 0 contains the message.
-    const events = await fetch(`${base}events`, { headers: { cookie } });
+    const events = await fetch(`${base}events?channel=general`, { headers: { cookie } });
     check(events.status === 200, "events 200");
     const reader = events.body!.getReader();
     const first = await reader.read();
@@ -111,6 +111,66 @@ await runSmoke("chat-dogfood", async () => {
       method: "POST", headers: { origin: ORIGIN, cookie }, body: formData,
     }), 201, "upload");
     check(uploaded.name === "hello.txt" && uploaded.size === 5, "upload metadata");
+
+    // Bad CSRF origin is rejected.
+    const badOrigin = await fetch(`${base}channels`, {
+      method: "POST",
+      headers: { origin: "https://evil.example", "content-type": "application/json", cookie },
+      body: JSON.stringify({ name: "evil" }),
+    });
+    check(badOrigin.status === 403, `bad origin ${badOrigin.status}`);
+
+    // Re-registering an existing user without their session is refused.
+    const takeover = await fetch(`${base}auth/passkey/register/verify`, {
+      method: "POST", headers,
+      body: JSON.stringify({ userId: "rizky", challenge: "x", response: { id: "y", response: {} } }),
+    });
+    check(takeover.status === 409, `takeover guard ${takeover.status}`);
+
+    // Passkey login: assertion with DER ES256 signature, counter 1.
+    const loginOptions = await jsonAt(await fetch(`${base}auth/passkey/login/options`, {
+      method: "POST", headers, body: JSON.stringify({}),
+    }), 200, "login options");
+    const loginClientData = new TextEncoder().encode(JSON.stringify({
+      type: "webauthn.get", challenge: loginOptions.challenge, origin: ORIGIN, crossOrigin: false,
+    }));
+    const loginAuthData = new Uint8Array(37);
+    loginAuthData.set(rpHash);
+    loginAuthData[32] = 0x01 | 0x04;
+    new DataView(loginAuthData.buffer).setUint32(33, 1);
+    const signed = new Uint8Array(loginAuthData.length + 32);
+    signed.set(loginAuthData);
+    signed.set(new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", loginClientData as never,
+    )), loginAuthData.length);
+    const rawSig = new Uint8Array(await crypto.subtle.sign(
+      { name: "ECDSA", hash: "SHA-256" }, keyPair.privateKey, signed as never,
+    ));
+    const derInt = (part: Uint8Array) => {
+      let trimmed = part;
+      while (trimmed.length > 1 && trimmed[0] === 0) trimmed = trimmed.subarray(1);
+      const body = trimmed[0]! & 0x80 ? new Uint8Array([0, ...trimmed]) : trimmed;
+      return new Uint8Array([0x02, body.length, ...body]);
+    };
+    const derR = derInt(rawSig.subarray(0, 32));
+    const derS = derInt(rawSig.subarray(32));
+    const derSig = new Uint8Array([0x30, derR.length + derS.length, ...derR, ...derS]);
+    const login = await fetch(`${base}auth/passkey/login/verify`, {
+      method: "POST", headers,
+      body: JSON.stringify({
+        challenge: loginOptions.challenge,
+        response: {
+          id: bytesToBase64Url(credentialId),
+          response: {
+            clientDataJSON: bytesToBase64Url(loginClientData),
+            authenticatorData: bytesToBase64Url(loginAuthData),
+            signature: bytesToBase64Url(derSig),
+          },
+        },
+      }),
+    });
+    check(login.status === 200, `login verify ${login.status}`);
+    check((login.headers.get("set-cookie") ?? "").includes("session="), "login session cookie");
   } finally {
     stop();
   }
