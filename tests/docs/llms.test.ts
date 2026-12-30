@@ -45,6 +45,7 @@ describe("llms.txt", () => {
     expect(content).toContain('import { z } from "zod"');
     expect(content).toContain("guard }");
     expect(content).toContain("routeTree(client,");
+    expect(content).toContain("AppContract }");
   });
 
   test("package ships the AI surfaces agents read", () => {
