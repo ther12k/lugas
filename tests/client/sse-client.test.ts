@@ -131,7 +131,9 @@ describe("subscribeSse hardening", () => {
     let calls = 0;
     const errors: string[] = [];
     const sub = subscribeSse("https://app.test/events", {
-      reconnect: { maxAttempts: 3 },
+      // maxAttempts 0: a normal stream end would reconnect by design;
+      // this pins that onEvent throws add no extra reconnect.
+      reconnect: { maxAttempts: 0 },
       sleep: async () => {},
       fetch: (async () => {
         calls += 1;
