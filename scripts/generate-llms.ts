@@ -119,7 +119,8 @@ const app = defineApp({
 
 \`\`\`ts
 import { createClient, routeTree } from "lugas/client";
-import type { AppContract } from "lugas"; // app: server snippet above
+import type { AppContract } from "lugas";
+import type app from "./app";
 
 const client = createClient<AppContract<typeof app>>({ baseUrl: "http://localhost:3000" });
 const api = routeTree(client, { "/users/:id": ["get"] } as const);
