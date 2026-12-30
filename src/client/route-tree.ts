@@ -77,21 +77,21 @@ type RestTail<Rest> = Rest extends `/${string}/${infer Tail}` ? `/${Tail}` : "/"
 type EntrySegment<Entry> = Entry extends readonly [string, infer Rest] ? RestSegment<Rest> : never;
 type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
 type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
-  ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never
+  ? [Segment] extends [RestSegment<Rest>] ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never : never // placeholder readonly [Path, RestTail<Rest>] : never
   : never;
 type GroupEntries<Entries, Segment> = Entries extends unknown ? Advance<Entries, Segment> : never;
 type ParamNames<Entries> = Entries extends unknown
   ? EntrySegment<Entries> extends infer Segment
-    ? ParamLike<Segment> extends true ? Segment : never
+    ? true extends ParamLike<Segment> ? Segment : never
     : never
   : never;
 type StaticSegments<Entries> = Entries extends unknown
   ? EntrySegment<Entries> extends infer Segment
-    ? ParamLike<Segment> extends true ? never : Segment
+    ? true extends ParamLike<Segment> ? never : Segment
     : never
   : never;
 type ParamEntries<Entries> = Entries extends unknown
-  ? [ParamLike<EntrySegment<Entries>>] extends [true] ? Entries : never
+  ? true extends ParamLike<EntrySegment<Entries>> ? Entries : never
   : never;
 type EntryPaths<Entries> = Entries extends readonly [infer Path, string] ? Path : never;
 type ConflictingEntries<Entries> =
@@ -101,7 +101,7 @@ type ConflictingEntries<Entries> =
       : never)
   // Two param names at this node conflict every path under either branch;
   // a single param name recurses into its branch for deeper conflicts.
-  | ([IsUnion<ParamNames<Entries>>] extends [true]
+  | (true extends IsUnion<ParamNames<Entries>>
       ? EntryPaths<ParamEntries<Entries>>
       : [ParamNames<Entries>] extends [never]
         ? never
@@ -305,5 +305,3 @@ export function routeTree<API, const D extends Descriptor>(
 }
 type __Entries = readonly ["/notes", "/notes"] | readonly ["/notes/:id", "/notes/:id"] | readonly ["/health", "/health"];
 type __Has<P, T> = [P] extends [T] ? "yes" : "no";
-const __s37Probe: [EntrySegment<readonly ["/notes", "/"]>, ParamLike<EntrySegment<readonly ["/notes", "/"]>>, RestSegment<"/">, EntryPaths<ParamEntries<readonly ["/notes", "/"] | readonly ["/notes/:id", "/:id"]>>] = ["REVEAL","REVEAL","REVEAL","REVEAL"];
-void __s37Probe;
