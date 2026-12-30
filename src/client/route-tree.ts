@@ -81,33 +81,25 @@ type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
     ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never
     : never
   : never;
-type GroupEntries<Entries, Segment> = Entries extends unknown ? Advance<Entries, Segment> : never;
-type ParamNames<Entries> = Entries extends unknown
-  ? EntrySegment<Entries> extends infer Segment
-    ? true extends ParamLike<Segment> ? Segment : never
-    : never
-  : never;
-type StaticSegments<Entries> = Entries extends unknown
-  ? EntrySegment<Entries> extends infer Segment
-    ? true extends ParamLike<Segment> ? never : Segment
-    : never
-  : never;
-type ParamEntries<Entries> = Entries extends unknown
-  ? true extends ParamLike<EntrySegment<Entries>> ? Entries : never
-  : never;
+// One mapped pass groups entries by segment (duplicate keys union their
+// advanced entries, as Groups below relies on), so a node with many
+// distinct static siblings costs one grouping, not one rescan per segment.
+type GroupedEntries<Entries> = {
+  [Entry in Entries as EntrySegment<Entry> & string]: Advance<Entry, EntrySegment<Entry>>;
+};
 type EntryPaths<Entries> = Entries extends readonly [infer Path, string] ? Path : never;
-type ConflictingEntries<Entries> =
+type ConflictingEntries<Entries, Grouped = GroupedEntries<Entries>> =
   // Deeper conflicts inside each static branch.
-  | (StaticSegments<Entries> extends infer Segment
-      ? Segment extends string ? ConflictingEntries<GroupEntries<Entries, Segment>> : never
+  | (Exclude<keyof Grouped, `:${string}` | "*"> extends infer Segment
+      ? Segment extends string ? ConflictingEntries<Grouped[Segment]> : never
       : never)
   // Two param names at this node conflict every path under either branch;
   // a single param name recurses into its branch for deeper conflicts.
-  | (true extends IsUnion<ParamNames<Entries>>
-      ? EntryPaths<ParamEntries<Entries>>
-      : [ParamNames<Entries>] extends [never]
+  | (true extends IsUnion<Extract<keyof Grouped, `:${string}` | "*">>
+      ? EntryPaths<Grouped[Extract<keyof Grouped, `:${string}` | "*">]>
+      : [Extract<keyof Grouped, `:${string}` | "*">] extends [never]
         ? never
-        : ConflictingEntries<GroupEntries<Entries, ParamNames<Entries>>>);
+        : ConflictingEntries<Grouped[Extract<keyof Grouped, `:${string}` | "*">]>);
 type ConflictingPaths<Paths extends string> = ConflictingEntries<
   Paths extends string ? readonly [Paths, Paths] : never
 >;
