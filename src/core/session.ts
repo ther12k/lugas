@@ -32,6 +32,13 @@ export type SessionStore<TData> = {
    * fails closed. SQL: DELETE … RETURNING; Redis: GETDEL.
    */
   consume?(key: string): Promise<SessionRecord<TData> | null> | SessionRecord<TData> | null;
+  /**
+   * Conditional idle refresh: update `lastSeenAt` only if the record
+   * still exists. Without it, authenticate skips refresh rather than
+   * risk resurrecting a concurrently rotated/destroyed session via an
+   * unconditional set. SQL: UPDATE … WHERE key=?; Redis: Lua/WATCH.
+   */
+  touch?(key: string, lastSeenAt: number): Promise<boolean> | boolean;
 };
 
 export type SessionConfig<TData> = {
@@ -114,6 +121,12 @@ export function createMemorySessionStore<TData>(): SessionStore<TData> {
       const record = records.get(key) ?? null;
       records.delete(key);
       return record;
+    },
+    touch: (key, lastSeenAt) => {
+      const record = records.get(key);
+      if (record === undefined) return false;
+      records.set(key, { ...record, lastSeenAt });
+      return true;
     },
   };
 }
@@ -202,8 +215,8 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
       await store.delete(key);
       return null;
     }
-    if (at - record.lastSeenAt >= 60_000) {
-      await store.set(key, { ...record, lastSeenAt: at });
+    if (at - record.lastSeenAt >= 60_000 && typeof store.touch === "function") {
+      await store.touch(key, at);
     }
     return { data: record.data, record };
   };
