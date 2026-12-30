@@ -91,7 +91,9 @@ export type PasskeyManager = {
   verifyAuthentication(input: {
     response: AuthenticationResponse;
     expectedChallenge: string;
-    credential: PasskeyCredential;
+    /** Owner id when known; a user-bound ceremony fails closed unless it
+     * matches, so the returned userId is safe to issue a session for. */
+    credential: PasskeyCredential & { readonly userId?: string | undefined };
   }): Promise<{ counter: number; userVerified: boolean; userId: string | undefined }>;
 };
 
@@ -518,6 +520,9 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
       const authData = parseAuthData(authDataBytes);
       await verifyAuthData(authData);
       if (authData.credentialId) fail("assertion must not carry attested credential data");
+      if (binding.userId !== undefined && credential.userId !== binding.userId) {
+        fail("credential does not belong to the user this ceremony was issued for");
+      }
       const cose = await importCoseKey(base64UrlToBytes(credential.publicKey));
       await verifySignature(
         cose,

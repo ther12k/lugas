@@ -164,6 +164,24 @@ describe("passkey manager (#571)", () => {
       },
     })).rejects.toThrow("already used");
 
+    // A user-bound authentication ceremony rejects another user's
+    // credential instead of returning the bound userId (#586).
+    const bound = await passkeys.authenticationOptions({ userId: "someone-else" });
+    const cdBound = clientData("webauthn.get", bound.challenge);
+    const adBound = await auth.authData(2, false);
+    await expect(passkeys.verifyAuthentication({
+      expectedChallenge: bound.challenge,
+      credential: { ...credential, userId: "u1" },
+      response: {
+        id: credential.credentialId,
+        response: {
+          clientDataJSON: bytesToBase64Url(cdBound),
+          authenticatorData: bytesToBase64Url(adBound),
+          signature: bytesToBase64Url(await auth.sign(adBound, cdBound)),
+        },
+      },
+    })).rejects.toThrow("does not belong");
+
     // Counter not increasing = cloned authenticator.
     const login2 = await passkeys.authenticationOptions();
     const cd2 = clientData("webauthn.get", login2.challenge);
