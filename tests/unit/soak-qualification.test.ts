@@ -362,6 +362,53 @@ describe("soak qualification verifier", () => {
       .toContain("go-no-go-stale");
   });
 
+  test("workload mix is the deterministic harness cycle, not a chosen proportion", () => {
+    // Totals, statuses and samples stay consistent; only the mix is
+    // skewed away from POST /echo toward /json, which the harness
+    // dispatch cycle cannot produce.
+    const skewed = baselineRecord();
+    skewed.soak.requests.attemptsByPath["/echo"] = 1;
+    skewed.soak.requests.attemptsByPath["/json"] = 499;
+    skewed.runReceipt = runReceipt(skewed.soak);
+    skewed.verdicts = { measurement: "fail", tier: "not-qualified" };
+    const verdict = verifySoakQualification(skewed);
+    expect(verdict.measurement.failures).toContain("workload-mix-inconsistent");
+    expect(verdict.qualified).toBe(false);
+
+    // A non-multiple total follows the cycle remainder exactly: the
+    // 1001st dispatched request is slot 0 (/health).
+    const remainder = baselineRecord();
+    remainder.soak.requests.attempted = 1001;
+    remainder.soak.requests.expected = 1001;
+    remainder.soak.requests.statuses = { "200": 901, "404": 100 };
+    remainder.soak.requests.attemptsByPath["/health"] = 201;
+    remainder.soak.latency.samples = 1001;
+    remainder.soak.throughputRps = 1001 * 1000 / remainder.soak.durationMs;
+    remainder.runReceipt = runReceipt(remainder.soak);
+    expect(verifySoakQualification(remainder).qualified).toBe(true);
+  });
+
+  test("timestamps must be ISO-8601 with an explicit offset; go/no-go names processes", () => {
+    const offsetLess = baselineRecord();
+    offsetLess.goNoGo.recordedAt = "2026-12-30T23:59:00";
+    expect(verifySoakQualification(offsetLess).tierVerdict.failures)
+      .toContain("go-no-go-not-before-run");
+
+    const locale = baselineRecord();
+    locale.soak.startedAt = "12/31/2026, 12:00:00 AM";
+    expect(verifySoakQualification(locale).tierVerdict.failures)
+      .toContain("started-at-missing");
+
+    const empty = baselineRecord();
+    empty.goNoGo.processes = [];
+    expect(verifySoakQualification(empty).tierVerdict.failures)
+      .toContain("ambient-processes-not-recorded");
+
+    const offset = baselineRecord();
+    offset.goNoGo.recordedAt = "2026-12-31T06:59:00+07:00";
+    expect(verifySoakQualification(offset).qualified).toBe(true);
+  });
+
   test("rejects malformed records and wrong tier parameters", () => {
     expect(verifySoakQualification(null).qualified).toBe(false);
     expect(verifySoakQualification({ tier: "baseline" }).tier).toBeNull();

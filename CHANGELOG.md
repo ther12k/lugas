@@ -58,6 +58,15 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
+- Soak qualification verifier (`scripts/verify-soak-qualification.ts`)
+  now binds the workload mix: per-path attempt counts must equal the
+  harness's deterministic ten-request dispatch cycle for the attempted
+  total (`workload-mix-inconsistent`), so a record cannot qualify by
+  skewing work away from `POST /echo`/`/json` while keeping totals
+  consistent. Record timestamps must be ISO-8601 with an explicit
+  offset, and the go/no-go must name at least one already-running
+  process. No threshold, tier duration, or load cutoff changes;
+  Baseline/RC remain unqualified pending a quiet window.
 - CA-22 salvage: `serve()` validation (`LUGAS_BODY_003`, `LUGAS_WS_002`) and
   the `Bun.serve()` bind now run before lifecycle init, so a rejected or
   unbindable `serve()` runs no service init and needs no rollback. Traffic gate starts
