@@ -54,7 +54,12 @@
     "README.md",
     "NOTICE",
     "AGENTS.md",
-    "docs/okf/architecture"
+    "docs/okf/architecture",
+    "llms.txt",
+    "llms-full.txt",
+    "skills",
+    "docs/*.md",
+    "examples/README.md"
   ],
   "scripts": {
     "example:reference": "bun run examples/reference-app/server.ts",

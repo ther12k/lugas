@@ -75,11 +75,14 @@ function pageInventory(): string {
   const pages = readdirSync(DOCS_DIR)
     .filter((f) => f.endsWith(".md") && !NON_GUIDE_PAGES.has(f))
     .sort();
-  const lines = pages.map((page) => {
-    const summary = PAGE_SUMMARIES[page];
-    return summary === undefined ? `- docs/${page}` : `- docs/${page} — ${summary}`;
-  });
-  return `## Documentation\n\n${lines.join("\n")}\n- examples/README.md — runnable example index`;
+  // Names only: summaries cost agent tokens on every read; the page
+  // title/summary lives in the page itself. PAGE_SUMMARIES stays as the
+  // curated guide-page registry checked below.
+  for (const page of Object.keys(PAGE_SUMMARIES)) {
+    if (!pages.includes(page)) throw new Error(`PAGE_SUMMARIES lists missing docs/${page}`);
+  }
+  const lines = pages.map((page) => `- docs/${page}`);
+  return `## Documentation\n\n${lines.join("\n")}\n- examples/README.md`;
 }
 
 function buildContent(): string {
@@ -100,7 +103,8 @@ ordered guards, wire-honest JSON response types, and a typed client.
 
 \`\`\`ts
 import { defineApp } from "lugas";
-import { route, json } from "lugas";
+import { route, json, guard } from "lugas";
+import { z } from "zod";
 
 const app = defineApp({
   routes: {
@@ -114,10 +118,13 @@ const app = defineApp({
 ## Canonical client API
 
 \`\`\`ts
-import { createClient } from "lugas/client";
+import { createClient, routeTree } from "lugas/client";
+import type { AppContract } from "lugas";
+import type app from "./app";
 
 const client = createClient<AppContract<typeof app>>({ baseUrl: "http://localhost:3000" });
-const result = await client.get("/users/:id", { params: { id: "42" } });
+const api = routeTree(client, { "/users/:id": ["get"] } as const);
+const result = await api.users({ id: "42" }).get();
 // result.ok === true → result.data is { id: string } (schema output)
 \`\`\`
 
