@@ -64,7 +64,7 @@
   },
   "cli": {
     "commands": ["client-tree", "inspect", "routes"],
-    "flags": ["--check", "--help", "--only", "--out", "--strict", "--timeout", "--version", "-h", "-v"]
+    "flags": ["--check", "--help", "--no-derived-head", "--only", "--out", "--strict", "--timeout", "--version", "-h", "-v"]
   },
   "entrypoints": {
     ".": {

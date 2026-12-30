@@ -60,8 +60,10 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
   named type-only re-exports.
 - Commands and flags come from literal `arg` comparisons in `parseArgs` in
   `src/cli/main.ts`. `--help`/`-h` and `--version`/`-v` are flags, not
-  subcommands; `--check`, `--only`, `--out`, and `--strict` belong to
-  `client-tree`. The guard checks spelling and presence, not option arity,
+  subcommands; `--check`, `--no-derived-head`, `--only`, `--out`, and
+  `--strict` belong to `client-tree` (`--no-derived-head` added 2026-12-30,
+  PR #554: explicit-only descriptor generation for contracts whose
+  type-level HEAD/ALL entries block the HEAD-from-GET fallback). The guard checks spelling and presence, not option arity,
   defaults, aliases' behavior, or exit codes. If the parser is refactored to
   take tokens from another source, adapt the extractor in the same PR.
 
@@ -103,7 +105,7 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | --- | --- |
 | Bin: `lugas` | `./dist/cli/main.js` |
 | Commands | `client-tree`, `inspect`, `routes` |
-| Flags and aliases | `--check`, `--help`, `--only`, `--out`, `--strict`, `--timeout`, `--version`, `-h`, `-v` |
+| Flags and aliases | `--check`, `--help`, `--no-derived-head`, `--only`, `--out`, `--strict`, `--timeout`, `--version`, `-h`, `-v` |
 
 ## Source Entrypoints
 
