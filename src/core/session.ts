@@ -182,6 +182,9 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
       && Number.isFinite(r["createdAt"]) && Number.isFinite(r["expiresAt"])
       && Number.isFinite(r["lastSeenAt"])
       && (r["createdAt"] as number) <= (r["lastSeenAt"] as number)
+      // Future timestamps fail closed (60 s explicit clock-skew allowance).
+      && (r["createdAt"] as number) <= at + 60_000
+      && (r["lastSeenAt"] as number) <= at + 60_000
       && (r["lastSeenAt"] as number) < (r["expiresAt"] as number)
       && at < (r["expiresAt"] as number)
       && (idleTimeoutSeconds === 0
