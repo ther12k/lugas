@@ -147,3 +147,26 @@ Non-browser clients that send neither header cannot use the guarded unsafe route
 | `LUGAS_COOKIE_002` | `cookie()` | Invalid attribute keys, values, or combinations; see [Setting cookies](#setting-cookies) |
 
 Full catalog: [`diagnostics.md`](./diagnostics.md).
+
+## Ready-to-use sessions (ADR-0044)
+
+`createSessionManager` is the opaque cookie-session helper: 256-bit
+random token in a `__Host-` HttpOnly/Secure/SameSite=Lax cookie, store
+keyed by the token's SHA-256 hash, absolute expiry + idle timeout,
+rotation, and server-side logout invalidation. The application verifies
+credentials (passkey is tracked separately) and issues the session;
+`manager.guard()` enriches `ctx.session` or answers 401. Pair with
+`csrfGuard` on state-changing routes and the typed client's
+`credentials: "include"` default.
+
+```ts
+import { createMemorySessionStore, createSessionManager } from "lugas";
+
+const sessions = createSessionManager<{ userId: string }>({
+  store: createMemorySessionStore(), // dev/single-instance; bring your own store in prod
+});
+// after credential verification:
+const { setCookie } = await sessions.issue({ userId });
+// protect routes:
+route({ before: [sessions.guard()], handler: (ctx) => json(200, { userId: ctx.session.data.userId }) });
+```
