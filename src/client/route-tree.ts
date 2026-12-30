@@ -114,18 +114,16 @@ type ConflictingPaths<Paths extends string> = ConflictingEntries<
 // each original contract variant for canonical input/result compatibility.
 type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true extends IsUnion<D> ? never
   : DescriptorPaths<D> extends never ? never
-  : ConflictingPaths<DescriptorPaths<D>> extends infer Conflicts
-    ? { [P in keyof D]: P extends string
+  : { [P in keyof D]: P extends string
       // An open template key (or string) doesn't require any of its paths.
       ? {} extends Record<P, unknown> ? never
         // Mutable tuples can lose an element via pop() without TS noticing.
         // For an optional entry, check the verb list if present.
         : Exclude<D[P], undefined> extends unknown[] ? never
-        : P extends Conflicts ? never
+        : [P] extends [ConflictingPaths<DescriptorPaths<D>>] ? never
         : ValidVerbs<Exclude<D[P], undefined>, P extends Paths ? AllowedVerbs<C, P> : never> extends true
           ? unknown : never
-      : never }
-    : never;
+      : never };
 
 type LeafInput<C, P extends string, V extends Verb> =
   Omit<MethodCallInput<C, P, Uppercase<V>>, "params"> & { readonly params?: never };
