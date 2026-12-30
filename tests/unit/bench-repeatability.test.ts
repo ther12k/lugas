@@ -2,7 +2,7 @@
  * Repeatability session validator/aggregation tests (#519).
  *
  * A session counts toward ">=3 sessions across days, 0 blocking / 0 alert"
- * only on the baseline-v4 host (Oracle arm64 Neoverse-N1, 2 vCPU, Bun
+ * only on the baseline-v5 host (Oracle arm64 Neoverse-N1, 2 vCPU, Bun
  * 1.4.0) with canonical config. Host-mismatch sessions (e.g. this x64
  * Bun 1.4.4 VM) must never count, however fast they are.
  */
@@ -12,7 +12,7 @@ import { resolve } from "node:path";
 import {
   aggregateSessions,
   assertScenarioEquivalence,
-  BASELINE_V4,
+  BASELINE_V5,
   CANONICAL_PROTOCOL,
   createScenarioServer,
   evaluateVerdict,
@@ -46,7 +46,7 @@ const BASELINE_HOST: SessionEnv = {
   timestamp: "2026-12-27T00:00:00.000Z",
 };
 
-/** Lugas medians comfortably above every baseline-v4 target. */
+/** Lugas medians comfortably above every baseline-v5 target. */
 const FAST_RPS: Record<string, number> = {
   "plain-static": 30_000,
   "plain-json": 20_000,
@@ -96,13 +96,13 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
 const clone = (s: Session): Session => JSON.parse(JSON.stringify(s)) as Session;
 
 describe("bench-repeatability baseline binding (#519)", () => {
-  test("BASELINE_V4 mirrors benchmarks/baselines/m5-accepted.json", () => {
+  test("BASELINE_V5 mirrors benchmarks/baselines/m5-accepted.json", () => {
     const file = JSON.parse(
       readFileSync(resolve(import.meta.dir, "../../benchmarks/baselines/m5-accepted.json"), "utf8"),
     ) as { version: number; environment: Record<string, unknown>; thresholds: unknown };
-    expect(BASELINE_V4.version).toBe(file.version);
-    expect(BASELINE_V4.thresholds).toEqual(file.thresholds as typeof BASELINE_V4.thresholds);
-    expect(BASELINE_V4.environment).toEqual({
+    expect(BASELINE_V5.version).toBe(file.version);
+    expect(BASELINE_V5.thresholds).toEqual(file.thresholds as typeof BASELINE_V5.thresholds);
+    expect(BASELINE_V5.environment).toEqual({
       bunVersion: file.environment.bunVersion as string,
       platform: file.environment.platform as string,
       arch: file.environment.arch as string,

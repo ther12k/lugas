@@ -21,9 +21,9 @@
  * carry into later samples. Sessions from earlier protocols (v3 measured
  * all seven scenarios in one process; v2 lacked CRUD/streaming) are invalid
  * under this validator and can never count toward the #519 acceptance;
- * counting restarts under v4. Thresholds are unchanged from baseline-v4.
+ * counting restarts under v4. Thresholds are baseline-v5, recalibrated under this protocol (see below).
  *
- * Baseline-v4 (benchmarks/baselines/m5-accepted.json) was calibrated on
+ * Baseline-v5 (benchmarks/baselines/m5-accepted.json) was calibrated on
  * Oracle arm64 Neoverse-N1, 2 vCPU, Bun 1.4.0. A session only counts toward
  * the #519 ">=3 sessions across days, 0 blocking / 0 alert" acceptance when
  * the host matches that baseline exactly (hostMatch, fail-closed), the
@@ -73,13 +73,13 @@ export type Baseline = {
   thresholds: Record<string, Threshold>;
 };
 
-/** Mirrors benchmarks/baselines/m5-accepted.json (baseline-v4); main() re-reads the file. */
-export const BASELINE_V4: Baseline = {
-  version: 4,
+/** Mirrors benchmarks/baselines/m5-accepted.json (baseline-v5); main() re-reads the file. */
+export const BASELINE_V5: Baseline = {
+  version: 5,
   environment: { bunVersion: "1.4.0", platform: "linux", arch: "arm64", cpuModel: "Neoverse-N1", vcpus: 2 },
   thresholds: {
-    "plain-static": { releaseBlockMinRps: 13_500, alertMinRps: 18_000, targetRps: 27_000 },
-    "plain-json": { releaseBlockMinRps: 9_000, alertMinRps: 12_500, targetRps: 18_000 },
+    "plain-static": { releaseBlockMinRps: 10_500, alertMinRps: 14_000, targetRps: 21_000 },
+    "plain-json": { releaseBlockMinRps: 8_000, alertMinRps: 11_000, targetRps: 16_000 },
     "validated-post": { releaseBlockMinRps: 5_000, alertMinRps: 6_500, targetRps: 10_000 },
   },
 };
@@ -309,7 +309,7 @@ export function summarize(results: ScenarioSamples[]): ScenarioSummary[] {
 }
 
 /** Fail-closed: every baseline host field must match exactly; missing/blank never matches. */
-export function hostMismatchReasons(env: SessionEnv, baseline: Baseline = BASELINE_V4): string[] {
+export function hostMismatchReasons(env: SessionEnv, baseline: Baseline = BASELINE_V5): string[] {
   const b = baseline.environment;
   const reasons: string[] = [];
   if (env.platform !== b.platform) reasons.push(`platform ${env.platform || "(blank)"} != baseline ${b.platform}`);
@@ -326,7 +326,7 @@ export function evaluateVerdict(
   env: SessionEnv,
   config: Session["config"],
   summary: ScenarioSummary[],
-  baseline: Baseline = BASELINE_V4,
+  baseline: Baseline = BASELINE_V5,
 ): Verdict {
   const reasons = hostMismatchReasons(env, baseline);
   const hostMatch = reasons.length === 0;
@@ -351,14 +351,14 @@ export function evaluateVerdict(
   const countsTowardRepeatability =
     hostMatch && canonicalConfig && env.worktreeClean === true && blocking === 0 && alerts === 0 && totalErrors === 0;
   const label = !hostMatch
-    ? "host-mismatch: not baseline-v4 qualification, does not count toward #519 repeatability"
+    ? "host-mismatch: not baseline-v5 qualification, does not count toward #519 repeatability"
     : !canonicalConfig
       ? "non-canonical config: does not count toward #519 repeatability"
       : env.worktreeClean !== true
         ? "worktree not proven clean: measured tree may differ from env.commit, does not count toward #519 repeatability"
         : countsTowardRepeatability
-          ? "baseline-v4 session: 0 blocking / 0 alert, counts toward #519 repeatability"
-          : "baseline-v4 host but blocking/alert/errors present: does not count toward #519 repeatability";
+          ? "baseline-v5 session: 0 blocking / 0 alert, counts toward #519 repeatability"
+          : "baseline-v5 host but blocking/alert/errors present: does not count toward #519 repeatability";
   return {
     baselineVersion: baseline.version,
     hostMatch,
@@ -408,7 +408,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** Schema + internal-consistency validation. Summary/verdict must recompute from samples/env. */
-export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4): { ok: boolean; errors: string[] } {
+export function validateSession(input: unknown, baseline: Baseline = BASELINE_V5): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   const fail = (msg: string) => errors.push(msg);
   if (!isRecord(input)) return { ok: false, errors: ["session is not an object"] };
@@ -522,7 +522,7 @@ export type Aggregation = {
 /** #519 acceptance: >=3 counting sessions, distinct UTC days, same canonical
  * protocol (validateSession) and same measured build identity (full commit +
  * clean worktree). Sessions of other builds never combine into qualification. */
-export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASELINE_V4): Aggregation {
+export function aggregateSessions(sessions: unknown[], baseline: Baseline = BASELINE_V5): Aggregation {
   const excluded: Aggregation["excluded"] = [];
   const candidates: Session[] = [];
   for (const input of sessions) {

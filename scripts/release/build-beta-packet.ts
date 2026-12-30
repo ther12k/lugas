@@ -503,7 +503,7 @@ ${gateFiles.map((f) => `- [\`docs/reports/gates/${f}\`](../../reports/gates/${f}
 
 ${PERF_DEFERRED
     ? `> **DEFERRED by ${evidence.deferralRef}.** The release-mode performance gate was **not executed** for this candidate: the pinned baseline host is occupied by an unrelated soak campaign, and measurements captured under load are void per \`docs/performance-gates.md\` (loaded-machine failures are environmental, never evidence). No throughput, typecheck-budget, or bundle measurement is recorded for this candidate — the table below shows the *thresholds only*. The full gate plus a fresh ≥5-run typecheck calibration are committed to run on the quiet baseline host after the campaign ends, with calibration samples and the gate result recorded separately. Published versions are immutable: if the deferred gate later finds a regression, a successor version supersedes this one — this tarball is never republished.`
-    : "The release-mode performance gate was executed at assembly time on the recorded baseline host. Thresholds below are the pinned baseline-v4 host-specific values from `benchmarks/baselines/m5-accepted.json`; a target met by a thin margin on a single confirmation rerun is not stable/comfortable qualification or proof of cross-host speed."}
+    : "The release-mode performance gate was executed at assembly time on the recorded baseline host. Thresholds below are the pinned baseline-v5 host-specific values from `benchmarks/baselines/m5-accepted.json`; a target met by a thin margin on a single confirmation rerun is not stable/comfortable qualification or proof of cross-host speed."}
 
 | Scenario / Metric | Release Floor | Alert Floor | Target | Candidate Measured | Result |
 |---|---|---|---|---|---|

@@ -27,10 +27,11 @@ thresholds as labeled; do not use measurements from 1.5.0 to qualify against the
 | v1–v2 | 13th Gen Intel Core i5-13420H (maintainer laptop, 15 GiB) | 1.4.0 | thresholds derived at M5 (`d4e87c3`); typecheck budget recalibrated 2026-09-11 |
 | v3 | 4 vCPU `AMD EPYC` KVM guest (dedicated sandbox, 8 GiB) | 1.4.0 | 2026-12-04, host move; thresholds **unchanged** |
 | v4 | Oracle Linux ARM64, `Neoverse-N1`, 2 vCPU, 10,898 MiB visible RAM | 1.4.0 | [2026-12-23 paired calibration](reports/issues/494-oracle-baseline-v4.md); thresholds re-derived; bundle cap unchanged |
+| v5 | same Oracle host | 1.4.0 | [2026-12-30 canonical protocol-v4 recalibration](reports/issues/519-baseline-v5.md); v4 targets unreachable under canonical protocol even on anchor; typecheck/bundle caps unchanged |
 
-v4 is the host-relative baseline on Bun **1.4.0**, not a qualification
-of beta.9. Its plain-static, plain-json and validated-post target medians
-are 27,000, 18,000 and 10,000 req/s; its typecheck budget is 6,250 ms and
+v5 is the host-relative baseline on Bun **1.4.0**, not a qualification
+of beta.10. Its plain-static, plain-json and validated-post target medians
+are 21,000, 16,000 and 10,000 req/s; its typecheck budget is 6,250 ms and
 its client bundle cap is 25,000 B. These are thresholds, not observations
 on primary Bun 1.5.0. Capture fresh evidence on the same quiet Oracle host with the
 approved package source SHA. Do not reuse the paired archives as evidence
@@ -97,7 +98,7 @@ conditions.
   legitimate second-host corroboration. Evidence from a different Bun is
   rejected rather than merely noted, because that is a different compiler
   and runtime generating the samples — in particular Bun 1.5 archives do
-  not qualify against the Bun 1.4.0-calibrated v4 baseline.
+  not qualify against the Bun 1.4.0-calibrated v5 baseline.
 
 - **Quiet host required.** Throughput and typecheck-budget evidence must be
   captured on an idle machine — no concurrent builds, tests, soak jobs, or

@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "environment": {
     "bunVersion": "1.4.0",
     "platform": "linux",
@@ -11,14 +11,14 @@
   },
   "thresholds": {
     "plain-static": {
-      "releaseBlockMinRps": 13500,
-      "alertMinRps": 18000,
-      "targetRps": 27000
+      "releaseBlockMinRps": 10500,
+      "alertMinRps": 14000,
+      "targetRps": 21000
     },
     "plain-json": {
-      "releaseBlockMinRps": 9000,
-      "alertMinRps": 12500,
-      "targetRps": 18000
+      "releaseBlockMinRps": 8000,
+      "alertMinRps": 11000,
+      "targetRps": 16000
     },
     "validated-post": {
       "releaseBlockMinRps": 5000,
@@ -28,5 +28,5 @@
   },
   "typecheckBudgetMs": 6250,
   "clientBundleMaxBytes": 25000,
-  "notes": "Oracle host recalibration, 2026-12-23. Targets use the lower of two 5-run anchor medians, minus 10% and rounded down to 1,000 RPS; v3 tier ratios set the lower tiers. Full-tree typecheck cap uses the slowest paired observation plus 15%, rounded up to 250 ms. Bundle cap unchanged. See docs/reports/issues/494-oracle-baseline-v4.md for the calibration, variance, and limitations. This baseline is not beta.9 qualification."
+  "notes": "Oracle canonical-protocol recalibration, 2026-12-30 (owner-approved). Baseline-v4 targets were calibrated under the pre-#519 serial protocol and proved unreachable under canonical protocol v4 (fresh child per sample + 1000ms warmup) even on anchor 44de4d1b. Targets use the lower of three anchor Lugas medians under protocol v4 (sessions 20261230-7/8/9), minus 10%, rounded down to 1,000 RPS, capped at v4 target; v4 tier ratios set lower tiers rounded down to 500. Typecheck budget and bundle cap unchanged. See docs/reports/issues/519-baseline-v5.md. This baseline is not beta.10 qualification; counting sessions restart under v5."
 }

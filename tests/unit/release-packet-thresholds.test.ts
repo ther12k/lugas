@@ -23,6 +23,21 @@ const ROOT = resolve(import.meta.dir, "../..");
 const baseline = JSON.parse(
   readFileSync(resolve(ROOT, "benchmarks", "baselines", "m5-accepted.json"), "utf8"),
 ) as PacketBaseline;
+/**
+ * The committed packet is the historical beta.9 packet, assembled under
+ * baseline-v4 and bound by SHA256SUMS. Recalibrating the live baseline
+ * (v5, #519) must not rewrite it; its displayed rows bind to the v4
+ * thresholds it was assembled with, pinned here verbatim.
+ */
+const packetBaselineV4: PacketBaseline = {
+  typecheckBudgetMs: 6_250,
+  clientBundleMaxBytes: 25_000,
+  thresholds: {
+    "plain-static": { releaseBlockMinRps: 13_500, alertMinRps: 18_000, targetRps: 27_000 },
+    "plain-json": { releaseBlockMinRps: 9_000, alertMinRps: 12_500, targetRps: 18_000 },
+    "validated-post": { releaseBlockMinRps: 5_000, alertMinRps: 6_500, targetRps: 10_000 },
+  },
+};
 const evidence = JSON.parse(
   readFileSync(resolve(ROOT, "docs", "releases", "beta", "release-evidence.json"), "utf8"),
 ) as {
@@ -47,7 +62,7 @@ function overheadPct(raw: number, measured: number): string {
 
 describe("release packet perf table thresholds", () => {
   test("committed packet rows equal renderer output for pinned baseline + evidence", () => {
-    const rows = renderPerfTableRows(baseline, {
+    const rows = renderPerfTableRows(packetBaselineV4, {
       plainStaticRps: evidence.plainStaticRps,
       plainJsonRps: evidence.plainJsonRps,
       validatedPostRps: evidence.validatedPostRps,
@@ -58,10 +73,10 @@ describe("release packet perf table thresholds", () => {
     for (const row of rows) {
       expect(packet).toContain(row);
     }
-    // Displayed thresholds are the baseline-v4 gate inputs, verbatim.
+    // Displayed thresholds are the historical baseline-v4 gate inputs, verbatim.
     const fmt = (n: number) => n.toLocaleString("en-US");
     for (const key of ["plain-static", "plain-json", "validated-post"] as const) {
-      const t = baseline.thresholds[key];
+      const t = packetBaselineV4.thresholds[key];
       expect(packet).toContain(
         `| \`${key}\` | ${fmt(t.releaseBlockMinRps)} rps | ${fmt(t.alertMinRps)} rps | ${fmt(t.targetRps)} rps |`,
       );
@@ -95,7 +110,7 @@ describe("release packet perf table thresholds", () => {
 
   test("deferred rows still display pinned thresholds", () => {
     const rows = renderPerfTableRows(baseline, null);
-    expect(rows[0]).toContain("13,500 rps | 18,000 rps | 27,000 rps");
+    expect(rows[0]).toContain("10,500 rps | 14,000 rps | 21,000 rps");
     for (const row of rows) expect(row).toContain("⏸ DEFERRED");
   });
 
