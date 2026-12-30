@@ -89,3 +89,45 @@ None of these reach the handler — handlers never see half-parsed bodies.
 - [Body limits](./body-limits.md) — budgets, ceilings, and the `413` boundary.
 - [Validation](./validation.md) — Standard Schema slots for the JSON lanes (compose: validate `ctx.body.fields` in the handler, or parse uploads to JSON first).
 - [Diagnostics](./diagnostics.md) — `LUGAS_FORM_001` and the failure codes above.
+
+## Upload progress on the client (#575)
+
+Fetch has no upload-progress events, so `uploadFile` from
+`lugas/client` uses XMLHttpRequest in the browser, with the same
+header-provider auth and cookie credentials as the typed client:
+
+```ts
+import { uploadFile } from "lugas/client";
+
+const result = await uploadFile<{ id: string }>("https://app.example/upload", {
+  file,
+  credentials: "include",
+  headers: async () => ({ authorization: `Bearer ${await currentToken()}` }),
+  onProgress: ({ fraction }) => setBar(fraction),
+});
+```
+
+## Large files: stream, do not buffer
+
+`form()` is bounded by the body budget by design. For files beyond
+that, stream the raw request body to storage in a plain route handler
+and enforce your own byte cap while counting — never buffer whole:
+
+```ts
+handler: async (ctx) => {
+  const sink = Bun.file(path).writer();
+  let seen = 0;
+  for await (const chunk of ctx.request.body!) {
+    seen += chunk.byteLength;
+    if (seen > MAX_BYTES) { await sink.end(); return problem(413, { title: "Too large", status: 413 }); }
+    sink.write(chunk);
+  }
+  await sink.end();
+  await scanFile(path); // virus-scan hook point: quarantine on failure
+  return json(201, { size: seen });
+}
+```
+
+For object storage, prefer a presigned PUT URL issued by an
+authenticated route: bytes go browser → storage directly, the app
+only records metadata and runs the scan/verify hook on completion.
