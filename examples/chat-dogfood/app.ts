@@ -78,7 +78,14 @@ export const app = defineApp({
         before: [csrf],
         handler: async (ctx) => {
           const body = await readJson(ctx.request);
-          const userId = String(body["userId"] ?? "");
+          // The userId comes from the server-side ceremony binding, never
+          // from the request body (#586): a presented challenge can only
+          // register the user it was issued for.
+          const credential = await passkeys.verifyRegistration({
+            response: body["response"] as never,
+            expectedChallenge: String(body["challenge"] ?? ""),
+          });
+          const userId = credential.userId;
           // Registration creates the account only when the user has no
           // credential yet; adding one later requires that user's session.
           const existing = [...credentials.values()].some((c) => c.userId === userId);
@@ -88,10 +95,6 @@ export const app = defineApp({
               return problem(409, { title: "User already registered; log in first", status: 409 });
             }
           }
-          const credential = await passkeys.verifyRegistration({
-            response: body["response"] as never,
-            expectedChallenge: String(body["challenge"] ?? ""),
-          });
           credentials.set(credential.credentialId, { ...credential, userId });
           members.get("general")?.add(userId);
           const issued = await sessions.issue({ userId });

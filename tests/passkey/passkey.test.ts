@@ -117,6 +117,7 @@ describe("passkey manager (#571)", () => {
       },
     });
     expect(credential.credentialId).toBe(bytesToBase64Url(auth.credentialId));
+    expect(credential.userId).toBe("u1");
 
     const login = await passkeys.authenticationOptions({ allowCredentialIds: [credential.credentialId] });
     const cd = clientData("webauthn.get", login.challenge);
@@ -133,7 +134,21 @@ describe("passkey manager (#571)", () => {
         },
       },
     });
-    expect(verified).toEqual({ counter: 1, userVerified: true });
+    expect(verified).toEqual({ counter: 1, userVerified: true, userId: undefined });
+
+    // A challenge issued for authentication cannot register a credential,
+    // and a registration binding carries its user server-side (#586).
+    const cross = await passkeys.authenticationOptions({ userId: "u1" });
+    await expect(passkeys.verifyRegistration({
+      expectedChallenge: cross.challenge,
+      response: {
+        id: bytesToBase64Url(auth.credentialId),
+        response: {
+          clientDataJSON: bytesToBase64Url(clientData("webauthn.create", cross.challenge)),
+          attestationObject: bytesToBase64Url(attestationObject),
+        },
+      },
+    })).rejects.toThrow("different ceremony");
 
     // Replay of the same challenge fails (single-use store).
     await expect(passkeys.verifyAuthentication({
@@ -148,6 +163,24 @@ describe("passkey manager (#571)", () => {
         },
       },
     })).rejects.toThrow("already used");
+
+    // A user-bound authentication ceremony rejects another user's
+    // credential instead of returning the bound userId (#586).
+    const bound = await passkeys.authenticationOptions({ userId: "someone-else" });
+    const cdBound = clientData("webauthn.get", bound.challenge);
+    const adBound = await auth.authData(2, false);
+    await expect(passkeys.verifyAuthentication({
+      expectedChallenge: bound.challenge,
+      credential: { ...credential, userId: "u1" },
+      response: {
+        id: credential.credentialId,
+        response: {
+          clientDataJSON: bytesToBase64Url(cdBound),
+          authenticatorData: bytesToBase64Url(adBound),
+          signature: bytesToBase64Url(await auth.sign(adBound, cdBound)),
+        },
+      },
+    })).rejects.toThrow("does not belong");
 
     // Counter not increasing = cloned authenticator.
     const login2 = await passkeys.authenticationOptions();

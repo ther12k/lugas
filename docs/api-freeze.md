@@ -123,20 +123,20 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | Value | `defineModule`, `empty`, `form`, `formatSseEvent`, `guard`, `json` |
 | Value | `parseCookies`, `problem`, `rateLimit`, `redirect`, `route`, `service` |
 | Value | `sse`, `text`, `websocket`, `websocketOriginGuard` |
-| Type-only | `AppConfig`, `AppContract`, `AuthenticatedSession`, `AuthenticationResponse`, `ChallengeStore`, `CompiledLogging` |
-| Type-only | `CompiledOpenApi`, `CompressionConfig`, `CompressionEncoding`, `CookieAttrs`, `CorsConfig`, `CorsOriginDecision` |
-| Type-only | `CorsOriginInput`, `EtagConfig`, `FlattenPathMethods`, `FormConfig`, `FormDescriptor`, `GuardConfig` |
-| Type-only | `GuardDescriptor`, `GuardHandler`, `HealthConfig`, `HttpMethod`, `IssuedSession`, `Jsonify` |
-| Type-only | `LogSink`, `LoggingConfig`, `LugasApp`, `LugasAppInstance`, `LugasLifecycle`, `LugasLogEntry` |
-| Type-only | `LugasLogFields`, `LugasLogLevel`, `ModuleConfig`, `ModuleDescriptor`, `MultipartBody`, `OpenApiConfig` |
-| Type-only | `OpenApiDocumentInfo`, `OpenApiRouteMetadata`, `OpenApiUiConfig`, `PasskeyConfig`, `PasskeyCredential`, `PasskeyManager` |
-| Type-only | `ProblemFields`, `RateLimitBlockedResponse`, `RateLimitConfig`, `RateLimitInfo`, `RateLimitKeyContext`, `RateLimitSnapshot` |
-| Type-only | `RateLimitStore`, `RedirectStatus`, `RegistrationResponse`, `RouteConfig`, `RouteContract`, `RouteDescriptor` |
-| Type-only | `RouteHandler`, `RouteInputContract`, `SchemaLike`, `SecureHeadersConfig`, `ServerWebSocketLike`, `ServiceBound` |
-| Type-only | `ServiceConfig`, `ServiceDescriptor`, `SessionConfig`, `SessionGuardResult`, `SessionManager`, `SessionRecord` |
-| Type-only | `SessionStore`, `ShutdownOptions`, `ShutdownOutcome`, `SpaConfig`, `SseConfig`, `SseEventInput` |
-| Type-only | `SseWriter`, `TelemetryConfig`, `TelemetryErrorClass`, `TelemetryRequestEnd`, `TelemetryRequestStart`, `TrustedOriginsConfig` |
-| Type-only | `TypedResponse`, `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage` |
+| Type-only | `AppConfig`, `AppContract`, `AuthenticatedSession`, `AuthenticationResponse`, `CeremonyBinding`, `ChallengeStore` |
+| Type-only | `CompiledLogging`, `CompiledOpenApi`, `CompressionConfig`, `CompressionEncoding`, `CookieAttrs`, `CorsConfig` |
+| Type-only | `CorsOriginDecision`, `CorsOriginInput`, `EtagConfig`, `FlattenPathMethods`, `FormConfig`, `FormDescriptor` |
+| Type-only | `GuardConfig`, `GuardDescriptor`, `GuardHandler`, `HealthConfig`, `HttpMethod`, `IssuedSession` |
+| Type-only | `Jsonify`, `LogSink`, `LoggingConfig`, `LugasApp`, `LugasAppInstance`, `LugasLifecycle` |
+| Type-only | `LugasLogEntry`, `LugasLogFields`, `LugasLogLevel`, `ModuleConfig`, `ModuleDescriptor`, `MultipartBody` |
+| Type-only | `OpenApiConfig`, `OpenApiDocumentInfo`, `OpenApiRouteMetadata`, `OpenApiUiConfig`, `PasskeyConfig`, `PasskeyCredential` |
+| Type-only | `PasskeyManager`, `ProblemFields`, `RateLimitBlockedResponse`, `RateLimitConfig`, `RateLimitInfo`, `RateLimitKeyContext` |
+| Type-only | `RateLimitSnapshot`, `RateLimitStore`, `RedirectStatus`, `RegistrationResponse`, `RouteConfig`, `RouteContract` |
+| Type-only | `RouteDescriptor`, `RouteHandler`, `RouteInputContract`, `SchemaLike`, `SecureHeadersConfig`, `ServerWebSocketLike` |
+| Type-only | `ServiceBound`, `ServiceConfig`, `ServiceDescriptor`, `SessionConfig`, `SessionGuardResult`, `SessionManager` |
+| Type-only | `SessionRecord`, `SessionStore`, `ShutdownOptions`, `ShutdownOutcome`, `SpaConfig`, `SseConfig` |
+| Type-only | `SseEventInput`, `SseWriter`, `TelemetryConfig`, `TelemetryErrorClass`, `TelemetryRequestEnd`, `TelemetryRequestStart` |
+| Type-only | `TrustedOriginsConfig`, `TypedResponse`, `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage` |
 
 ### `./client`
 
