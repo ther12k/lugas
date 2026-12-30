@@ -350,6 +350,16 @@ describe("soak qualification verifier", () => {
     outOfOrder.reservation.recordedAt = "2026-12-30T23:59:30.000Z";
     expect(verifySoakQualification(outOfOrder).tierVerdict.failures)
       .toContain("go-no-go-stale");
+
+    const equalReservation = baselineRecord();
+    equalReservation.reservation.recordedAt = equalReservation.goNoGo.recordedAt;
+    expect(verifySoakQualification(equalReservation).tierVerdict.failures)
+      .toContain("go-no-go-stale");
+
+    const equalPreviousFinish = baselineRecord();
+    equalPreviousFinish.goNoGo.recordedAt = "2026-12-30T23:51:00.015Z";
+    expect(verifySoakQualification(equalPreviousFinish).tierVerdict.failures)
+      .toContain("go-no-go-stale");
   });
 
   test("rejects malformed records and wrong tier parameters", () => {

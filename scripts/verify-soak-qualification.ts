@@ -331,8 +331,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     if (recordedAt === null || actualStart === null || recordedAt > actualStart) {
       failures.push("go-no-go-not-before-run");
     } else if (actualStart - recordedAt > MAX_GO_NO_GO_AGE_MS
-      || (reservationRecordedAt !== null && recordedAt < reservationRecordedAt)
-      || (previousActualEnd !== null && recordedAt < previousActualEnd)) {
+      || (reservationRecordedAt !== null && recordedAt <= reservationRecordedAt)
+      || (previousActualEnd !== null && recordedAt <= previousActualEnd)) {
       // Immediately before this tier, after the reservation it confirms
       // and after the previous tier's recorded verdict: a stale ambient
       // snapshot (or one taken while the previous tier still ran) does
