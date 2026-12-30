@@ -12,6 +12,7 @@ export {
 } from "./create-client";
 export type {
   ClientConfig,
+  ClientCredentials,
   ClientDefaultHeaders,
   ClientFetch,
   ClientHeadersProvider,
