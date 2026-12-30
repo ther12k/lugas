@@ -91,14 +91,15 @@ type Synthetic = {
   "/all-never": { ALL: never };
   "/all-optional": { ALL?: SyntheticEntry; GET: SyntheticEntry };
   "/post-over-all": { ALL: SyntheticEntry; POST: never };
+  "/open": { GET: unknown };
 };
 type _t10 = Expect<
   Equal<
     PathsForMethod<Synthetic, "GET">,
-    "/ok" | "/head-never" | "/head-optional" | "/all-optional" | "/post-over-all"
+    "/ok" | "/head-never" | "/head-optional" | "/all-optional" | "/post-over-all" | "/open"
   >
 >;
-type _t11 = Expect<Equal<PathsForMethod<Synthetic, "HEAD">, "/ok" | "/post-over-all">>;
+type _t11 = Expect<Equal<PathsForMethod<Synthetic, "HEAD">, "/ok" | "/post-over-all" | "/open">>;
 type _t12 = Expect<Equal<PathsForMethod<Synthetic, "POST">, never>>;
 type _t13 = Expect<Equal<RouteEntryForMethod<Synthetic, "/head-never", "HEAD">, never>>;
 type _t14 = Expect<Equal<RouteEntryForMethod<Synthetic, "/post-over-all", "POST">, never>>;

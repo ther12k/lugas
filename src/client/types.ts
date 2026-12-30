@@ -62,7 +62,13 @@ export type PathParams<TPath extends string> = PathParamsFrom<TPath, never>;
  * check. An explicit unusable entry also blocks the `ALL`/HEAD-from-GET
  * fallbacks instead of silently widening to them.
  */
-type UsableEntry<Entry> = [Entry] extends [never] ? false : undefined extends Entry ? false : true;
+type UsableEntry<Entry> = [Entry] extends [never]
+  ? false
+  : unknown extends Entry
+  ? true // open/unknown entry (hand-written shorthand contract) stays callable
+  : undefined extends Entry
+  ? false
+  : true;
 type MethodUsable<Map, K extends string> = K extends keyof Map ? UsableEntry<Map[K]> : false;
 
 /** Union of paths that support the given method (including `ALL` handlers). */
