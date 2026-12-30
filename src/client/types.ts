@@ -316,26 +316,31 @@ export type MethodParamsInput<TPath extends string> =
 
 /**
  * Query input slot for a method call (M3-009): required exactly when the
- * route entry declares a `query` schema; values mirror the schema's wire
+ * route entry declares a `query` schema with a required field (S33: an
+ * all-optional query schema makes the key itself optional); values mirror the schema's wire
  * input type (M6R7) and are serialized as repeated scalar keys.
  */
 export type MethodQueryInput<TContract, TPath extends string, TMethod extends HttpMethod> =
   ClientInput<RouteEntryForMethod<TContract, TPath, TMethod>>["query"] extends infer Q
     ? [Q] extends [undefined]
       ? { readonly query?: undefined }
-      : { readonly query: Exclude<Q, undefined> }
+      : {} extends Exclude<Q, undefined>
+        ? { readonly query?: Exclude<Q, undefined> } // all-optional schema: key itself optional (S33)
+        : { readonly query: Exclude<Q, undefined> }
     : never;
 
 /**
  * Headers slot for a method call (M3-010): required exactly when the route
- * entry declares a `headers` schema; values mirror the schema's wire input
+ * entry declares a `headers` schema with a required field (S33); values mirror the schema's wire input
  * type (M6R7).
  */
 export type MethodHeadersInput<TContract, TPath extends string, TMethod extends HttpMethod> =
   ClientInput<RouteEntryForMethod<TContract, TPath, TMethod>>["headers"] extends infer H
     ? [H] extends [undefined]
       ? { readonly headers?: undefined }
-      : { readonly headers: Exclude<H, undefined> }
+      : {} extends Exclude<H, undefined>
+        ? { readonly headers?: Exclude<H, undefined> } // all-optional schema: key itself optional (S33)
+        : { readonly headers: Exclude<H, undefined> }
     : never;
 
 /**
@@ -365,9 +370,11 @@ export type MethodCallInput<TContract, TPath extends string, TMethod extends Htt
 /** True when the path declares at least one `:param` segment. */
 type HasParams<TPath extends string> = keyof PathParams<TPath> extends never ? false : true;
 
-type QueryRequired<C, P extends string, M extends HttpMethod> = MethodQueryInput<C, P, M> extends { readonly query?: undefined } ? false : true;
-type HeadersRequired<C, P extends string, M extends HttpMethod> = MethodHeadersInput<C, P, M> extends { readonly headers?: undefined } ? false : true;
-type BodyRequired<C, P extends string, M extends HttpMethod> = MethodBodyInput<C, P, M> extends { readonly body?: undefined } ? false : true;
+/** A slot forces the input object only when `{}` is not a valid slot input. */
+type SlotRequired<T> = {} extends T ? false : true;
+type QueryRequired<C, P extends string, M extends HttpMethod> = SlotRequired<MethodQueryInput<C, P, M>>;
+type HeadersRequired<C, P extends string, M extends HttpMethod> = SlotRequired<MethodHeadersInput<C, P, M>>;
+type BodyRequired<C, P extends string, M extends HttpMethod> = SlotRequired<MethodBodyInput<C, P, M>>;
 
 /**
  * Whether a route requires a structured input object: any declared
