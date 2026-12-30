@@ -165,3 +165,19 @@ describe("session future timestamps", () => {
     expect(await sessions.authenticate(reqWithToken)).toBeNull();
   });
 });
+
+describe("session refresh race", () => {
+  test("authenticate refresh cannot resurrect a consumed session", async () => {
+    const base = createMemorySessionStore<Data>();
+    let at = 1_000_000;
+    const sessions = createSessionManager<Data>({ store: base, now: () => at });
+    const issued = await sessions.issue({ userId: "u1" });
+    const cookie = cookieOf(issued.setCookie);
+    at += 120_000;
+    const rotated = await sessions.rotate(req(cookie));
+    expect(rotated).not.toBeNull();
+    // Stale authenticate after rotation must not recreate the old record.
+    expect(await sessions.authenticate(req(cookie))).toBeNull();
+    expect(await sessions.authenticate(req(cookie))).toBeNull();
+  });
+});
