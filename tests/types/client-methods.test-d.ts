@@ -92,14 +92,20 @@ type Synthetic = {
   "/all-optional": { ALL?: SyntheticEntry; GET: SyntheticEntry };
   "/post-over-all": { ALL: SyntheticEntry; POST: never };
   "/open": { GET: unknown };
+  "/open-optional": { GET?: unknown };
+  "/union-head-never-one": { GET: SyntheticEntry; HEAD: never } | { GET: SyntheticEntry };
+  "/union-head-mixed": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry; HEAD: never };
+  "/union-head-one": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry };
+  "/union-head-both": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry; HEAD: SyntheticEntry };
+  "/union-post-never-one": { ALL: SyntheticEntry; POST: never } | { ALL: SyntheticEntry };
 };
 type _t10 = Expect<
   Equal<
     PathsForMethod<Synthetic, "GET">,
-    "/ok" | "/head-never" | "/head-optional" | "/all-optional" | "/post-over-all" | "/open"
+    "/ok" | "/head-never" | "/head-optional" | "/all-optional" | "/post-over-all" | "/open" | "/union-head-never-one" | "/union-head-mixed" | "/union-head-one" | "/union-head-both" | "/union-post-never-one"
   >
 >;
-type _t11 = Expect<Equal<PathsForMethod<Synthetic, "HEAD">, "/ok" | "/post-over-all" | "/open">>;
+type _t11 = Expect<Equal<PathsForMethod<Synthetic, "HEAD">, "/ok" | "/post-over-all" | "/open" | "/union-head-both" | "/union-post-never-one">>;
 type _t12 = Expect<Equal<PathsForMethod<Synthetic, "POST">, never>>;
 type _t13 = Expect<Equal<RouteEntryForMethod<Synthetic, "/head-never", "HEAD">, never>>;
 type _t14 = Expect<Equal<RouteEntryForMethod<Synthetic, "/post-over-all", "POST">, never>>;
@@ -113,4 +119,10 @@ function syntheticNegatives(client: LugasClient<Synthetic>) {
   client.get("/get-never");
   // @ts-expect-error POST: never override blocks the ALL fallback
   client.post("/post-over-all");
+  // @ts-expect-error optional opaque entry is not proof of a route
+  client.get("/open-optional");
+  // @ts-expect-error explicit HEAD: never in one union variant blocks HEAD-from-GET
+  client.head("/union-head-never-one");
+  // @ts-expect-error HEAD usable in only one union variant is not proof
+  client.head("/union-head-one");
 }

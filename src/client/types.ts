@@ -56,30 +56,48 @@ type PathParamsFrom<Rest extends string, Seen extends string> =
 export type PathParams<TPath extends string> = PathParamsFrom<TPath, never>;
 
 /**
- * An entry is usable only when it is concrete and required (#523 residual):
- * a `never`-valued or optional (`Entry | undefined`) method entry does not
- * prove the route answers that verb, mirroring `routeTree()`'s `Usable`
- * check. An explicit unusable entry also blocks the `ALL`/HEAD-from-GET
- * fallbacks instead of silently widening to them.
+ * An entry is usable only when it is concrete and required in every
+ * variant of the method map (#523 residual), mirroring `routeTree()`:
+ * a `never`-valued or optional method entry does not prove the route
+ * answers that verb, and an explicit unusable entry in any variant blocks
+ * the `ALL`/HEAD-from-GET fallbacks instead of silently widening to them.
+ * Key requiredness is checked independently of the value type, so an
+ * optional opaque entry (`GET?: unknown`) is excluded while a required
+ * opaque shorthand (`GET: unknown`, hand-written contracts) stays callable
+ * — a deliberate difference from `routeTree()`, which has no opaque
+ * shorthand to preserve.
  */
-type UsableEntry<Entry> = [Entry] extends [never]
+type UsableValue<Entry> = [Entry] extends [never]
   ? false
   : unknown extends Entry
-  ? true // open/unknown entry (hand-written shorthand contract) stays callable
+  ? true
   : undefined extends Entry
   ? false
   : true;
-type MethodUsable<Map, K extends string> = K extends keyof Map ? UsableEntry<Map[K]> : false;
+type VariantKeys<Map> = Map extends unknown ? keyof Map : never;
+type Declared<Map, K extends string> = K extends VariantKeys<Map> ? true : false;
+type UsableInVariant<Map, K extends string> = K extends keyof Map
+  ? {} extends Pick<Map, K>
+    ? false // optional key: not proof the route answers this verb
+    : UsableValue<Map[K]>
+  : false;
+type MethodUsable<Map, K extends string> =
+  false extends (Map extends unknown ? UsableInVariant<Map, K> : never) ? false : true;
+type EntryValue<Map, K extends string> = Map extends unknown
+  ? K extends keyof Map
+    ? Map[K]
+    : never
+  : never;
 
 /** Union of paths that support the given method (including `ALL` handlers). */
 export type PathsForMethod<TContract, TMethod extends HttpMethod> = TContract extends Record<string, unknown>
   ? {
       [P in keyof TContract]: TContract[P] extends Record<string, unknown>
-        ? TMethod extends keyof TContract[P]
+        ? Declared<TContract[P], TMethod> extends true
           ? MethodUsable<TContract[P], TMethod> extends true
             ? P & string
             : never
-          : "ALL" extends keyof TContract[P]
+          : Declared<TContract[P], "ALL"> extends true
           ? MethodUsable<TContract[P], "ALL"> extends true
             ? P & string
             : never
@@ -113,17 +131,17 @@ export type RouteEntryForMethod<
 > = TContract extends Record<string, unknown>
   ? TPath extends keyof TContract
     ? TContract[TPath] extends Record<string, unknown>
-      ? TMethod extends keyof TContract[TPath]
+      ? Declared<TContract[TPath], TMethod> extends true
         ? MethodUsable<TContract[TPath], TMethod> extends true
-          ? TContract[TPath][TMethod]
+          ? EntryValue<TContract[TPath], TMethod>
           : never
-        : "ALL" extends keyof TContract[TPath]
+        : Declared<TContract[TPath], "ALL"> extends true
         ? MethodUsable<TContract[TPath], "ALL"> extends true
-          ? TContract[TPath]["ALL"]
+          ? EntryValue<TContract[TPath], "ALL">
           : never
         : TMethod extends "HEAD"
         ? MethodUsable<TContract[TPath], "GET"> extends true
-          ? TContract[TPath]["GET"] // #523: HEAD is served by the GET entry
+          ? EntryValue<TContract[TPath], "GET"> // #523: HEAD is served by the GET entry
           : never
         : never
       : never
