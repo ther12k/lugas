@@ -48,6 +48,12 @@ const app = defineApp({
         handler: () => json(200, { ok: true }),
       }),
     },
+    "/search-union": {
+      GET: route({
+        query: z.union([z.object({ q: z.string().optional() }), z.object({ q: z.string() })]),
+        handler: () => json(200, { ok: true }),
+      }),
+    },
     "/meta": {
       GET: route({
         headers: z.object({ "x-trace": z.string().optional() }),
@@ -103,5 +109,12 @@ client.get("/meta", { headers: {} });
 client.get("/search-required");
 
 client.get("/search-required", { query: { q: "lugas" } });
+
+// Union query input: one required branch keeps the key required (S33) -----
+
+// @ts-expect-error union branch with required q: omission must not typecheck
+client.get("/search-union");
+
+client.get("/search-union", { query: { q: "lugas" } });
 
 export {};
