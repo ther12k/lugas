@@ -156,3 +156,19 @@ describe("subscribeSse hardening", () => {
     expect(fetched).toBe(false);
   });
 });
+
+describe("subscribeSse chunk aggregate", () => {
+  test("many small events in one chunk do not trip maxEventBytes", async () => {
+    const seen: number[] = [];
+    const chunk = Array.from({ length: 50 }, (_, i) => `data: ${i}\n\n`).join("");
+    const sub = subscribeSse<number>("https://app.test/events", {
+      maxEventBytes: 64,
+      reconnect: { maxAttempts: 0 },
+      sleep: async () => {},
+      fetch: (async () => streamOf([chunk])) as unknown as typeof fetch,
+      onEvent: (event) => seen.push(event.data),
+    });
+    await sub.done;
+    expect(seen.length).toBe(50);
+  });
+});
