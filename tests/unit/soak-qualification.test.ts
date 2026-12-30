@@ -409,6 +409,51 @@ describe("soak qualification verifier", () => {
     expect(verifySoakQualification(offset).qualified).toBe(true);
   });
 
+  test("timestamps must be real calendar instants, not Date.parse-normalized", () => {
+    const impossible = [
+      "2026-02-30T00:00:00.000Z", // February 30 never occurs
+      "2026-02-29T00:00:00.000Z", // 2026 is not a leap year
+      "2100-02-29T00:00:00.000Z", // century year, not divisible by 400
+      "2026-04-31T00:00:00.000Z", // April has 30 days
+      "2026-00-15T00:00:00.000Z", // month 00
+      "2026-13-15T00:00:00.000Z", // month 13
+      "2026-01-00T00:00:00.000Z", // day 00
+      "2026-01-32T00:00:00.000Z", // day 32
+      "2026-01-01T24:00:00.000Z", // hour 24 is not an emitted instant
+      "2026-01-01T00:60:00.000Z", // minute 60
+      "2026-01-01T00:00:60.000Z", // second 60 (no leap-second emission)
+      "2026-01-01T00:00:00+24:00", // offset hour out of range
+      "2026-01-01T00:00:00+07:60", // offset minute out of range
+    ];
+    for (const startedAt of impossible) {
+      const record = baselineRecord();
+      record.soak.startedAt = startedAt;
+      expect(verifySoakQualification(record).tierVerdict.failures)
+        .toContain("started-at-missing");
+    }
+
+    const badGoNoGo = baselineRecord();
+    badGoNoGo.goNoGo.recordedAt = "2026-02-30T23:59:00.000Z";
+    expect(verifySoakQualification(badGoNoGo).tierVerdict.failures)
+      .toContain("go-no-go-not-before-run");
+
+    // Real boundary instants parse (other chronology failures may
+    // apply, but the timestamp itself is accepted as evidence).
+    const real = [
+      "2028-02-29T00:00:00.000Z", // leap year
+      "2000-02-29T00:00:00.000Z", // divisible by 400
+      "2026-02-28T23:59:59.999Z",
+      "2026-04-30T00:00:00.000Z",
+      "2026-12-31T23:59:59+07:00",
+    ];
+    for (const startedAt of real) {
+      const record = baselineRecord();
+      record.soak.startedAt = startedAt;
+      expect(verifySoakQualification(record).tierVerdict.failures)
+        .not.toContain("started-at-missing");
+    }
+  });
+
   test("rejects malformed records and wrong tier parameters", () => {
     expect(verifySoakQualification(null).qualified).toBe(false);
     expect(verifySoakQualification({ tier: "baseline" }).tier).toBeNull();

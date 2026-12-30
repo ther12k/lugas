@@ -58,6 +58,13 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
+- Soak qualification verifier timestamps must be real calendar
+  instants: impossible dates/times (February 30, month 13, day 00,
+  hour 24, leap second, out-of-range offsets) are rejected instead of
+  being silently normalized by `Date.parse`. Valid boundary instants
+  (leap-year February 29, explicit `+hh:mm` offsets) are unchanged.
+  No threshold, tier duration, or load cutoff changes; Baseline/RC
+  remain unqualified pending a quiet window.
 - Soak qualification verifier (`scripts/verify-soak-qualification.ts`)
   now binds the workload mix: per-path attempt counts must equal the
   harness's deterministic ten-request dispatch cycle for the attempted
