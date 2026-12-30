@@ -31,7 +31,7 @@ describe("llms.txt", () => {
   });
 
   test("contains server API snippet with defineApp", () => {
-    expect(content).toContain('import { defineApp }');
+    expect(content).toContain('import { defineApp, json, route }');
     expect(content).toContain("route({");
     expect(content).toContain("handler:");
   });
@@ -43,7 +43,8 @@ describe("llms.txt", () => {
 
   test("canonical snippets are self-contained (imports defined)", () => {
     expect(content).toContain('import { z } from "zod"');
-    expect(content).toContain("guard }");
+    expect(content).toContain('import { guard, json } from "lugas"');
+    expect(content).toContain("export default app;");
     expect(content).toContain("routeTree(client,");
     expect(content).toContain("AppContract }");
     expect(content).toContain('import type app from "./app"');
@@ -85,6 +86,48 @@ describe("llms.txt", () => {
       expect(full).toContain(token);
     }
   });
+});
+
+/**
+ * S31: every ```ts fence in llms.txt must match, verbatim and in order, a
+ * fixture under tests/docs/fixtures/llms/ that the root typecheck compiles
+ * against the real public API (same drift guard as README snippets).
+ * Editing a canonical snippet without its fixture (and vice versa) fails
+ * here; a snippet that does not compile fails typecheck. This is what
+ * makes the agent-facing examples trustworthy without repair turns.
+ */
+describe("llms.txt snippet fixtures", () => {
+  const FIXTURES = ["llms/app.ts", "llms/client.ts", "llms/guard.ts"] as const;
+  const fences: string[] = [];
+  let inFence = false;
+  let lang = "";
+  let buffer: string[] = [];
+  for (const line of readFileSync(LLMS_PATH, "utf8").split("\n")) {
+    if (!inFence && line.trimStart().startsWith("```")) {
+      inFence = true;
+      lang = line.trim().slice(3).trim();
+      buffer = [];
+      continue;
+    }
+    if (inFence && line.trim() === "```") {
+      inFence = false;
+      if (lang === "ts") fences.push(buffer.join("\n"));
+      continue;
+    }
+    if (inFence) buffer.push(line);
+  }
+
+  test("llms.txt has exactly the expected number of ts fences", () => {
+    expect(inFence).toBe(false); // no unclosed fence at EOF
+    expect(fences.length).toBe(FIXTURES.length);
+  });
+
+  for (const [index, fixture] of FIXTURES.entries()) {
+    test(`fence #${index + 1} matches ${fixture} verbatim`, () => {
+      const source = readFileSync(resolve(import.meta.dir, "fixtures", fixture), "utf8").replace(/\n$/, "");
+      expect(fences[index]).toBe(source);
+    });
+  }
 });
 
 describe("generate-agent-docs --check", () => {
