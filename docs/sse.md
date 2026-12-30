@@ -151,3 +151,27 @@ Behavioral details that are contract, not incidental:
 
 Evidence: `tests/sse/format.test.ts`, `tests/sse/sse.test.ts`;
 `docs/reports/issues/M8-002.md`.
+
+## Typed client subscription (#574)
+
+Native `EventSource` cannot set auth headers, so `subscribeSse` from
+`lugas/client` uses a fetch stream: typed events, static or
+per-reconnect header provider (token refresh), cookie credentials,
+exponential reconnect sending `Last-Event-ID`, heartbeat watchdog, and
+a bounded event buffer. 401/403 stop instead of retrying.
+
+```ts
+import { subscribeSse } from "lugas/client";
+
+const sub = subscribeSse<{ text: string }>("https://app.example/events", {
+  credentials: "include",
+  headers: async () => ({ authorization: `Bearer ${await currentToken()}` }),
+  onEvent: (event) => render(event.data.text),
+});
+sub.close();
+```
+
+Replay contract: the server emits a monotonically increasing `id` per
+event and, on reconnect, reads the `Last-Event-ID` request header and
+replays events after that id before going live. Without ids the
+subscription still works, but reconnects may miss events.
