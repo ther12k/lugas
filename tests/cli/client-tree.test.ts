@@ -1,7 +1,8 @@
 /**
  * client-tree descriptor generation (ADR-0041, issue #524): manifest is the
  * single declaration; the generated descriptor is checked-in bytes with a
- * --check drift gate. Any-method rows are never expanded by guessing.
+ * --check drift gate. Any-method rows are never expanded by guessing; a
+ * representable explicit GET row derives the #523 HEAD-from-GET leaf.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -36,13 +37,13 @@ describe("generateClientTreeDescriptor()", () => {
       ]),
     );
     expect(generation.descriptor).toEqual({
-      "/health": ["get"],
-      "/notes": ["get", "post"],
-      "/notes/:id": ["get", "patch", "delete"],
+      "/health": ["get", "head"],
+      "/notes": ["get", "post", "head"],
+      "/notes/:id": ["get", "patch", "delete", "head"],
     });
     expect(generation.skipped).toEqual([]);
     expect(generation.source).toContain("export const generatedRouteTreeDescriptor = {");
-    expect(generation.source).toContain('"/notes": ["get", "post"],');
+    expect(generation.source).toContain('"/notes": ["get", "post", "head"],');
     expect(generation.source.endsWith("} as const;\n\nexport type GeneratedRouteTreeDescriptor = typeof generatedRouteTreeDescriptor;\n")).toBe(true);
   });
 
@@ -55,8 +56,29 @@ describe("generateClientTreeDescriptor()", () => {
       ]),
       { only: ["/health"], strict: true },
     );
-    expect(generation.descriptor).toEqual({ "/health": ["get"] });
+    expect(generation.descriptor).toEqual({ "/health": ["get", "head"] });
     expect(generation.skipped).toEqual([]);
+  });
+
+  test("HEAD-from-GET derivation: explicit HEAD dedupes, HEAD/POST-only derive nothing", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "GET", path: "/explicit-head" },
+        { method: "HEAD", path: "/explicit-head" },
+        { method: "HEAD", path: "/head-only" },
+        { method: "POST", path: "/post-only" },
+        { method: "GET", path: "/get-plus-any" },
+        { method: "*", path: "/get-plus-any" },
+      ]),
+    );
+    expect(generation.descriptor).toEqual({
+      "/explicit-head": ["get", "head"],
+      "/get-plus-any": ["get", "head"],
+      "/head-only": ["head"],
+      "/post-only": ["post"],
+    });
+    // The any-method row still skips; derivation never expands it.
+    expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual(["* /get-plus-any"]);
   });
 
   test("any-method, wildcard, reserved, then-param and bad-param rows skip with reasons", () => {
@@ -71,7 +93,7 @@ describe("generateClientTreeDescriptor()", () => {
         { method: "TRACE", path: "/trace" },
       ]),
     );
-    expect(generation.descriptor).toEqual({ "/health": ["get"] });
+    expect(generation.descriptor).toEqual({ "/health": ["get", "head"] });
     expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual([
       "* /bare",
       "GET /files/*",
@@ -182,7 +204,7 @@ describe("lugas client-tree CLI", () => {
     try {
       const stdout = cli(["client-tree", entry]);
       expect(stdout.exitCode).toBe(0);
-      expect(stdout.stdout).toContain('"/health": ["get"],');
+      expect(stdout.stdout).toContain('"/health": ["get", "head"],');
 
       expect(cli(["client-tree", entry, "--out", out]).exitCode).toBe(0);
       expect(cli(["client-tree", entry, "--check", out]).exitCode).toBe(0);

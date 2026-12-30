@@ -3,9 +3,9 @@
 // (with the same --only/--strict flags) fails in CI when this file drifts.
 export const generatedRouteTreeDescriptor = {
   "/auth/register": ["post"],
-  "/health": ["get"],
-  "/notes": ["get", "post"],
-  "/notes/:id": ["get", "patch", "delete"],
+  "/health": ["get", "head"],
+  "/notes": ["get", "post", "head"],
+  "/notes/:id": ["get", "patch", "delete", "head"],
 } as const;
 
 export type GeneratedRouteTreeDescriptor = typeof generatedRouteTreeDescriptor;

@@ -3,8 +3,11 @@
  * (ADR-0041, issue #524).
  *
  * The manifest is runtime truth captured by prepareApp(); this module never
- * invents runtime facts from TypeScript types. Only explicit method rows are
- * emitted. Any-method ("*") rows are not expanded: manifest v1 cannot tell a
+ * invents runtime facts from TypeScript types. Explicit method rows are
+ * emitted, plus one derived verb: a representable explicit GET row also
+ * emits "head", mirroring the #523 HEAD-from-GET rule (Bun answers HEAD
+ * from the GET handler; the canonical client and hand descriptors expose
+ * the same leaf). Any-method ("*") rows are not expanded: manifest v1 cannot tell a
  * bare lugas descriptor (contract ALL) from a bare native Response (contract
  * GET) or a websocket upgrade, so guessing verbs would manufacture leaves the
  * contract may reject or the HTTP client must not call. Unrepresentable rows
@@ -214,6 +217,14 @@ export function generateClientTreeDescriptor(
       verbsByPath.set(path, verbs);
     }
     verbs.add(verb as Verb);
+  }
+
+  // Derive the HEAD-from-GET leaf (#523) for every representable explicit
+  // GET row. An explicit HEAD row already emitted the verb (set add is
+  // idempotent); skipped rows never reach verbsByPath, so unrepresentable
+  // or any-method paths derive nothing.
+  for (const verbs of verbsByPath.values()) {
+    if (verbs.has("get")) verbs.add("head");
   }
 
   // A selected path whose every row was skipped is a selection error, not a
