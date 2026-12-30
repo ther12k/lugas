@@ -172,7 +172,15 @@ counts must agree), tier concurrency/error/p99/RSS/drain bounds, all five
 paths, reservation coverage, process-sample gaps computed over the real run
 interval including settling and drain, and the embedded previous record
 re-verified recursively on the same SHA, Bun version and host, completed
-before this tier started. It exits non-zero unless the tier is qualified. It defines no load-average cutoff; ambient load is
+before this tier started. Every record also carries a `runReceipt`
+(command, exit code, SHA, host and the SHA-256 of the harness stdout) binding
+the measurement to the executed checkout, and Baseline/RC process samples
+carry per-process CPU activity plus short-lived exited processes through a
+recorded `captureEnd` covering readiness, settling and drain. The verifier
+checks that this evidence is complete and internally consistent; attributing
+recorded activity as competing or ambient remains the reviewer's judgement,
+recorded in `disturbances`/`unexplainedActivity`. It exits non-zero unless
+the tier is qualified. It defines no load-average cutoff; ambient load is
 recorded for the reviewer, and any recorded disturbance or unexplained
 activity leaves the tier not qualified.
 

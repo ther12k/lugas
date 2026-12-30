@@ -125,11 +125,32 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   }
 
   const latency = isObj(soak.latency) ? soak.latency : {};
-  if (!isNum(latency.p99Ms) || latency.p99Ms > spec.p99BudgetMs) failures.push("p99-over-budget");
-  if (!isNum(latency.p50Ms) || !isNum(latency.p95Ms) || !isNum(latency.maxMs)
+  if (!isNum(latency.p99Ms) || latency.p99Ms < 0 || latency.p99Ms > spec.p99BudgetMs) {
+    failures.push("p99-over-budget");
+  }
+  if (!isNum(latency.p50Ms) || latency.p50Ms < 0 || !isNum(latency.p95Ms) || latency.p95Ms < 0
+    || !isNum(latency.maxMs) || latency.maxMs < 0
     || latency.p50Ms > latency.p95Ms || latency.p95Ms > (latency.p99Ms as number)
     || (latency.p99Ms as number) > latency.maxMs) {
     failures.push("latency-percentiles-inconsistent");
+  }
+  // Counters are safe integers under exactly the harness keys; impossible
+  // numeric evidence is rejected, never endorsed.
+  const counterValues = [
+    requests.attempted, requests.expected, requests.errors,
+    requests.networkErrors, requests.unexpectedStatuses,
+    ...Object.values(statuses), ...PATHS.map((path) => attemptsByPath[path]),
+  ];
+  if (Object.keys(statuses).sort().join(",") !== "200,404"
+    || Object.keys(attemptsByPath).sort().join(",") !== [...PATHS].sort().join(",")
+    || counterValues.some((value) => !Number.isSafeInteger(value) || (value as number) < 0)) {
+    failures.push("workload-counters-malformed");
+  }
+  if (!isNum(soak.throughputRps) || soak.throughputRps <= 0 || !isNum(soak.durationMs)
+    || !isNum(requests.expected)
+    || Math.abs(soak.throughputRps - requests.expected * 1000 / soak.durationMs)
+      > soak.throughputRps * 0.001) {
+    failures.push("throughput-inconsistent");
   }
 
   const rss = isObj(soak.rss) ? soak.rss : {};
@@ -146,7 +167,8 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
     || outcome.disposalCompleted !== true || outcome.cooperated !== true
     || outcome.deadlineExpired !== false
     || !Array.isArray(outcome.disposalFailures) || outcome.disposalFailures.length !== 0
-    || !isNum(shutdown.durationMs) || shutdown.durationMs > DRAIN_DEADLINE_MS) {
+    || !isNum(shutdown.durationMs) || shutdown.durationMs < 0
+    || shutdown.durationMs > DRAIN_DEADLINE_MS) {
     failures.push("shutdown-drain");
   }
 
@@ -178,6 +200,23 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   if (!isNonEmptyString(record.host)) failures.push("host-not-recorded");
   if (record.worktreeClean !== true) failures.push("worktree-not-clean");
   if (startedAt === null) failures.push("started-at-missing");
+  // Bind the measured run to its checkout/host/command/stdout digest so
+  // SHA and host are not free-floating labels repeated around the record.
+  const receipt = isObj(record.runReceipt) ? record.runReceipt : null;
+  if (!receipt) {
+    failures.push("run-receipt-missing");
+  } else {
+    if (!isNonEmptyString(receipt.command) || !receipt.command.includes("soak-baseline")) {
+      failures.push("run-receipt-command-mismatch");
+    }
+    if (receipt.exitCode !== 0) failures.push("run-receipt-exit-code");
+    if (receipt.gitSha !== record.gitSha) failures.push("run-receipt-sha-mismatch");
+    if (receipt.host !== record.host) failures.push("run-receipt-host-mismatch");
+    if (typeof receipt.stdoutSha256 !== "string"
+      || !/^[0-9a-f]{64}$/.test(receipt.stdoutSha256)) {
+      failures.push("run-receipt-stdout-digest-missing");
+    }
+  }
 
   if (!spec.quietHost) return failures;
 
@@ -268,23 +307,39 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       for (const sample of samples) {
         const at = isObj(sample) ? parseTime(sample.at) : null;
         const processes = isObj(sample) ? sample.processes : undefined;
+        const exited = isObj(sample) ? sample.exitedProcesses : undefined;
+        // Activity, not just names: each live process carries CPU use and
+        // each sample lists short-lived processes that exited since the
+        // previous sample, so bursts between snapshots are attributable.
+        const activityOk = (entry: unknown, field: string) => isObj(entry)
+          && isNonEmptyString(entry.name) && isNum(entry[field]) && (entry[field] as number) >= 0;
         if (at === null || !Array.isArray(processes) || processes.length === 0
-          || processes.some((entry) => !isNonEmptyString(entry))) {
+          || processes.some((entry) => !activityOk(entry, "cpuPercent"))
+          || !Array.isArray(exited)
+          || exited.some((entry) => !activityOk(entry, "cpuSeconds"))) {
           malformed = true;
         } else {
           times.push(at);
         }
       }
-      if (malformed || startedAt === null || runEnd === null) {
+      // startedAt precedes readiness and durationMs starts after it, so
+      // coverage runs to the recorded capture end (readiness, settling
+      // and drain included), which must not precede the computed run end.
+      const captureEnd = parseTime(processRecords.captureEnd);
+      if (captureEnd === null || runEnd === null || captureEnd < runEnd) {
+        failures.push("process-capture-end-missing");
+      }
+      if (malformed || startedAt === null || captureEnd === null) {
         failures.push("process-samples-malformed");
       } else {
         times.sort((a, b) => a - b);
-        const points = [startedAt, ...times.filter((at) => at >= startedAt && at <= runEnd), runEnd];
+        const points = [startedAt,
+          ...times.filter((at) => at >= startedAt && at <= captureEnd), captureEnd];
         let maxGapMs = 0;
         for (let i = 1; i < points.length; i += 1) {
           maxGapMs = Math.max(maxGapMs, points[i]! - points[i - 1]!);
         }
-        if (times[0]! > startedAt || times[times.length - 1]! < runEnd
+        if (times[0]! > startedAt || times[times.length - 1]! < captureEnd
           || maxGapMs > MAX_PROCESS_GAP_SECONDS * 1000) {
           failures.push("process-records-gap-too-large");
         }

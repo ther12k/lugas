@@ -12,6 +12,7 @@ function soak(startedAt: string, durationSeconds: number, p99BudgetMs: number) {
     runtime: { bunVersion: "1.4.0", platform: "linux", arch: "x64" },
     config: { durationSeconds, concurrency: 8, maxErrorRate: 0, p99BudgetMs },
     durationMs: durationSeconds * 1000 + 5,
+    throughputRps: 1000 * 1000 / (durationSeconds * 1000 + 5),
     requests: {
       attempted: 1000, expected: 1000, errors: 0, errorRate: 0,
       networkErrors: 0, unexpectedStatuses: 0,
@@ -37,20 +38,39 @@ function samples(startIso: string, durationSeconds: number) {
   for (let offset = 0; offset <= durationSeconds; offset += 30) {
     out.push({
       at: new Date(start + offset * 1000).toISOString(),
-      processes: ["bun soak-baseline", "init", "sshd"],
+      processes: [
+        { name: "bun soak-baseline", cpuPercent: 12.5 },
+        { name: "init", cpuPercent: 0 },
+        { name: "sshd", cpuPercent: 0.1 },
+      ],
+      exitedProcesses: [] as { name: string; cpuSeconds: number }[],
     });
   }
   out.push({
     at: new Date(start + durationSeconds * 1000 + 15).toISOString(),
-    processes: ["bun soak-baseline", "init", "sshd"],
+    processes: [
+      { name: "bun soak-baseline", cpuPercent: 12.5 },
+      { name: "init", cpuPercent: 0 },
+      { name: "sshd", cpuPercent: 0.1 },
+    ],
+    exitedProcesses: [] as { name: string; cpuSeconds: number }[],
   });
   return out;
+}
+
+function runReceipt() {
+  return {
+    command: "bun run scripts/soak-baseline.ts --concurrency 8",
+    exitCode: 0, gitSha: SHA, host: HOST,
+    stdoutSha256: "a".repeat(64),
+  };
 }
 
 function smokeRecord() {
   return {
     schemaVersion: 1, kind: "lugas-soak-qualification", tier: "smoke",
     gitSha: SHA, bunVersion: "1.4.0", host: HOST, worktreeClean: true,
+    runReceipt: runReceipt(),
     soak: soak("2026-12-30T23:50:00.000Z", 60, 100),
     verdicts: { measurement: "pass", tier: "qualified" },
   };
@@ -66,6 +86,7 @@ function baselineRecord() {
     bunVersion: "1.4.0",
     host: HOST,
     worktreeClean: true,
+    runReceipt: runReceipt(),
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
@@ -76,7 +97,7 @@ function baselineRecord() {
     },
     previousTier: { record: smokeRecord() },
     processRecords: {
-      coverageStart: start, coverageEnd: "2026-12-31T00:10:01.000Z",
+      coverageStart: start, coverageEnd: "2026-12-31T00:10:01.000Z", captureEnd: "2026-12-31T00:10:00.015Z",
       samples: samples(start, 600),
       disturbances: [] as string[], unexplainedActivity: false,
     },
@@ -95,6 +116,7 @@ function rcRecord() {
     bunVersion: "1.4.0",
     host: HOST,
     worktreeClean: true,
+    runReceipt: runReceipt(),
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
@@ -105,7 +127,7 @@ function rcRecord() {
     },
     previousTier: { record: baselineRecord() },
     processRecords: {
-      coverageStart: start, coverageEnd: "2026-12-31T01:20:01.000Z",
+      coverageStart: start, coverageEnd: "2026-12-31T01:20:01.000Z", captureEnd: "2026-12-31T01:20:00.015Z",
       samples: samples(start, 3600),
       disturbances: [] as string[], unexplainedActivity: false,
     },
@@ -215,6 +237,34 @@ describe("soak qualification verifier", () => {
       expect.arrayContaining(["p99-over-budget", "rss-over-bound", "path-not-exercised:/echo"]),
     );
     expect(verdict.qualified).toBe(false);
+  });
+
+  test("impossible numeric evidence and unbound runs are rejected", () => {
+    const negative = baselineRecord();
+    negative.soak.latency.p50Ms = -1;
+    negative.soak.shutdown.durationMs = -5;
+    negative.verdicts = { measurement: "fail", tier: "not-qualified" };
+    const verdict = verifySoakQualification(negative);
+    expect(verdict.measurement.failures).toContain("latency-percentiles-inconsistent");
+    expect(verdict.measurement.failures).toContain("shutdown-drain");
+
+    const extraKey = baselineRecord();
+    extraKey.soak.requests.statuses = { "200": 900, "404": 100, "500": 0 };
+    extraKey.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(extraKey).measurement.failures)
+      .toContain("workload-counters-malformed");
+
+    const unbound = baselineRecord() as Record<string, unknown>;
+    delete unbound.runReceipt;
+    expect(verifySoakQualification(unbound).tierVerdict.failures)
+      .toContain("run-receipt-missing");
+
+    const namesOnly = baselineRecord();
+    namesOnly.processRecords.samples = namesOnly.processRecords.samples.map(
+      (sample) => ({ at: sample.at, processes: ["init"], exitedProcesses: [] }),
+    ) as never;
+    expect(verifySoakQualification(namesOnly).tierVerdict.failures)
+      .toContain("process-samples-malformed");
   });
 
   test("rejects malformed records and wrong tier parameters", () => {
