@@ -58,26 +58,33 @@ function samples(startIso: string, durationSeconds: number) {
   return out;
 }
 
-function runReceipt() {
+function runReceipt(soakRecord: ReturnType<typeof soak>) {
+  const stdout = JSON.stringify(soakRecord);
+  const start = Date.parse(soakRecord.startedAt);
   return {
     command: "bun run scripts/soak-baseline.ts --concurrency 8",
     exitCode: 0, gitSha: SHA, host: HOST,
-    stdoutSha256: "a".repeat(64),
+    startedAt: new Date(start - 1000).toISOString(),
+    finishedAt: new Date(start + soakRecord.durationMs + soakRecord.shutdown.durationMs).toISOString(),
+    stdout,
+    stdoutSha256: new Bun.CryptoHasher("sha256").update(stdout).digest("hex"),
   };
 }
 
 function smokeRecord() {
+  const soakRecord = soak("2026-12-30T23:50:00.000Z", 60, 100);
   return {
     schemaVersion: 1, kind: "lugas-soak-qualification", tier: "smoke",
     gitSha: SHA, bunVersion: "1.4.0", host: HOST, worktreeClean: true,
-    runReceipt: runReceipt(),
-    soak: soak("2026-12-30T23:50:00.000Z", 60, 100),
+    runReceipt: runReceipt(soakRecord),
+    soak: soakRecord,
     verdicts: { measurement: "pass", tier: "qualified" },
   };
 }
 
 function baselineRecord() {
   const start = "2026-12-31T00:00:00.000Z";
+  const soakRecord = soak(start, 600, 50);
   return {
     schemaVersion: 1,
     kind: "lugas-soak-qualification",
@@ -86,7 +93,7 @@ function baselineRecord() {
     bunVersion: "1.4.0",
     host: HOST,
     worktreeClean: true,
-    runReceipt: runReceipt(),
+    runReceipt: runReceipt(soakRecord),
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
@@ -101,13 +108,14 @@ function baselineRecord() {
       samples: samples(start, 600),
       disturbances: [] as string[], unexplainedActivity: false,
     },
-    soak: soak(start, 600, 50),
+    soak: soakRecord,
     verdicts: { measurement: "pass", tier: "qualified" },
   };
 }
 
 function rcRecord() {
   const start = "2026-12-31T00:20:00.000Z";
+  const soakRecord = soak(start, 3600, 50);
   return {
     schemaVersion: 1,
     kind: "lugas-soak-qualification",
@@ -116,7 +124,7 @@ function rcRecord() {
     bunVersion: "1.4.0",
     host: HOST,
     worktreeClean: true,
-    runReceipt: runReceipt(),
+    runReceipt: runReceipt(soakRecord),
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
@@ -131,7 +139,7 @@ function rcRecord() {
       samples: samples(start, 3600),
       disturbances: [] as string[], unexplainedActivity: false,
     },
-    soak: soak(start, 3600, 50),
+    soak: soakRecord,
     verdicts: { measurement: "pass", tier: "qualified" },
   };
 }
@@ -184,7 +192,9 @@ describe("soak qualification verifier", () => {
       .toContain("previous-tier-record-missing");
 
     const late = baselineRecord();
-    late.previousTier.record.soak = soak("2026-12-31T00:00:30.000Z", 60, 100);
+    const lateSoak = soak("2026-12-31T00:00:30.000Z", 60, 100);
+    late.previousTier.record.soak = lateSoak;
+    late.previousTier.record.runReceipt = runReceipt(lateSoak);
     expect(verifySoakQualification(late).tierVerdict.failures)
       .toContain("previous-tier-not-completed-before-run");
 
@@ -265,6 +275,20 @@ describe("soak qualification verifier", () => {
     ) as never;
     expect(verifySoakQualification(namesOnly).tierVerdict.failures)
       .toContain("process-samples-malformed");
+  });
+
+  test("stdout digest is recomputed and captureEnd binds reservation and chronology", () => {
+    const forged = baselineRecord();
+    forged.runReceipt.stdoutSha256 = "b".repeat(64);
+    expect(verifySoakQualification(forged).tierVerdict.failures)
+      .toContain("run-receipt-stdout-digest-mismatch");
+
+    const overrun = baselineRecord();
+    overrun.processRecords.captureEnd = "2026-12-31T02:00:01.000Z";
+    overrun.processRecords.coverageEnd = "2026-12-31T02:00:02.000Z";
+    overrun.runReceipt.finishedAt = "2026-12-31T02:00:01.000Z";
+    expect(verifySoakQualification(overrun).tierVerdict.failures)
+      .toContain("reservation-window-does-not-cover-run");
   });
 
   test("rejects malformed records and wrong tier parameters", () => {

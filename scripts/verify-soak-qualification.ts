@@ -66,6 +66,17 @@ function isSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
+/** Key-sorted JSON so parsed stdout can be compared to the embedded soak. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (isObj(value)) {
+    const entries = Object.keys(value).sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
 /** Recompute the measurement verdict from the harness stdout object alone. */
 function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   const spec = TIER_SPECS[tier];
@@ -191,6 +202,17 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     ? soak.shutdown.durationMs : 0;
   const elapsedMs = isNum(soak.durationMs) ? soak.durationMs : spec.durationSeconds * 1000;
   const runEnd = startedAt === null ? null : startedAt + elapsedMs + shutdownMs;
+  // The recorded capture end is the authority for the real finish:
+  // reservation, declared coverage and prerequisite non-overlap all
+  // bind to it, not to the earlier computed run end.
+  const processRecordsEarly = isObj(record.processRecords) ? record.processRecords : null;
+  const captureEndEarly = processRecordsEarly ? parseTime(processRecordsEarly.captureEnd) : null;
+  const receiptEarly = isObj(record.runReceipt) ? record.runReceipt : null;
+  const receiptEndEarly = receiptEarly ? parseTime(receiptEarly.finishedAt) : null;
+  const actualEnd = captureEndEarly ?? receiptEndEarly ?? runEnd;
+  if (actualEnd !== null && receiptEndEarly !== null && receiptEndEarly < actualEnd) {
+    failures.push("run-receipt-finished-before-capture-end");
+  }
 
   if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
   if (!isNonEmptyString(record.bunVersion)) failures.push("bun-version-not-pinned");
@@ -216,6 +238,25 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       || !/^[0-9a-f]{64}$/.test(receipt.stdoutSha256)) {
       failures.push("run-receipt-stdout-digest-missing");
     }
+    const receiptStart = parseTime(receipt.startedAt);
+    const receiptEnd = parseTime(receipt.finishedAt);
+    if (receiptStart === null || receiptEnd === null || startedAt === null
+      || receiptStart > startedAt || receiptEnd < startedAt) {
+      failures.push("run-receipt-interval-mismatch");
+    }
+    // The digest is recomputed over the original stdout bytes and the
+    // parsed payload must equal the embedded soak object.
+    if (!isNonEmptyString(receipt.stdout)) {
+      failures.push("run-receipt-stdout-missing");
+    } else {
+      const digest = new Bun.CryptoHasher("sha256").update(receipt.stdout).digest("hex");
+      if (digest !== receipt.stdoutSha256) failures.push("run-receipt-stdout-digest-mismatch");
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(receipt.stdout); } catch { parsed = null; }
+      if (parsed === null || canonicalJson(parsed) !== canonicalJson(record.soak)) {
+        failures.push("run-receipt-stdout-payload-mismatch");
+      }
+    }
   }
 
   if (!spec.quietHost) return failures;
@@ -229,8 +270,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     if (reservation.host !== record.host) failures.push("reservation-host-mismatch");
     const windowStart = parseTime(reservation.windowStart);
     const windowEnd = parseTime(reservation.windowEnd);
-    if (windowStart === null || windowEnd === null || startedAt === null || runEnd === null
-      || windowStart > startedAt || windowEnd < runEnd) {
+    if (windowStart === null || windowEnd === null || startedAt === null || actualEnd === null
+      || windowStart > startedAt || windowEnd < actualEnd) {
       failures.push("reservation-window-does-not-cover-run");
     }
   }
@@ -279,8 +320,16 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       const previousElapsed = isNum(previousSoak.durationMs) ? previousSoak.durationMs : null;
       const previousShutdown = isObj(previousSoak.shutdown)
         && isNum(previousSoak.shutdown.durationMs) ? previousSoak.shutdown.durationMs : 0;
+      const previousProcess = isObj(previousRecord.processRecords)
+        ? previousRecord.processRecords : null;
+      const previousReceipt = isObj(previousRecord.runReceipt)
+        ? previousRecord.runReceipt : null;
+      const previousActualEnd = (previousProcess ? parseTime(previousProcess.captureEnd) : null)
+        ?? (previousReceipt ? parseTime(previousReceipt.finishedAt) : null)
+        ?? (previousStart !== null && previousElapsed !== null
+          ? previousStart + previousElapsed + previousShutdown : null);
       if (previousStart === null || previousElapsed === null || startedAt === null
-        || previousStart + previousElapsed + previousShutdown > startedAt) {
+        || previousActualEnd === null || previousActualEnd > startedAt) {
         failures.push("previous-tier-not-completed-before-run");
       }
     }
@@ -292,8 +341,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   } else {
     const coverageStart = parseTime(processRecords.coverageStart);
     const coverageEnd = parseTime(processRecords.coverageEnd);
-    if (coverageStart === null || coverageEnd === null || startedAt === null || runEnd === null
-      || coverageStart > startedAt || coverageEnd < runEnd) {
+    if (coverageStart === null || coverageEnd === null || startedAt === null || actualEnd === null
+      || coverageStart > startedAt || coverageEnd < actualEnd) {
       failures.push("process-records-do-not-cover-run");
     }
     // Timestamped samples are the evidence; the gap is computed from
