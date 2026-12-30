@@ -60,6 +60,31 @@ type DescriptorPaths<D extends Descriptor> = keyof {
     : never]-?: unknown;
 } & string;
 
+
+// Sibling param/wildcard conflicts throw at construction, so reject them
+// at the type level too: two paths conflict when, walking segment by
+// segment over a shared prefix, both place a param-like segment (`:name`
+// or `*`) at the same position with different names.
+type Segments<P extends string> = P extends `/${infer First}/${infer Rest}`
+  ? [First, ...Segments<`/${Rest}`>]
+  : P extends `/${infer Only}` ? (Only extends "" ? [] : [Only]) : [];
+type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
+type SegmentConflict<A, B> = A extends readonly [infer AH, ...infer AT]
+  ? B extends readonly [infer BH, ...infer BT]
+    ? AH extends BH ? SegmentConflict<AT, BT>
+      : ParamLike<AH> extends true
+        ? ParamLike<BH> extends true ? true : false
+        : false
+    : false
+  : false;
+type HasSiblingConflict<P extends string, Paths extends string> =
+  true extends (Paths extends infer Q
+    ? Q extends string
+      ? [Q] extends [P] ? false : SegmentConflict<Segments<P>, Segments<Q>>
+      : false
+    : false)
+    ? true : false;
+
 // Compute the concrete path intersection once per descriptor. Index into
 // each original contract variant for canonical input/result compatibility.
 type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true extends IsUnion<D> ? never
@@ -70,6 +95,7 @@ type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true ex
         // Mutable tuples can lose an element via pop() without TS noticing.
         // For an optional entry, check the verb list if present.
         : Exclude<D[P], undefined> extends unknown[] ? never
+        : HasSiblingConflict<P, DescriptorPaths<D>> extends true ? never
         : ValidVerbs<Exclude<D[P], undefined>, P extends Paths ? AllowedVerbs<C, P> : never> extends true
           ? unknown : never
       : never };
