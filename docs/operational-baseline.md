@@ -157,6 +157,36 @@ and the tier verdict. The harness enforces the error-rate, p99 (when set)
 and drain checks; the reviewer checks the workload counts, RSS bounds and
 host conditions. Preserve failed runs as well.
 
+Audit each tier record before claiming qualification with
+`bun run scripts/verify-soak-qualification.ts <record.json>`. The record
+(`kind: "lugas-soak-qualification"`, `schemaVersion: 1`) embeds the
+unmodified harness stdout object as `soak`, plus `tier`, pinned `gitSha`,
+`bunVersion`, `host` and `worktreeClean`; Baseline and RC also carry the
+`reservation`, pre-tier `goNoGo`, the previous tier's full embedded
+qualification record as `previousTier.record`, and full-window
+`processRecords` with timestamped `samples` from the protocol above, plus
+the claimed `verdicts: { measurement, tier }` (both required). The verifier
+recomputes both verdicts fail-closed: actual elapsed duration and workload
+counter consistency (samples, attempted, expected, statuses and per-path
+counts must agree), tier concurrency/error/p99/RSS/drain bounds, all five
+paths, reservation coverage, process-sample gaps computed over the real run
+interval including settling and drain, and the embedded previous record
+re-verified recursively on the same SHA, Bun version and host, completed
+before this tier started. Every record also carries a `runReceipt`
+(command, exit code, SHA, host, actual start/finish, the original harness
+stdout and its SHA-256, recomputed and payload-matched by the verifier)
+binding the measurement to the executed checkout; the recorded capture end
+is the authority for reservation coverage, declared coverage and
+prerequisite non-overlap, and Baseline/RC process samples
+carry per-process CPU activity plus short-lived exited processes through a
+recorded `captureEnd` covering readiness, settling and drain. The verifier
+checks that this evidence is complete and internally consistent; attributing
+recorded activity as competing or ambient remains the reviewer's judgement,
+recorded in `disturbances`/`unexplainedActivity`. It exits non-zero unless
+the tier is qualified. It defines no load-average cutoff; ambient load is
+recorded for the reviewer, and any recorded disturbance or unexplained
+activity leaves the tier not qualified.
+
 - Each attempt gets one latency sample through response-body consumption
   or failure. The 0.25 ms histogram uses 4,000 regular buckets and one
   overflow bucket (1,000 ms and up). Percentiles are nearest-rank upper
