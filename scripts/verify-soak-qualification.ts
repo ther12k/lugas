@@ -109,8 +109,8 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   // samples = attempted = expected = sum(statuses) = sum(attemptsByPath).
   const statuses = isObj(requests.statuses) ? requests.statuses : {};
   const statusTotal = Object.values(statuses)
-    .reduce((sum, count) => sum + (isNum(count) ? count : Number.NaN), 0);
-  const pathTotal = PATHS.reduce((sum, path) => {
+    .reduce<number>((sum, count) => sum + (isNum(count) ? count : Number.NaN), 0);
+  const pathTotal = PATHS.reduce<number>((sum, path) => {
     const attempts = attemptsByPath[path];
     return sum + (isNum(attempts) ? attempts : Number.NaN);
   }, 0);
