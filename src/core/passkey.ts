@@ -183,7 +183,7 @@ function decodeCbor(bytes: Uint8Array): CborValue {
 }
 
 // --- COSE key -> WebCrypto --------------------------------------------------
-type CoseKey = { alg: number; key: CryptoKey; verifyParams: AlgorithmIdentifier | EcdsaParams };
+type CoseKey = { alg: number; key: CryptoKey; verifyParams: Parameters<typeof crypto.subtle.verify>[0] };
 
 async function importCoseKey(coseBytes: Uint8Array): Promise<CoseKey> {
   const decoded = decodeCbor(coseBytes);
@@ -274,7 +274,7 @@ function parseAuthData(bytes: Uint8Array): AuthData {
 }
 
 async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as never));
 }
 
 export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
@@ -349,8 +349,8 @@ export function createPasskeyManager(config: PasskeyConfig): PasskeyManager {
     const ok = await crypto.subtle.verify(
       cose.verifyParams,
       cose.key,
-      signature as BufferSource,
-      signed as BufferSource,
+      signature as never,
+      signed as never,
     );
     if (!ok) fail("signature verification failed");
   };
