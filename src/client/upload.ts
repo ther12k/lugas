@@ -80,8 +80,15 @@ export async function uploadFile<TData = unknown>(
   }
   form.append(options.fieldName ?? "file", options.file, options.fileName ?? "upload");
 
-  const create = options.transport
-    ?? (() => new XMLHttpRequest() as unknown as UploadTransport);
+  const create = options.transport ?? (() => {
+    const ctor = (globalThis as Record<string, unknown>)["XMLHttpRequest"] as
+      | (new () => UploadTransport)
+      | undefined;
+    if (typeof ctor !== "function") {
+      fail("XMLHttpRequest unavailable; inject options.transport");
+    }
+    return new ctor();
+  });
   const xhr = create();
   return new Promise<UploadResult<TData>>((resolve, reject) => {
     const onAbort = () => xhr.abort();
