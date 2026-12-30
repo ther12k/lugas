@@ -26,6 +26,12 @@ export type SessionStore<TData> = {
   get(key: string): Promise<SessionRecord<TData> | null> | SessionRecord<TData> | null;
   set(key: string, record: SessionRecord<TData>): Promise<void> | void;
   delete(key: string): Promise<void> | void;
+  /**
+   * Atomic get-and-delete. Required for `rotate()` so concurrent
+   * rotations of one token cannot both succeed; without it rotate
+   * fails closed. SQL: DELETE … RETURNING; Redis: GETDEL.
+   */
+  consume?(key: string): Promise<SessionRecord<TData> | null> | SessionRecord<TData> | null;
 };
 
 export type SessionConfig<TData> = {
@@ -104,6 +110,11 @@ export function createMemorySessionStore<TData>(): SessionStore<TData> {
     get: (key) => records.get(key) ?? null,
     set: (key, record) => { records.set(key, record); },
     delete: (key) => { records.delete(key); },
+    consume: (key) => {
+      const record = records.get(key) ?? null;
+      records.delete(key);
+      return record;
+    },
   };
 }
 
@@ -118,6 +129,19 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
     fail("store must provide get/set/delete");
   }
   const cookieName = config.cookieName ?? "__Host-session";
+  if (typeof cookieName !== "string" || !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(cookieName)) {
+    fail("cookieName must be a valid cookie-name token");
+  }
+  if (config.secure !== undefined && typeof config.secure !== "boolean") {
+    fail("secure must be a boolean");
+  }
+  if (config.sameSite !== undefined
+    && config.sameSite !== "strict" && config.sameSite !== "lax" && config.sameSite !== "none") {
+    fail('sameSite must be "strict", "lax", or "none"');
+  }
+  if (config.now !== undefined && typeof config.now !== "function") {
+    fail("now must be a function");
+  }
   const secure = config.secure ?? true;
   if (!secure && cookieName.toLowerCase().startsWith("__host-")) {
     fail("__Host- cookie names require secure: true; rename the cookie for local http dev");
@@ -149,6 +173,21 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
     return token !== undefined && TOKEN_RE.test(token) ? token : null;
   };
 
+  // A corrupted/tampered store record must fail closed, never evade the
+  // expiry comparisons through NaN or non-numeric timestamps.
+  const validRecord = (record: unknown, at: number): record is SessionRecord<TData> => {
+    if (typeof record !== "object" || record === null) return false;
+    const r = record as Record<string, unknown>;
+    return Object.hasOwn(r, "data")
+      && Number.isFinite(r["createdAt"]) && Number.isFinite(r["expiresAt"])
+      && Number.isFinite(r["lastSeenAt"])
+      && (r["createdAt"] as number) <= (r["lastSeenAt"] as number)
+      && (r["lastSeenAt"] as number) < (r["expiresAt"] as number)
+      && at < (r["expiresAt"] as number)
+      && (idleTimeoutSeconds === 0
+        || at - (r["lastSeenAt"] as number) < idleTimeoutSeconds * 1000);
+  };
+
   const authenticate = async (request: Request): Promise<AuthenticatedSession<TData> | null> => {
     const token = tokenFrom(request);
     if (token === null) return null;
@@ -156,8 +195,7 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
     const record = await store.get(key);
     if (record === null) return null;
     const at = now();
-    if (at >= record.expiresAt
-      || (idleTimeoutSeconds > 0 && at - record.lastSeenAt >= idleTimeoutSeconds * 1000)) {
+    if (!validRecord(record, at)) {
       await store.delete(key);
       return null;
     }
@@ -171,11 +209,14 @@ export function createSessionManager<TData>(config: SessionConfig<TData>): Sessi
     issue,
     authenticate,
     rotate: async (request, data) => {
-      const current = await authenticate(request);
-      if (current === null) return null;
+      if (typeof store.consume !== "function") {
+        fail("rotate requires an atomic store.consume (get-and-delete)");
+      }
       const token = tokenFrom(request);
-      if (token !== null) await store.delete(await tokenKey(token));
-      return issue(data ?? current.data);
+      if (token === null) return null;
+      const record = await store.consume(await tokenKey(token));
+      if (record === null || !validRecord(record, now())) return null;
+      return issue(data ?? record.data);
     },
     destroy: async (request) => {
       const token = tokenFrom(request);
