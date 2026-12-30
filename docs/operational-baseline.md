@@ -169,7 +169,11 @@ the claimed `verdicts: { measurement, tier }` (both required). The verifier
 recomputes both verdicts fail-closed: actual elapsed duration and workload
 counter consistency (samples, attempted, expected, statuses and per-path
 counts must agree), tier concurrency/error/p99/RSS/drain bounds, all five
-paths, reservation coverage, process-sample gaps computed over the real run
+paths, reservation coverage (the reservation itself recorded before the run
+started), a fresh pre-tier go/no-go recorded after the reservation and
+after the previous tier's recorded finish, no more than 30 minutes
+before the tier starts, with competing lanes and scheduled jobs both
+recorded paused, process-sample gaps computed over the real run
 interval including settling and drain, and the embedded previous record
 re-verified recursively on the same SHA, Bun version and host, completed
 before this tier started. Every record also carries a `runReceipt`

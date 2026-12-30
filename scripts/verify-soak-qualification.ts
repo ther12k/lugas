@@ -33,6 +33,12 @@ const RSS_PEAK_BOUND = 192 * MIB;
 const DRAIN_DEADLINE_MS = 10_000;
 /** Process records sample at roughly the 30 s load cadence; allow one missed sample. */
 const MAX_PROCESS_GAP_SECONDS = 60;
+/**
+ * The protocol records the go/no-go "immediately before" the tier: its
+ * ambient load/process snapshot is the baseline condition, so a snapshot
+ * older than this setup allowance is stale evidence, not a go/no-go.
+ */
+const MAX_GO_NO_GO_AGE_MS = 30 * 60_000;
 const PATHS = ["/health", "/ready", "/json", "/missing", "/echo"] as const;
 
 export type QualificationVerdict = {
@@ -191,6 +197,23 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   return failures;
 }
 
+/** Latest recorded finish of an embedded record (capture, receipt, computed). */
+function embeddedActualEnd(record: Obj): number | null {
+  const soak = isObj(record.soak) ? record.soak : {};
+  const startedAt = parseTime(soak.startedAt);
+  const elapsedMs = isNum(soak.durationMs) ? soak.durationMs : null;
+  const shutdownMs = isObj(soak.shutdown) && isNum(soak.shutdown.durationMs)
+    ? soak.shutdown.durationMs : 0;
+  const processRecords = isObj(record.processRecords) ? record.processRecords : null;
+  const receipt = isObj(record.runReceipt) ? record.runReceipt : null;
+  const bounds = [
+    processRecords ? parseTime(processRecords.captureEnd) : null,
+    receipt ? parseTime(receipt.finishedAt) : null,
+    startedAt !== null && elapsedMs !== null ? startedAt + elapsedMs + shutdownMs : null,
+  ].filter((value): value is number => value !== null);
+  return bounds.length === 0 ? null : Math.max(...bounds);
+}
+
 /** Check the tier (entry-criteria / quiet-host) inputs around the measurement. */
 function tierFailures(tier: SoakTier, record: Obj): string[] {
   const spec = TIER_SPECS[tier];
@@ -273,10 +296,22 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
 
   if (!spec.quietHost) return failures;
 
+  const previousEarly = isObj(record.previousTier) ? record.previousTier : null;
+  const previousEarlyRecord = previousEarly && isObj(previousEarly.record)
+    ? previousEarly.record : null;
+  const previousActualEnd = previousEarlyRecord ? embeddedActualEnd(previousEarlyRecord) : null;
+
   const reservation = isObj(record.reservation) ? record.reservation : null;
+  const reservationRecordedAt = reservation ? parseTime(reservation.recordedAt) : null;
   if (!reservation) {
     failures.push("reservation-missing");
   } else {
+    // The window is reserved and recorded before the sequence starts;
+    // a reservation first recorded after the run began is backfilled.
+    if (reservationRecordedAt === null || actualStart === null
+      || reservationRecordedAt > actualStart) {
+      failures.push("reservation-not-recorded-before-run");
+    }
     if (reservation.gitSha !== record.gitSha) failures.push("reservation-sha-mismatch");
     if (reservation.bunVersion !== record.bunVersion) failures.push("reservation-bun-mismatch");
     if (reservation.host !== record.host) failures.push("reservation-host-mismatch");
@@ -295,8 +330,17 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     const recordedAt = parseTime(goNoGo.recordedAt);
     if (recordedAt === null || actualStart === null || recordedAt > actualStart) {
       failures.push("go-no-go-not-before-run");
+    } else if (actualStart - recordedAt > MAX_GO_NO_GO_AGE_MS
+      || (reservationRecordedAt !== null && recordedAt < reservationRecordedAt)
+      || (previousActualEnd !== null && recordedAt < previousActualEnd)) {
+      // Immediately before this tier, after the reservation it confirms
+      // and after the previous tier's recorded verdict: a stale ambient
+      // snapshot (or one taken while the previous tier still ran) does
+      // not establish the baseline condition.
+      failures.push("go-no-go-stale");
     }
     if (goNoGo.competingLanesPaused !== true) failures.push("competing-lanes-not-paused");
+    if (goNoGo.scheduledJobsPaused !== true) failures.push("scheduled-jobs-not-paused");
     if (!isNum(goNoGo.ambientLoad) || goNoGo.ambientLoad < 0) {
       failures.push("ambient-load-not-recorded");
     }
@@ -330,20 +374,7 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       const previousSoak = isObj(previousRecord.soak) ? previousRecord.soak : {};
       const previousStart = parseTime(previousSoak.startedAt);
       const previousElapsed = isNum(previousSoak.durationMs) ? previousSoak.durationMs : null;
-      const previousShutdown = isObj(previousSoak.shutdown)
-        && isNum(previousSoak.shutdown.durationMs) ? previousSoak.shutdown.durationMs : 0;
-      const previousProcess = isObj(previousRecord.processRecords)
-        ? previousRecord.processRecords : null;
-      const previousReceipt = isObj(previousRecord.runReceipt)
-        ? previousRecord.runReceipt : null;
-      const previousEndBounds = [
-        previousProcess ? parseTime(previousProcess.captureEnd) : null,
-        previousReceipt ? parseTime(previousReceipt.finishedAt) : null,
-        previousStart !== null && previousElapsed !== null
-          ? previousStart + previousElapsed + previousShutdown : null,
-      ].filter((value): value is number => value !== null);
-      const previousActualEnd = previousEndBounds.length === 0
-        ? null : Math.max(...previousEndBounds);
+
       if (previousStart === null || previousElapsed === null || actualStart === null
         || previousActualEnd === null || previousActualEnd > actualStart) {
         failures.push("previous-tier-not-completed-before-run");

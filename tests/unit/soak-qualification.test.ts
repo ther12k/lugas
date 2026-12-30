@@ -97,9 +97,11 @@ function baselineRecord() {
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
+      recordedAt: "2026-12-30T22:55:00.000Z",
     },
     goNoGo: {
       recordedAt: "2026-12-30T23:59:00.000Z", competingLanesPaused: true,
+      scheduledJobsPaused: true,
       ambientLoad: 0.1, processes: ["init", "sshd"],
     },
     previousTier: { record: smokeRecord() },
@@ -128,9 +130,11 @@ function rcRecord() {
     reservation: {
       host: HOST, gitSha: SHA, bunVersion: "1.4.0",
       windowStart: "2026-12-30T23:00:00.000Z", windowEnd: "2026-12-31T02:00:00.000Z",
+      recordedAt: "2026-12-30T22:55:00.000Z",
     },
     goNoGo: {
       recordedAt: "2026-12-31T00:19:00.000Z", competingLanesPaused: true,
+      scheduledJobsPaused: true,
       ambientLoad: 0.1, processes: ["init", "sshd"],
     },
     previousTier: { record: baselineRecord() },
@@ -302,6 +306,50 @@ describe("soak qualification verifier", () => {
     shortSmoke.runReceipt.finishedAt = shortSmoke.soak.startedAt;
     expect(verifySoakQualification(shortSmoke).tierVerdict.failures)
       .toContain("run-receipt-shorter-than-run");
+  });
+
+  test("protocol order: reservation recorded first, fresh go/no-go, scheduled jobs paused", () => {
+    const unpaused = baselineRecord();
+    unpaused.goNoGo.scheduledJobsPaused = false;
+    expect(verifySoakQualification(unpaused).tierVerdict.failures)
+      .toContain("scheduled-jobs-not-paused");
+
+    const missing = baselineRecord() as { goNoGo: Record<string, unknown> };
+    delete missing.goNoGo.scheduledJobsPaused;
+    expect(verifySoakQualification(missing).tierVerdict.failures)
+      .toContain("scheduled-jobs-not-paused");
+
+    const stale = baselineRecord();
+    stale.goNoGo.recordedAt = "2026-12-30T23:29:59.000Z";
+    expect(verifySoakQualification(stale).tierVerdict.failures)
+      .toContain("go-no-go-stale");
+
+    const boundary = baselineRecord();
+    const earlySmoke = soak("2026-12-30T23:20:00.000Z", 60, 100);
+    boundary.previousTier.record.soak = earlySmoke;
+    boundary.previousTier.record.runReceipt = runReceipt(earlySmoke);
+    boundary.goNoGo.recordedAt = "2026-12-30T23:30:00.000Z";
+    expect(verifySoakQualification(boundary).qualified).toBe(true);
+
+    const backfilled = baselineRecord();
+    backfilled.reservation.recordedAt = "2026-12-31T00:00:01.000Z";
+    expect(verifySoakQualification(backfilled).tierVerdict.failures)
+      .toContain("reservation-not-recorded-before-run");
+
+    const unrecorded = baselineRecord() as { reservation: Record<string, unknown> };
+    delete unrecorded.reservation.recordedAt;
+    expect(verifySoakQualification(unrecorded).tierVerdict.failures)
+      .toContain("reservation-not-recorded-before-run");
+
+    const duringPrevious = baselineRecord();
+    duringPrevious.goNoGo.recordedAt = "2026-12-30T23:50:30.000Z";
+    expect(verifySoakQualification(duringPrevious).tierVerdict.failures)
+      .toContain("go-no-go-stale");
+
+    const outOfOrder = baselineRecord();
+    outOfOrder.reservation.recordedAt = "2026-12-30T23:59:30.000Z";
+    expect(verifySoakQualification(outOfOrder).tierVerdict.failures)
+      .toContain("go-no-go-stale");
   });
 
   test("rejects malformed records and wrong tier parameters", () => {
