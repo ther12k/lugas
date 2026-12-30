@@ -76,8 +76,9 @@ async function calls() {
   api.m({ id: 1 });
   // @ts-expect-error wrong nested param key
   item.notes({ id: "2" });
-  // @ts-expect-error required query argument
+  // S33: all-optional query schema — leaf callable with no argument
   item.get();
+  item.get({});
   // @ts-expect-error required headers
   item.post({ body: {} });
   // @ts-expect-error required body, even though each field is optional
