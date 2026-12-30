@@ -41,6 +41,19 @@ describe("llms.txt", () => {
     expect(content).toContain('"lugas/client"');
   });
 
+  test("canonical snippets are self-contained (imports defined)", () => {
+    expect(content).toContain('import { z } from "zod"');
+    expect(content).toContain("guard }");
+    expect(content).toContain("routeTree(client,");
+  });
+
+  test("package ships the AI surfaces agents read", () => {
+    const pkg = JSON.parse(readFileSync(resolve(import.meta.dir, "../../package.json"), "utf8"));
+    for (const f of ["llms.txt", "llms-full.txt", "skills", "docs/ai-agents.md", "AGENTS.md"]) {
+      expect(pkg.files).toContain(f);
+    }
+  });
+
   test("contains guard pattern", () => {
     expect(content).toContain("guard({");
     expect(content).toContain('"auth"');
@@ -58,7 +71,7 @@ describe("llms.txt", () => {
   });
 
   test("is under 5KB for bounded context consumption", () => {
-    expect(content.length).toBeLessThan(5_000);
+    expect(content.length).toBeLessThan(4_500);
   });
 
   test("lists agent surface tokens (unreleased labelled)", () => {

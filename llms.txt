@@ -15,7 +15,8 @@ ordered guards, wire-honest JSON response types, and a typed client.
 
 ```ts
 import { defineApp } from "lugas";
-import { route, json } from "lugas";
+import { route, json, guard } from "lugas";
+import { z } from "zod";
 
 const app = defineApp({
   routes: {
@@ -29,10 +30,11 @@ const app = defineApp({
 ## Canonical client API
 
 ```ts
-import { createClient } from "lugas/client";
+import { createClient, routeTree } from "lugas/client";
 
 const client = createClient<AppContract<typeof app>>({ baseUrl: "http://localhost:3000" });
-const result = await client.get("/users/:id", { params: { id: "42" } });
+const api = routeTree(client, { "/users/:id": ["get"] } as const);
+const result = await api.users({ id: "42" }).get();
 // result.ok === true → result.data is { id: string } (schema output)
 ```
 
@@ -79,49 +81,49 @@ See docs/diagnostics.md.
 
 ## Documentation
 
-- docs/agent-workflow.md — repository agent operating standard
-- docs/ai-agents.md — agent surfaces, LLM recipes
+- docs/agent-workflow.md
+- docs/ai-agents.md
 - docs/api-freeze.md
-- docs/api-reference.md — public API reference
-- docs/beta-compatibility-policy.md — pre-1.0 compatibility promises
-- docs/body-limits.md — body budget and server ceiling semantics
-- docs/choosing-lugas.md — framework comparison
-- docs/cli-security.md — CLI security posture
-- docs/client-error-semantics.md — client error/redaction policy
-- docs/client.md — typed client, per-status results
-- docs/compatibility.md — supported platforms
-- docs/compression.md — gzip/deflate, ETag/304
-- docs/cookies.md — cookie primitives, auth interop
-- docs/cors.md — fail-closed CORS policy
-- docs/design-principles.md — design constraints
-- docs/diagnostics.md — the LUGAS_* diagnostic code catalog
-- docs/drizzle.md — Drizzle service adapter
-- docs/evidence-guide.md — release evidence
-- docs/examples.md — runnable examples
-- docs/getting-started.md — install, first app, core walkthrough
-- docs/guards.md — ordered guards, enrichment, short-circuit
-- docs/logging.md — logging sink, request IDs
-- docs/manifest-v1.md — frozen static route manifest schema
-- docs/migrate-from-elysia.md — from Elysia
-- docs/migrate-from-raw-bun.md — from raw Bun
-- docs/openapi.md — OpenAPI 3.1 + Scalar
+- docs/api-reference.md
+- docs/beta-compatibility-policy.md
+- docs/body-limits.md
+- docs/choosing-lugas.md
+- docs/cli-security.md
+- docs/client-error-semantics.md
+- docs/client.md
+- docs/compatibility.md
+- docs/compression.md
+- docs/cookies.md
+- docs/cors.md
+- docs/design-principles.md
+- docs/diagnostics.md
+- docs/drizzle.md
+- docs/evidence-guide.md
+- docs/examples.md
+- docs/getting-started.md
+- docs/guards.md
+- docs/logging.md
+- docs/manifest-v1.md
+- docs/migrate-from-elysia.md
+- docs/migrate-from-raw-bun.md
+- docs/openapi.md
 - docs/operational-baseline.md
-- docs/performance-gates.md — perf budgets
+- docs/performance-gates.md
 - docs/production.md
-- docs/rate-limit.md — rateLimit() guard, app-owned store
-- docs/repository-layout.md — repository layout map
-- docs/responses.md — response helpers, RFC 9457 errors
-- docs/roadmap.md — shipped surface, stop-rule
-- docs/routing.md — paths, methods, modules
-- docs/services.md — services, init gate, shutdown
+- docs/rate-limit.md
+- docs/repository-layout.md
+- docs/responses.md
+- docs/roadmap.md
+- docs/routing.md
+- docs/services.md
 - docs/spa.md
-- docs/sse.md — sse() streaming helper
-- docs/telemetry.md — telemetry hooks, OTel recipe
-- docs/testing.md — createTestServer, bound client
-- docs/toolchain.md — verified toolchain versions
-- docs/uploads.md — form() multipart uploads
-- docs/validation.md — Standard Schema validation slots
+- docs/sse.md
+- docs/telemetry.md
+- docs/testing.md
+- docs/toolchain.md
+- docs/uploads.md
+- docs/validation.md
 - docs/version-alignment.md
-- docs/websockets.md — websocket() routes, close-1001
-- docs/wire-honest-types.md — Jsonify wire truth
-- examples/README.md — runnable example index
+- docs/websockets.md
+- docs/wire-honest-types.md
+- examples/README.md

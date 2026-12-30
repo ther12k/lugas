@@ -12,7 +12,7 @@ Lugas APIs are unusually readable for AI coding agents — not because of an int
 | OpenAPI 3.1 | The full operation surface: parameters, request bodies, responses, the shared ProblemDetails error component | `defineApp({ openapi })` → `GET /openapi.json` |
 | Scalar UI | Human-readable rendering of the same document (agents ignore it; teammates use it) | `defineApp({ openapi: { ui: true } })` → `/docs` |
 | Typed contract | Exact success/error payload shapes per status — the thing agents most often get wrong | `AppContract<typeof app>` in TypeScript |
-| `llms.txt` / `llms-full.txt` | The framework's own constraints and API, formatted for LLM context windows | repo root of any Lugas project |
+| `llms.txt` / `llms-full.txt` | The framework's own constraints and API, formatted for LLM context windows | repo root, and inside the published package (`node_modules/lugas/llms.txt`, `skills/lugas/SKILL.md`) |
 
 Practical pattern for agent-driven development: point the agent at `openapi.json` for shapes and at the [manifest](/lugas/manifest-v1/) for routing/guard facts, and let the [typed client](/lugas/client/) turn mistakes into compile errors instead of runtime surprises. Schema-bearing validators (Zod, Valibot with Standard JSON Schema) flow into the OpenAPI document; validators without a schema representation document presence only — the agent is never fed a guessed shape.
 
