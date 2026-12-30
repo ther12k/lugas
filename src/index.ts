@@ -8,6 +8,16 @@ export type { RouteConfig } from "./core/route";
 export { guard } from "./core/guard";
 export type { GuardConfig } from "./core/guard";
 export { csrfGuard, websocketOriginGuard } from "./core/origin-guard";
+export { createMemorySessionStore, createSessionManager } from "./core/session";
+export type {
+  AuthenticatedSession,
+  IssuedSession,
+  SessionConfig,
+  SessionGuardResult,
+  SessionManager,
+  SessionRecord,
+  SessionStore,
+} from "./core/session";
 export type { TrustedOriginsConfig } from "./core/origin-guard";
 export { bindServices } from "./core/bind-services";
 export type { ServiceBound } from "./core/bind-services";
