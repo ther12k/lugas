@@ -170,7 +170,7 @@ describe("generateClientTreeDescriptor()", () => {
       manifest([
         { method: "GET", path: "/health" },
         { method: "*", path: "/bare", kind: "native" },
-        { method: "GET", path: "/files/*" },
+        { method: "GET", path: "/files/*/meta" },
         { method: "GET", path: "/get" },
         { method: "GET", path: "/then/:id" },
         { method: "GET", path: "/x/:not-a-name" },
@@ -180,7 +180,7 @@ describe("generateClientTreeDescriptor()", () => {
     expect(generation.descriptor).toEqual({ "/health": ["get", "head"] });
     expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual([
       "* /bare",
-      "GET /files/*",
+      "GET /files/*/meta",
       "GET /get",
       "GET /then/:id",
       "TRACE /trace",
@@ -189,6 +189,21 @@ describe("generateClientTreeDescriptor()", () => {
     // Skipped identity is part of the checked bytes: adding one is drift.
     expect(generation.source).toContain("Skipped unrepresentable routes:");
     expect(generation.source).toContain("/bare");
+  });
+
+  test("final wildcard rows generate; non-final and embedded skip (#523)", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "GET", path: "/files/*" },
+        { method: "GET", path: "/a/*/b" },
+        { method: "GET", path: "/a/b*" },
+      ]),
+    );
+    expect(generation.descriptor).toEqual({ "/files/*": ["get", "head"] });
+    expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual([
+      "GET /a/*/b",
+      "GET /a/b*",
+    ]);
   });
 
   test("--strict fails on any skipped row in scope", () => {

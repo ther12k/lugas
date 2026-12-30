@@ -108,21 +108,24 @@ function parseManifest(manifestJson: string): readonly ManifestRoute[] {
 /** Mirror of the routeTree() construction rules for one concrete path. */
 function unrepresentableReason(path: string): string | undefined {
   if (!path.startsWith("/")) return "path does not start with '/'";
-  if (path.includes("*")) return "wildcard paths are not representable in routeTree";
   if (path.includes("//")) return "empty path segment";
   if (path !== "/" && path.endsWith("/")) return "trailing slash";
   const segments = path === "/" ? [] : path.slice(1).split("/");
   const names = new Set<string>();
   for (const [index, segment] of segments.entries()) {
-    if (segment.startsWith(":")) {
+    if (segment === "*") {
+      if (index !== segments.length - 1) return "wildcard must be the final segment";
+      if (names.has("*")) return "duplicate wildcard '*'";
+      names.add("*");
+    } else if (segment.startsWith(":")) {
       const name = segment.slice(1);
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return `invalid param token ':${name}'`;
       if (names.has(name)) return `duplicate param ':${name}'`;
       names.add(name);
     } else {
-      if (segment.includes(":")) return `malformed segment '${segment}'`; // #523 literal colon
+      if (segment.includes(":") || segment.includes("*")) return `malformed segment '${segment}'`; // #523 literal colon
       if (VERBS.has(segment)) return `reserved verb segment '${segment}'`;
-      if (segment === "then" && segments[index + 1]?.startsWith(":")) {
+      if (segment === "then" && (segments[index + 1]?.startsWith(":") || segments[index + 1] === "*")) {
         return "callable 'then' segment would make its parent thenable";
       }
     }
@@ -145,14 +148,14 @@ function assertNoParamSiblingConflicts(paths: readonly string[]): void {
     let node = root;
     const segments = path === "/" ? [] : path.slice(1).split("/");
     for (const segment of segments) {
-      if (segment.startsWith(":")) {
-        const name = segment.slice(1);
+      if (segment === "*" || segment.startsWith(":")) {
+        const name = segment === "*" ? "*" : segment.slice(1);
         if (node.param === undefined) {
           node.param = { name, path, child: { statics: new Map() } };
         }
         if (node.param.name !== name) {
           fail(
-            `conflicting param siblings ':${node.param.name}' (${node.param.path}) and ':${name}' (${path}); select a compatible subset with --only or use the explicit client`,
+            `conflicting param siblings '${node.param.name === "*" ? "*" : `:${node.param.name}`}' (${node.param.path}) and '${name === "*" ? "*" : `:${name}`}' (${path}); select a compatible subset with --only or use the explicit client`,
           );
         }
         node = node.param.child;

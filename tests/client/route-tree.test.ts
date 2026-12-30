@@ -41,6 +41,29 @@ describe("routeTree() dispatch", () => {
     ]);
   });
 
+  test("wildcard leaf binds string and array values like the canonical client (#523)", async () => {
+    type API = {
+      "/files/*": { GET: { responses: TypedResponse<200, { url: string }> } };
+      "/files/recent": { GET: API["/files/*"]["GET"] };
+    };
+    const client = createClient<API>({
+      baseUrl: "https://tree.test",
+      fetch: (async (input) => Response.json({ url: String(input) })) as typeof fetch,
+    });
+    const api = routeTree(client, { "/files/*": ["get"], "/files/recent": ["get"] });
+    expect(typeof api.files).toBe("function");
+    expect(Object.keys(api.files)).toEqual(["recent"]);
+    expect((await api.files({ "*": "a/b c" }).get()).data?.url).toBe("https://tree.test/files/a/b%20c");
+    expect((await api.files({ "*": ["a", "b c"] }).get()).data?.url).toBe("https://tree.test/files/a/b%20c");
+    expect((await api.files.recent.get()).data?.url).toBe("https://tree.test/files/recent");
+    expect(() => Reflect.apply(api.files, undefined, [{}])).toThrow(
+      "routeTree(): expected a string or string array for wildcard '*'",
+    );
+    expect(() => Reflect.apply(api.files, undefined, [{ "*": 42 }])).toThrow(
+      "routeTree(): expected a string or string array for wildcard '*'",
+    );
+  });
+
   test("a supported but unlisted verb is absent from the terminal node", () => {
     const { client } = recordingClient();
     const api = routeTree(client, { "/m/:id": ["get"] });
@@ -159,7 +182,10 @@ describe("routeTree() construction validation", () => {
     ["symbol key", { [Symbol("path")]: ["get"] }, "path must start with '/'"],
     ["getter path", { get "/plain"() { throw new Error("must not run"); } }, 'path "/plain" must be an enumerable data property'],
     ["relative path", { plain: ["get"] }, `path must start with '/': "plain"`],
-    ["wildcard", { "/files/*": ["get"] }, 'wildcard not supported in path "/files/*"'],
+    ["non-final wildcard", { "/files/*/meta": ["get"] }, 'wildcard must be the final segment in path "/files/*/meta"'],
+    ["embedded wildcard", { "/files/a*": ["get"] }, "malformed segment 'a*' in path \"/files/a*\""],
+    ["callable then wildcard", { "/then/*": ["get"] }, `callable segment 'then' is not supported in path "/then/*"`],
+    ["wildcard param conflict", { "/a/*": ["get"], "/a/:id": ["get"] }, `conflicting param siblings '*' and ':id' in path "/a/:id"`],
     ["empty segment", { "/a//b": ["get"] }, 'empty segment in path "/a//b"'],
     ["trailing slash", { "/a/": ["get"] }, 'trailing slash in path "/a/"'],
     ["reserved segment", { "/a/get": ["post"] }, `reserved segment 'get' in path "/a/get"`],
