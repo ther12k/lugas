@@ -202,3 +202,45 @@ describe("generate-agent-docs --check", () => {
     expect(readFileSync(stale, "utf8")).toBe("stale\n");
   });
 });
+
+/**
+ * S34: same compile-tested contract for skills/lugas/SKILL.md — its
+ * single ```ts recipe fence matches, verbatim, the fixture under
+ * tests/docs/fixtures/skill/ that root typecheck compiles. The skill
+ * an agent loads must not teach code that does not compile.
+ */
+describe("SKILL.md recipe fixture", () => {
+  const skill = readFileSync(resolve(import.meta.dir, "../../skills/lugas/SKILL.md"), "utf8");
+  const fences: string[] = [];
+  let inFence = false;
+  let lang = "";
+  let buffer: string[] = [];
+  for (const line of skill.split("\n")) {
+    if (!inFence && line.trimStart().startsWith("```")) {
+      inFence = true;
+      lang = line.trim().slice(3).trim();
+      buffer = [];
+      continue;
+    }
+    if (inFence && line.trim() === "```") {
+      inFence = false;
+      if (lang === "ts") fences.push(buffer.join("\n"));
+      continue;
+    }
+    if (inFence) buffer.push(line);
+  }
+
+  test("SKILL.md has exactly one ts fence, none unclosed", () => {
+    expect(inFence).toBe(false);
+    expect(fences.length).toBe(1);
+  });
+
+  test("recipe fence matches skill/recipe.ts verbatim", () => {
+    const source = readFileSync(resolve(import.meta.dir, "fixtures", "skill/recipe.ts"), "utf8").replace(/\n$/, "");
+    expect(fences[0]).toBe(source);
+  });
+
+  test("SKILL.md stays lean for bounded context consumption", () => {
+    expect(skill.length).toBeLessThan(3_600);
+  });
+});
