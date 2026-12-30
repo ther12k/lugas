@@ -303,3 +303,7 @@ export function routeTree<API, const D extends Descriptor>(
   // Keep the assertions here, where the runtime and type representations meet.
   return materialize(client as unknown as Dispatch, buildTree(descriptor)) as RouteTree<API, D>;
 }
+export type __S37Probe = ConflictingPaths<"/notes" | "/notes/:id" | "/health" | "/">;
+type __ProbeKind = [__S37Probe] extends [never] ? "never" : [__S37Probe] extends [string] ? "stringish" : "other";
+const __s37Probe: __ProbeKind = "REVEAL";
+void __s37Probe;
