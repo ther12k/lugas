@@ -152,7 +152,7 @@ export const app = defineApp({
       GET: route({
         before: [sessions.guard()],
         handler: (ctx) => {
-          const messages = channels.get(ctx.params.channel);
+          const messages = channels.get(ctx.params.channel ?? "");
           if (!messages) return problem(404, { title: "No such channel", status: 404 });
           return json(200, { messages });
         },
@@ -160,15 +160,15 @@ export const app = defineApp({
       POST: route({
         before: [csrf, sessions.guard()],
         handler: async (ctx) => {
-          const messages = channels.get(ctx.params.channel);
+          const messages = channels.get(ctx.params.channel ?? "");
           if (!messages) return problem(404, { title: "No such channel", status: 404 });
           const body = await readJson(ctx.request);
           const text = String(body["text"] ?? "").trim();
           if (!text) return problem(422, { title: "text required", status: 422 });
           const message: Message = {
             id: nextMessageId++,
-            channel: ctx.params.channel,
-            userId: ctx.session.data.userId,
+            channel: ctx.params.channel ?? "",
+            userId: ctx.session?.data.userId ?? "",
             text,
             at: Date.now(),
           };
