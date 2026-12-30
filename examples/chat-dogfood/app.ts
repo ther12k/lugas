@@ -38,6 +38,10 @@ const csrf = csrfGuard({ trustedOrigins: [ORIGIN] });
 const credentials = new Map<string, PasskeyCredential & { userId: string }>();
 type Message = { id: number; channel: string; userId: string; text: string; at: number };
 const channels = new Map<string, Message[]>([["general", []]]);
+const members = new Map<string, Set<string>>([["general", new Set()]]);
+// Open signup claims an unused userId by design (account creation).
+// Set CHAT_INVITE_CODE to gate registration behind an invite.
+const INVITE_CODE = process.env.CHAT_INVITE_CODE;
 const subscribers = new Set<{ channel: string; send: (message: Message) => void }>();
 let nextMessageId = 1;
 
@@ -58,6 +62,9 @@ export const app = defineApp({
           const body = await readJson(ctx.request);
           const userId = String(body["userId"] ?? "");
           if (!userId) return problem(422, { title: "userId required", status: 422 });
+          if (INVITE_CODE && body["inviteCode"] !== INVITE_CODE) {
+            return problem(403, { title: "Valid invite code required", status: 403 });
+          }
           const { options, challenge } = await passkeys.registrationOptions({
             userId,
             userName: userId,
@@ -86,6 +93,7 @@ export const app = defineApp({
             expectedChallenge: String(body["challenge"] ?? ""),
           });
           credentials.set(credential.credentialId, { ...credential, userId });
+          members.get("general")?.add(userId);
           const issued = await sessions.issue({ userId });
           return new Response(JSON.stringify({ ok: true }), {
             status: 201,
@@ -117,6 +125,7 @@ export const app = defineApp({
             credential,
           });
           credentials.set(credential.credentialId, { ...credential, counter });
+          members.get("general")?.add(credential.userId);
           const issued = await sessions.issue({ userId: credential.userId });
           return new Response(JSON.stringify({ ok: true }), {
             status: 200,
@@ -150,7 +159,11 @@ export const app = defineApp({
           if (!/^[a-z0-9-]{1,64}$/.test(name)) {
             return problem(422, { title: "Invalid channel name", status: 422 });
           }
-          if (!channels.has(name)) channels.set(name, []);
+          if (!channels.has(name)) {
+            channels.set(name, []);
+            members.set(name, new Set());
+          }
+          members.get(name)?.add(ctx.session?.data.userId ?? "");
           return json(201, { channel: name });
         },
       }),
@@ -161,6 +174,9 @@ export const app = defineApp({
         handler: (ctx) => {
           const messages = channels.get(ctx.params.channel ?? "");
           if (!messages) return problem(404, { title: "No such channel", status: 404 });
+          if (!members.get(ctx.params.channel ?? "")?.has(ctx.session?.data.userId ?? "")) {
+            return problem(403, { title: "Not a channel member", status: 403 });
+          }
           return json(200, { messages });
         },
       }),
@@ -169,6 +185,9 @@ export const app = defineApp({
         handler: async (ctx) => {
           const messages = channels.get(ctx.params.channel ?? "");
           if (!messages) return problem(404, { title: "No such channel", status: 404 });
+          if (!members.get(ctx.params.channel ?? "")?.has(ctx.session?.data.userId ?? "")) {
+            return problem(403, { title: "Not a channel member", status: 403 });
+          }
           const body = await readJson(ctx.request);
           const text = String(body["text"] ?? "").trim();
           if (!text) return problem(422, { title: "text required", status: 422 });
@@ -187,6 +206,17 @@ export const app = defineApp({
         },
       }),
     },
+    "/channels/:channel/join": {
+      POST: route({
+        before: [csrf, sessions.guard()],
+        handler: (ctx) => {
+          const channel = ctx.params.channel ?? "";
+          if (!channels.has(channel)) return problem(404, { title: "No such channel", status: 404 });
+          members.get(channel)?.add(ctx.session?.data.userId ?? "");
+          return json(200, { channel, joined: true });
+        },
+      }),
+    },
     "/events": {
       GET: route({
         before: [sessions.guard()],
@@ -194,6 +224,9 @@ export const app = defineApp({
           const channel = new URL(ctx.request.url).searchParams.get("channel") ?? "";
           const messages = channels.get(channel);
           if (!messages) return problem(404, { title: "No such channel", status: 404 });
+          if (!members.get(channel)?.has(ctx.session?.data.userId ?? "")) {
+            return problem(403, { title: "Not a channel member", status: 403 });
+          }
           const lastEventId = Number(ctx.request.headers.get("last-event-id") ?? 0);
           return sse({
             heartbeatMs: 15_000,
