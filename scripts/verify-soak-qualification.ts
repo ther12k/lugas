@@ -40,6 +40,25 @@ const MAX_PROCESS_GAP_SECONDS = 60;
  */
 const MAX_GO_NO_GO_AGE_MS = 30 * 60_000;
 const PATHS = ["/health", "/ready", "/json", "/missing", "/echo"] as const;
+/**
+ * The harness dispatch cycle (`MIX` in scripts/soak-baseline.ts): each
+ * dispatched request takes the next slot, so the per-path attempt counts
+ * are a deterministic function of the attempted total, not a proportion
+ * the record may choose. A record that skips the POST /echo or /json
+ * work by skewing the mix is not the tier workload.
+ */
+const MIX = [
+  "/health", "/json", "/ready", "/json", "/missing",
+  "/json", "/health", "/echo", "/ready", "/json",
+] as const;
+
+function expectedAttempts(path: string, attempted: number): number {
+  const cycles = Math.floor(attempted / MIX.length);
+  const remainder = attempted % MIX.length;
+  let count = cycles * MIX.filter((slot) => slot === path).length;
+  for (let i = 0; i < remainder; i += 1) if (MIX[i] === path) count += 1;
+  return count;
+}
 
 export type QualificationVerdict = {
   tier: SoakTier | null;
@@ -62,8 +81,17 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/**
+ * Record timestamps are ISO-8601 with an explicit offset (`Z` or
+ * `+hh:mm`), as emitted by `Date.toISOString()`. Anything else is not
+ * evidence: `Date.parse` also accepts locale strings and offset-less
+ * times, whose meaning depends on the verifier host's timezone, so a
+ * chronology check could pass or fail on where the audit runs.
+ */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function parseTime(value: unknown): number | null {
-  if (!isNonEmptyString(value)) return null;
+  if (!isNonEmptyString(value) || !ISO_TIME.test(value)) return null;
   const ms = Date.parse(value);
   return Number.isNaN(ms) ? null : ms;
 }
@@ -158,6 +186,11 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
     requests.networkErrors, requests.unexpectedStatuses,
     ...Object.values(statuses), ...PATHS.map((path) => attemptsByPath[path]),
   ];
+  if (Number.isSafeInteger(requests.attempted) && (requests.attempted as number) > 0
+    && PATHS.some((path) => attemptsByPath[path]
+      !== expectedAttempts(path, requests.attempted as number))) {
+    failures.push("workload-mix-inconsistent");
+  }
   if (Object.keys(statuses).sort().join(",") !== "200,404"
     || Object.keys(attemptsByPath).sort().join(",") !== [...PATHS].sort().join(",")
     || counterValues.some((value) => !Number.isSafeInteger(value) || (value as number) < 0)) {
@@ -344,7 +377,7 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     if (!isNum(goNoGo.ambientLoad) || goNoGo.ambientLoad < 0) {
       failures.push("ambient-load-not-recorded");
     }
-    if (!Array.isArray(goNoGo.processes)
+    if (!Array.isArray(goNoGo.processes) || goNoGo.processes.length === 0
       || goNoGo.processes.some((entry) => !isNonEmptyString(entry))) {
       failures.push("ambient-processes-not-recorded");
     }

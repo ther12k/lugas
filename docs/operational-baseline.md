@@ -168,7 +168,10 @@ qualification record as `previousTier.record`, and full-window
 the claimed `verdicts: { measurement, tier }` (both required). The verifier
 recomputes both verdicts fail-closed: actual elapsed duration and workload
 counter consistency (samples, attempted, expected, statuses and per-path
-counts must agree), tier concurrency/error/p99/RSS/drain bounds, all five
+counts must agree, and the per-path counts must equal the harness's
+deterministic ten-request dispatch cycle for the attempted total — the
+mix is not a proportion the record may choose), tier
+concurrency/error/p99/RSS/drain bounds, all five
 paths, reservation coverage (the reservation itself recorded before the run
 started), a fresh pre-tier go/no-go recorded after the reservation and
 after the previous tier's recorded finish, no more than 30 minutes
@@ -184,7 +187,11 @@ is the authority for reservation coverage, declared coverage and
 prerequisite non-overlap, and Baseline/RC process samples
 carry per-process CPU activity plus short-lived exited processes through a
 recorded `captureEnd` covering readiness, settling and drain. The verifier
-checks that this evidence is complete and internally consistent; attributing
+checks that this evidence is complete and internally consistent. Every
+record timestamp must be ISO-8601 with an explicit offset (`Z` or
+`+hh:mm`): offset-less or locale timestamps are rejected, because their
+meaning depends on the auditing host's timezone. The go/no-go must name
+at least one already-running process. Attributing
 recorded activity as competing or ambient remains the reviewer's judgement,
 recorded in `disturbances`/`unexplainedActivity`. It exits non-zero unless
 the tier is qualified. It defines no load-average cutoff; ambient load is
