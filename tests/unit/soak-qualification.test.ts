@@ -249,7 +249,7 @@ describe("soak qualification verifier", () => {
     expect(verdict.measurement.failures).toContain("shutdown-drain");
 
     const extraKey = baselineRecord();
-    extraKey.soak.requests.statuses = { "200": 900, "404": 100, "500": 0 };
+    extraKey.soak.requests.statuses = { "200": 900, "404": 100, "500": 0 } as never;
     extraKey.verdicts = { measurement: "fail", tier: "not-qualified" };
     expect(verifySoakQualification(extraKey).measurement.failures)
       .toContain("workload-counters-malformed");
