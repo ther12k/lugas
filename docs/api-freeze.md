@@ -137,13 +137,14 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | --- | --- |
 | Value | `CLIENT_DECODE_ERROR_CODE`, `CLIENT_HTTP_METHODS`, `ClientDecodeError`, `ClientPathError`, `ClientQueryError`, `ClientRequestError` |
 | Value | `appendQuery`, `buildRequestInit`, `createClient`, `formBody`, `interpolatePath`, `joinUrl` |
-| Value | `normalizeBaseUrl`, `parseResponse`, `routeTree`, `serializeQuery`, `subscribeSse` |
+| Value | `normalizeBaseUrl`, `parseResponse`, `routeTree`, `serializeQuery`, `subscribeSse`, `uploadFile` |
 | Type-only | `BuildRequestOptions`, `BuiltRequest`, `ClientCallResult`, `ClientConfig`, `ClientCredentials`, `ClientDefaultHeaders` |
 | Type-only | `ClientFailure`, `ClientFetch`, `ClientHeadersProvider`, `ClientPathErrorCode`, `ClientPathParamValue`, `ClientPathParams` |
 | Type-only | `ClientQueryInput`, `ClientQueryValue`, `ClientRequestErrorCode`, `ClientResult`, `ClientResultForOutcome`, `ClientSuccess` |
 | Type-only | `ClientWildcardValue`, `FormBodyInput`, `FormBodyValue`, `FormBodyValues`, `LugasClient`, `MethodBodyInput` |
 | Type-only | `MethodCallInput`, `MethodHeadersInput`, `MethodParamsInput`, `MethodPlatformInit`, `MethodQueryInput`, `NormalizedBaseUrl` |
-| Type-only | `RouteTree`, `SseClientEvent`, `SseSubscribeOptions`, `SseSubscription`, `StatusBranch` |
+| Type-only | `RouteTree`, `SseClientEvent`, `SseSubscribeOptions`, `SseSubscription`, `StatusBranch`, `UploadOptions` |
+| Type-only | `UploadProgress`, `UploadResult`, `UploadTransport` |
 
 ### `./client/bun`
 

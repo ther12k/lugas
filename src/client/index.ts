@@ -67,3 +67,6 @@ export type {
 
 export { subscribeSse } from "./sse";
 export type { SseClientEvent, SseSubscribeOptions, SseSubscription } from "./sse";
+
+export { uploadFile } from "./upload";
+export type { UploadOptions, UploadProgress, UploadResult, UploadTransport } from "./upload";

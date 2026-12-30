@@ -284,7 +284,8 @@
         "parseResponse",
         "routeTree",
         "serializeQuery",
-        "subscribeSse"
+        "subscribeSse",
+        "uploadFile"
       ],
       "types": [
         "BuildRequestOptions",
@@ -321,7 +322,11 @@
         "SseClientEvent",
         "SseSubscribeOptions",
         "SseSubscription",
-        "StatusBranch"
+        "StatusBranch",
+        "UploadOptions",
+        "UploadProgress",
+        "UploadResult",
+        "UploadTransport"
       ]
     },
     "./client/bun": {
