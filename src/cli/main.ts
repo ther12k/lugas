@@ -47,6 +47,9 @@ client-tree options:
   --check <file>             Fail if <file> differs from a fresh generation
   --strict                   Fail if any selected route is unrepresentable
                              instead of skipping it with a report
+  --no-derived-head          Emit explicit method rows only, without the
+                             derived HEAD-from-GET leaf (for contracts whose
+                             type-level HEAD/ALL entries block the fallback)
 `;
 
 type CliArgs = {
@@ -57,6 +60,7 @@ type CliArgs = {
   out?: string;
   check?: string;
   strict: boolean;
+  noDerivedHead: boolean;
 };
 
 class UsageError extends Error {}
@@ -76,7 +80,7 @@ function flagValue(argv: string[], index: number, flag: string): { value: string
 }
 
 function parseArgs(argv: string[]): CliArgs {
-  const args: CliArgs = { command: "help", only: [], strict: false };
+  const args: CliArgs = { command: "help", only: [], strict: false, noDerivedHead: false };
   const pendingUnknown: string[] = [];
   let i = 0;
   while (i < argv.length) {
@@ -129,6 +133,11 @@ function parseArgs(argv: string[]): CliArgs {
       i++;
       continue;
     }
+    if (arg === "--no-derived-head") {
+      args.noDerivedHead = true;
+      i++;
+      continue;
+    }
     if (!arg.startsWith("--") && args.command !== "help" && args.entry === undefined) {
       args.entry = arg;
       i++;
@@ -146,8 +155,8 @@ function parseArgs(argv: string[]): CliArgs {
   if (args.command === "client-tree" && pendingUnknown.length > 0) {
     throw new UsageError(`unknown argument '${pendingUnknown[0]}'`);
   }
-  if (args.command !== "client-tree" && (args.only.length > 0 || args.out !== undefined || args.check !== undefined || args.strict)) {
-    throw new UsageError("--only/--out/--check/--strict belong to the client-tree command");
+  if (args.command !== "client-tree" && (args.only.length > 0 || args.out !== undefined || args.check !== undefined || args.strict || args.noDerivedHead)) {
+    throw new UsageError("--only/--out/--check/--strict/--no-derived-head belong to the client-tree command");
   }
   if (args.out !== undefined && args.check !== undefined) {
     throw new UsageError("--out and --check are mutually exclusive");
@@ -226,6 +235,7 @@ async function runClientTree(args: CliArgs, manifestJson: string): Promise<numbe
     generation = generateClientTreeDescriptor(manifestJson, {
       only: args.only.length > 0 ? args.only : undefined,
       strict: args.strict,
+      deriveHead: !args.noDerivedHead,
     });
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : String(error)}`);
@@ -246,7 +256,7 @@ async function runClientTree(args: CliArgs, manifestJson: string): Promise<numbe
       // Tolerate CRLF checkouts (Windows autocrlf): line endings are not drift.
       if (existing.replaceAll("\r\n", "\n") !== generation.source) {
         console.error(
-          `error: client-tree: ${args.check} is stale; regenerate with the same --only/--strict flags and --out ${args.check}`,
+          `error: client-tree: ${args.check} is stale; regenerate with the same --only/--strict/--no-derived-head flags and --out ${args.check}`,
         );
         return 1;
       }

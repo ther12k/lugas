@@ -180,3 +180,22 @@ that case, or select fewer paths.
 - Client correctness mismatches in #523 (wildcard, literal colon, HEAD)
   are orthogonal: generation mirrors today's `routeTree()` rules and must
   be updated with them, not ahead of them.
+
+## Amendment (2026-12-30): derived HEAD-from-GET leaf
+
+#523 landed the HEAD-from-GET rule in the canonical client and in
+`routeTree()` descriptor validation, but the generator still emitted only
+explicit manifest rows, so a generated descriptor under-represented every
+GET path (no `head` leaf where a hand descriptor may list one). Per the
+consequence above — generation mirrors `routeTree()` rules and is updated
+with them — the generator now derives `head` for each representable
+explicit GET row. This is not verb guessing: the derivation is the
+documented server behavior, an explicit HEAD row dedupes, and any-method
+rows remain unexpanded. Known boundary: manifest v1 cannot see type-level
+`never`/optional `HEAD`/`ALL` entries beside a usable GET, where descriptor
+validation conservatively blocks the fallback, so `--no-derived-head`
+preserves explicit-only generation for those contracts (mode recorded in
+the generated header; `--check` must use the same flag), keeping the
+previously valid generated `get` leaf instead of forcing a hand descriptor.
+Evidence:
+`docs/reports/issues/524-head-fallback.md`.
