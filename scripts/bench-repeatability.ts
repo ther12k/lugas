@@ -827,11 +827,28 @@ async function measure(
   }
 }
 
+/**
+ * Bun/Node os.cpus()[0].model is the literal "unknown" on linux/arm64
+ * (observed Oracle Neoverse-N1, Bun 1.4.0, session-20261230-1), which is
+ * truthy and used to shadow the lscpu fallback, so a real baseline host
+ * could never hostMatch. Treat blank/"unknown" as missing and fall back to
+ * lscpu "Model name"; if both fail return "" so host matching fails closed.
+ */
+export function resolveCpuModel(fromOs: string | undefined, lscpuOutput: string | undefined): string {
+  const osModel = fromOs?.trim() ?? "";
+  if (osModel !== "" && osModel.toLowerCase() !== "unknown") return osModel;
+  for (const line of (lscpuOutput ?? "").split("\n")) {
+    const match = /^Model name:\s*(.+?)\s*$/.exec(line);
+    if (match && match[1]!.toLowerCase() !== "unknown") return match[1]!;
+  }
+  return "";
+}
+
 function cpuModel(): string {
-  const fromOs = cpus()[0]?.model?.trim();
-  if (fromOs) return fromOs;
+  const fromOs = cpus()[0]?.model;
+  if (resolveCpuModel(fromOs, undefined) !== "") return resolveCpuModel(fromOs, undefined);
   try {
-    return execSync("lscpu | grep 'Model name' | head -1", { encoding: "utf8" }).split(":").pop()?.trim() ?? "";
+    return resolveCpuModel(fromOs, execSync("lscpu", { encoding: "utf8" }));
   } catch {
     return "";
   }

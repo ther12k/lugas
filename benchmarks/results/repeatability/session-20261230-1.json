@@ -1,0 +1,1452 @@
+{
+  "schemaVersion": 2,
+  "kind": "lugas-repeatability-session",
+  "sessionId": "session-20261230-1",
+  "date": "2026-12-30",
+  "protocol": "equivalent-routes-v3 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation",
+  "config": {
+    "runs": 5,
+    "durationMs": 2000,
+    "concurrency": 8
+  },
+  "env": {
+    "bunVersion": "1.4.0",
+    "commit": "d63d3768be5e1afc519e70d3327b363f5453cbb7",
+    "worktreeClean": true,
+    "cpuModel": "unknown",
+    "platform": "linux",
+    "arch": "arm64",
+    "vcpus": 2,
+    "loadAverageBefore": [
+      0.15,
+      0.06,
+      0.07
+    ],
+    "loadAverageAfter": [
+      1.56,
+      0.73,
+      0.33
+    ],
+    "rssBytesBefore": 36556800,
+    "rssBytesAfter": 84729856,
+    "timestamp": "2026-12-30T14:06:01.055Z"
+  },
+  "runOrder": [
+    {
+      "scenario": "plain-static",
+      "run": 1,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "run": 1,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "run": 1,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "run": 1,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "run": 1,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "run": 1,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "run": 1,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-static",
+      "run": 2,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "run": 2,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "run": 2,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "run": 2,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "run": 2,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "run": 2,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "run": 2,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-static",
+      "run": 3,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "run": 3,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "run": 3,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "run": 3,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "run": 3,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "run": 3,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "run": 3,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-static",
+      "run": 4,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "run": 4,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "run": 4,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "run": 4,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "run": 4,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "run": 4,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "run": 4,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-static",
+      "run": 5,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "run": 5,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "run": 5,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "run": 5,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "run": 5,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "run": 5,
+      "order": [
+        "raw-bun",
+        "lugas"
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "run": 5,
+      "order": [
+        "lugas",
+        "raw-bun"
+      ]
+    }
+  ],
+  "results": [
+    {
+      "scenario": "plain-static",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 25340,
+          "p50us": 250,
+          "p95us": 530,
+          "p99us": 796,
+          "total": 50679,
+          "errors": 0,
+          "rssBytes": 66256896,
+          "cpuUserMicros": 1023454,
+          "cpuSystemMicros": 1714422
+        },
+        {
+          "run": 2,
+          "rps": 24583,
+          "p50us": 261,
+          "p95us": 544,
+          "p99us": 846,
+          "total": 49166,
+          "errors": 0,
+          "rssBytes": 81403904,
+          "cpuUserMicros": 1057569,
+          "cpuSystemMicros": 1645786
+        },
+        {
+          "run": 3,
+          "rps": 22914,
+          "p50us": 266,
+          "p95us": 606,
+          "p99us": 1098,
+          "total": 45827,
+          "errors": 0,
+          "rssBytes": 83599360,
+          "cpuUserMicros": 965548,
+          "cpuSystemMicros": 1581945
+        },
+        {
+          "run": 4,
+          "rps": 23182,
+          "p50us": 265,
+          "p95us": 593,
+          "p99us": 1090,
+          "total": 46363,
+          "errors": 0,
+          "rssBytes": 83771392,
+          "cpuUserMicros": 865277,
+          "cpuSystemMicros": 1703656
+        },
+        {
+          "run": 5,
+          "rps": 21844,
+          "p50us": 288,
+          "p95us": 657,
+          "p99us": 1179,
+          "total": 43687,
+          "errors": 0,
+          "rssBytes": 84004864,
+          "cpuUserMicros": 964067,
+          "cpuSystemMicros": 1530306
+        }
+      ]
+    },
+    {
+      "scenario": "plain-static",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 24096,
+          "p50us": 255,
+          "p95us": 560,
+          "p99us": 948,
+          "total": 48191,
+          "errors": 0,
+          "rssBytes": 65339392,
+          "cpuUserMicros": 967610,
+          "cpuSystemMicros": 1687051
+        },
+        {
+          "run": 2,
+          "rps": 25076,
+          "p50us": 257,
+          "p95us": 530,
+          "p99us": 780,
+          "total": 50151,
+          "errors": 0,
+          "rssBytes": 83824640,
+          "cpuUserMicros": 1093734,
+          "cpuSystemMicros": 1636013
+        },
+        {
+          "run": 3,
+          "rps": 24358,
+          "p50us": 260,
+          "p95us": 550,
+          "p99us": 910,
+          "total": 48716,
+          "errors": 0,
+          "rssBytes": 83144704,
+          "cpuUserMicros": 1048529,
+          "cpuSystemMicros": 1626113
+        },
+        {
+          "run": 4,
+          "rps": 24210,
+          "p50us": 260,
+          "p95us": 561,
+          "p99us": 942,
+          "total": 48419,
+          "errors": 0,
+          "rssBytes": 84860928,
+          "cpuUserMicros": 1004982,
+          "cpuSystemMicros": 1681792
+        },
+        {
+          "run": 5,
+          "rps": 20791,
+          "p50us": 294,
+          "p95us": 659,
+          "p99us": 1655,
+          "total": 41581,
+          "errors": 0,
+          "rssBytes": 82993152,
+          "cpuUserMicros": 901422,
+          "cpuSystemMicros": 1475617
+        }
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 18899,
+          "p50us": 347,
+          "p95us": 702,
+          "p99us": 1152,
+          "total": 37797,
+          "errors": 0,
+          "rssBytes": 67493888,
+          "cpuUserMicros": 1086276,
+          "cpuSystemMicros": 1335532
+        },
+        {
+          "run": 2,
+          "rps": 17634,
+          "p50us": 351,
+          "p95us": 784,
+          "p99us": 1447,
+          "total": 35268,
+          "errors": 0,
+          "rssBytes": 83435520,
+          "cpuUserMicros": 974251,
+          "cpuSystemMicros": 1367021
+        },
+        {
+          "run": 3,
+          "rps": 18097,
+          "p50us": 345,
+          "p95us": 735,
+          "p99us": 1264,
+          "total": 36193,
+          "errors": 0,
+          "rssBytes": 83542016,
+          "cpuUserMicros": 1004313,
+          "cpuSystemMicros": 1400544
+        },
+        {
+          "run": 4,
+          "rps": 18181,
+          "p50us": 341,
+          "p95us": 746,
+          "p99us": 1250,
+          "total": 36361,
+          "errors": 0,
+          "rssBytes": 84566016,
+          "cpuUserMicros": 991639,
+          "cpuSystemMicros": 1404645
+        },
+        {
+          "run": 5,
+          "rps": 18266,
+          "p50us": 341,
+          "p95us": 737,
+          "p99us": 1254,
+          "total": 36531,
+          "errors": 0,
+          "rssBytes": 84213760,
+          "cpuUserMicros": 980991,
+          "cpuSystemMicros": 1438520
+        }
+      ]
+    },
+    {
+      "scenario": "plain-json",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 19379,
+          "p50us": 336,
+          "p95us": 680,
+          "p99us": 1034,
+          "total": 38757,
+          "errors": 0,
+          "rssBytes": 65224704,
+          "cpuUserMicros": 1184072,
+          "cpuSystemMicros": 1313400
+        },
+        {
+          "run": 2,
+          "rps": 18850,
+          "p50us": 331,
+          "p95us": 707,
+          "p99us": 1214,
+          "total": 37700,
+          "errors": 0,
+          "rssBytes": 84037632,
+          "cpuUserMicros": 1068298,
+          "cpuSystemMicros": 1413228
+        },
+        {
+          "run": 3,
+          "rps": 18003,
+          "p50us": 339,
+          "p95us": 759,
+          "p99us": 1457,
+          "total": 36005,
+          "errors": 0,
+          "rssBytes": 83361792,
+          "cpuUserMicros": 964070,
+          "cpuSystemMicros": 1435909
+        },
+        {
+          "run": 4,
+          "rps": 18538,
+          "p50us": 340,
+          "p95us": 728,
+          "p99us": 1065,
+          "total": 37075,
+          "errors": 0,
+          "rssBytes": 84566016,
+          "cpuUserMicros": 952568,
+          "cpuSystemMicros": 1508834
+        },
+        {
+          "run": 5,
+          "rps": 18993,
+          "p50us": 335,
+          "p95us": 706,
+          "p99us": 1019,
+          "total": 37985,
+          "errors": 0,
+          "rssBytes": 84385792,
+          "cpuUserMicros": 1127351,
+          "cpuSystemMicros": 1384639
+        }
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 19134,
+          "p50us": 341,
+          "p95us": 695,
+          "p99us": 1097,
+          "total": 38268,
+          "errors": 0,
+          "rssBytes": 65044480,
+          "cpuUserMicros": 1041103,
+          "cpuSystemMicros": 1405269
+        },
+        {
+          "run": 2,
+          "rps": 18728,
+          "p50us": 332,
+          "p95us": 709,
+          "p99us": 1156,
+          "total": 37455,
+          "errors": 0,
+          "rssBytes": 83644416,
+          "cpuUserMicros": 1046586,
+          "cpuSystemMicros": 1401519
+        },
+        {
+          "run": 3,
+          "rps": 19465,
+          "p50us": 327,
+          "p95us": 684,
+          "p99us": 989,
+          "total": 38929,
+          "errors": 0,
+          "rssBytes": 84185088,
+          "cpuUserMicros": 1056980,
+          "cpuSystemMicros": 1455840
+        },
+        {
+          "run": 4,
+          "rps": 17449,
+          "p50us": 345,
+          "p95us": 805,
+          "p99us": 1769,
+          "total": 34898,
+          "errors": 0,
+          "rssBytes": 84733952,
+          "cpuUserMicros": 967916,
+          "cpuSystemMicros": 1340285
+        },
+        {
+          "run": 5,
+          "rps": 18275,
+          "p50us": 340,
+          "p95us": 729,
+          "p99us": 1236,
+          "total": 36550,
+          "errors": 0,
+          "rssBytes": 84627456,
+          "cpuUserMicros": 1098488,
+          "cpuSystemMicros": 1344140
+        }
+      ]
+    },
+    {
+      "scenario": "plain-async",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 18972,
+          "p50us": 346,
+          "p95us": 709,
+          "p99us": 1051,
+          "total": 37943,
+          "errors": 0,
+          "rssBytes": 64909312,
+          "cpuUserMicros": 1152560,
+          "cpuSystemMicros": 1346018
+        },
+        {
+          "run": 2,
+          "rps": 17631,
+          "p50us": 354,
+          "p95us": 780,
+          "p99us": 1287,
+          "total": 35262,
+          "errors": 0,
+          "rssBytes": 82857984,
+          "cpuUserMicros": 1103680,
+          "cpuSystemMicros": 1316298
+        },
+        {
+          "run": 3,
+          "rps": 16151,
+          "p50us": 369,
+          "p95us": 863,
+          "p99us": 1886,
+          "total": 32302,
+          "errors": 0,
+          "rssBytes": 82960384,
+          "cpuUserMicros": 1026974,
+          "cpuSystemMicros": 1212175
+        },
+        {
+          "run": 4,
+          "rps": 16620,
+          "p50us": 394,
+          "p95us": 850,
+          "p99us": 1410,
+          "total": 33239,
+          "errors": 0,
+          "rssBytes": 84070400,
+          "cpuUserMicros": 1015679,
+          "cpuSystemMicros": 1353670
+        },
+        {
+          "run": 5,
+          "rps": 17985,
+          "p50us": 351,
+          "p95us": 731,
+          "p99us": 1074,
+          "total": 35970,
+          "errors": 0,
+          "rssBytes": 84480000,
+          "cpuUserMicros": 996175,
+          "cpuSystemMicros": 1455900
+        }
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 18797,
+          "p50us": 355,
+          "p95us": 720,
+          "p99us": 1019,
+          "total": 37593,
+          "errors": 0,
+          "rssBytes": 66236416,
+          "cpuUserMicros": 1038457,
+          "cpuSystemMicros": 1426782
+        },
+        {
+          "run": 2,
+          "rps": 18189,
+          "p50us": 351,
+          "p95us": 727,
+          "p99us": 1121,
+          "total": 36377,
+          "errors": 0,
+          "rssBytes": 82944000,
+          "cpuUserMicros": 1106631,
+          "cpuSystemMicros": 1300072
+        },
+        {
+          "run": 3,
+          "rps": 18560,
+          "p50us": 346,
+          "p95us": 718,
+          "p99us": 1161,
+          "total": 37120,
+          "errors": 0,
+          "rssBytes": 83763200,
+          "cpuUserMicros": 1035129,
+          "cpuSystemMicros": 1439475
+        },
+        {
+          "run": 4,
+          "rps": 17432,
+          "p50us": 355,
+          "p95us": 785,
+          "p99us": 1454,
+          "total": 34863,
+          "errors": 0,
+          "rssBytes": 84381696,
+          "cpuUserMicros": 974606,
+          "cpuSystemMicros": 1374052
+        },
+        {
+          "run": 5,
+          "rps": 18663,
+          "p50us": 336,
+          "p95us": 709,
+          "p99us": 1196,
+          "total": 37326,
+          "errors": 0,
+          "rssBytes": 85151744,
+          "cpuUserMicros": 960738,
+          "cpuSystemMicros": 1499734
+        }
+      ]
+    },
+    {
+      "scenario": "plain-params",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 19337,
+          "p50us": 341,
+          "p95us": 689,
+          "p99us": 1071,
+          "total": 38673,
+          "errors": 0,
+          "rssBytes": 65019904,
+          "cpuUserMicros": 1061295,
+          "cpuSystemMicros": 1456039
+        },
+        {
+          "run": 2,
+          "rps": 17224,
+          "p50us": 356,
+          "p95us": 801,
+          "p99us": 1487,
+          "total": 34448,
+          "errors": 0,
+          "rssBytes": 83476480,
+          "cpuUserMicros": 1083315,
+          "cpuSystemMicros": 1254693
+        },
+        {
+          "run": 3,
+          "rps": 17488,
+          "p50us": 358,
+          "p95us": 773,
+          "p99us": 1338,
+          "total": 34976,
+          "errors": 0,
+          "rssBytes": 84242432,
+          "cpuUserMicros": 1028326,
+          "cpuSystemMicros": 1334639
+        },
+        {
+          "run": 4,
+          "rps": 18756,
+          "p50us": 342,
+          "p95us": 710,
+          "p99us": 1052,
+          "total": 37511,
+          "errors": 0,
+          "rssBytes": 84742144,
+          "cpuUserMicros": 1037578,
+          "cpuSystemMicros": 1462615
+        },
+        {
+          "run": 5,
+          "rps": 19136,
+          "p50us": 330,
+          "p95us": 690,
+          "p99us": 1080,
+          "total": 38272,
+          "errors": 0,
+          "rssBytes": 84258816,
+          "cpuUserMicros": 1040037,
+          "cpuSystemMicros": 1507686
+        }
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 14838,
+          "p50us": 469,
+          "p95us": 915,
+          "p99us": 1283,
+          "total": 29676,
+          "errors": 0,
+          "rssBytes": 71159808,
+          "cpuUserMicros": 1200752,
+          "cpuSystemMicros": 1204726
+        },
+        {
+          "run": 2,
+          "rps": 13359,
+          "p50us": 488,
+          "p95us": 1016,
+          "p99us": 1878,
+          "total": 26717,
+          "errors": 0,
+          "rssBytes": 81133568,
+          "cpuUserMicros": 1131234,
+          "cpuSystemMicros": 1125562
+        },
+        {
+          "run": 3,
+          "rps": 14222,
+          "p50us": 479,
+          "p95us": 952,
+          "p99us": 1589,
+          "total": 28444,
+          "errors": 0,
+          "rssBytes": 82042880,
+          "cpuUserMicros": 1207884,
+          "cpuSystemMicros": 1140791
+        },
+        {
+          "run": 4,
+          "rps": 13277,
+          "p50us": 490,
+          "p95us": 1025,
+          "p99us": 1816,
+          "total": 26554,
+          "errors": 0,
+          "rssBytes": 80994304,
+          "cpuUserMicros": 1094387,
+          "cpuSystemMicros": 1172515
+        },
+        {
+          "run": 5,
+          "rps": 14128,
+          "p50us": 488,
+          "p95us": 952,
+          "p99us": 1444,
+          "total": 28255,
+          "errors": 0,
+          "rssBytes": 83529728,
+          "cpuUserMicros": 1229405,
+          "cpuSystemMicros": 1148661
+        }
+      ]
+    },
+    {
+      "scenario": "validated-post",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 9738,
+          "p50us": 672,
+          "p95us": 1390,
+          "p99us": 2791,
+          "total": 19475,
+          "errors": 0,
+          "rssBytes": 68526080,
+          "cpuUserMicros": 1225982,
+          "cpuSystemMicros": 1010715
+        },
+        {
+          "run": 2,
+          "rps": 10491,
+          "p50us": 645,
+          "p95us": 1287,
+          "p99us": 2731,
+          "total": 20981,
+          "errors": 0,
+          "rssBytes": 81940480,
+          "cpuUserMicros": 1134787,
+          "cpuSystemMicros": 1044183
+        },
+        {
+          "run": 3,
+          "rps": 10569,
+          "p50us": 644,
+          "p95us": 1257,
+          "p99us": 2506,
+          "total": 21137,
+          "errors": 0,
+          "rssBytes": 82042880,
+          "cpuUserMicros": 1182959,
+          "cpuSystemMicros": 1022966
+        },
+        {
+          "run": 4,
+          "rps": 10321,
+          "p50us": 646,
+          "p95us": 1253,
+          "p99us": 2537,
+          "total": 20642,
+          "errors": 0,
+          "rssBytes": 80113664,
+          "cpuUserMicros": 1197651,
+          "cpuSystemMicros": 1020516
+        },
+        {
+          "run": 5,
+          "rps": 10667,
+          "p50us": 647,
+          "p95us": 1256,
+          "p99us": 2586,
+          "total": 21333,
+          "errors": 0,
+          "rssBytes": 83324928,
+          "cpuUserMicros": 1216943,
+          "cpuSystemMicros": 1009920
+        }
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 2025,
+          "p50us": 3588,
+          "p95us": 5882,
+          "p99us": 7509,
+          "total": 4049,
+          "errors": 0,
+          "rssBytes": 73478144,
+          "cpuUserMicros": 1220358,
+          "cpuSystemMicros": 1070078
+        },
+        {
+          "run": 2,
+          "rps": 1958,
+          "p50us": 3665,
+          "p95us": 6200,
+          "p99us": 8693,
+          "total": 3915,
+          "errors": 0,
+          "rssBytes": 82698240,
+          "cpuUserMicros": 1165289,
+          "cpuSystemMicros": 1031934
+        },
+        {
+          "run": 3,
+          "rps": 1943,
+          "p50us": 3669,
+          "p95us": 6282,
+          "p99us": 8053,
+          "total": 3886,
+          "errors": 0,
+          "rssBytes": 82972672,
+          "cpuUserMicros": 1140668,
+          "cpuSystemMicros": 1090456
+        },
+        {
+          "run": 4,
+          "rps": 1834,
+          "p50us": 3902,
+          "p95us": 6865,
+          "p99us": 8885,
+          "total": 3667,
+          "errors": 0,
+          "rssBytes": 81022976,
+          "cpuUserMicros": 1090479,
+          "cpuSystemMicros": 1059845
+        },
+        {
+          "run": 5,
+          "rps": 1958,
+          "p50us": 3630,
+          "p95us": 6154,
+          "p99us": 7656,
+          "total": 3916,
+          "errors": 0,
+          "rssBytes": 83472384,
+          "cpuUserMicros": 1133274,
+          "cpuSystemMicros": 1119437
+        }
+      ]
+    },
+    {
+      "scenario": "crud-persistence",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 1686,
+          "p50us": 4228,
+          "p95us": 7051,
+          "p99us": 9213,
+          "total": 3371,
+          "errors": 0,
+          "rssBytes": 76001280,
+          "cpuUserMicros": 1178376,
+          "cpuSystemMicros": 1038992
+        },
+        {
+          "run": 2,
+          "rps": 1676,
+          "p50us": 4324,
+          "p95us": 6963,
+          "p99us": 8880,
+          "total": 3351,
+          "errors": 0,
+          "rssBytes": 81698816,
+          "cpuUserMicros": 1142400,
+          "cpuSystemMicros": 1024924
+        },
+        {
+          "run": 3,
+          "rps": 1690,
+          "p50us": 4234,
+          "p95us": 6996,
+          "p99us": 8711,
+          "total": 3380,
+          "errors": 0,
+          "rssBytes": 83435520,
+          "cpuUserMicros": 1134523,
+          "cpuSystemMicros": 1073134
+        },
+        {
+          "run": 4,
+          "rps": 1638,
+          "p50us": 4454,
+          "p95us": 7263,
+          "p99us": 8913,
+          "total": 3276,
+          "errors": 0,
+          "rssBytes": 80568320,
+          "cpuUserMicros": 1091851,
+          "cpuSystemMicros": 1046495
+        },
+        {
+          "run": 5,
+          "rps": 1420,
+          "p50us": 5262,
+          "p95us": 8771,
+          "p99us": 14376,
+          "total": 2839,
+          "errors": 0,
+          "rssBytes": 84611072,
+          "cpuUserMicros": 1127848,
+          "cpuSystemMicros": 867471
+        }
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "framework": "raw-bun",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 13266,
+          "p50us": 545,
+          "p95us": 1009,
+          "p99us": 1874,
+          "total": 26532,
+          "errors": 0,
+          "rssBytes": 80113664,
+          "cpuUserMicros": 1172634,
+          "cpuSystemMicros": 1236654
+        },
+        {
+          "run": 2,
+          "rps": 11918,
+          "p50us": 554,
+          "p95us": 1141,
+          "p99us": 2339,
+          "total": 23836,
+          "errors": 0,
+          "rssBytes": 82890752,
+          "cpuUserMicros": 1188821,
+          "cpuSystemMicros": 1048028
+        },
+        {
+          "run": 3,
+          "rps": 12463,
+          "p50us": 547,
+          "p95us": 1058,
+          "p99us": 2074,
+          "total": 24925,
+          "errors": 0,
+          "rssBytes": 83120128,
+          "cpuUserMicros": 1149448,
+          "cpuSystemMicros": 1151449
+        },
+        {
+          "run": 4,
+          "rps": 12905,
+          "p50us": 548,
+          "p95us": 1030,
+          "p99us": 2060,
+          "total": 25810,
+          "errors": 0,
+          "rssBytes": 81293312,
+          "cpuUserMicros": 1231315,
+          "cpuSystemMicros": 1150154
+        },
+        {
+          "run": 5,
+          "rps": 12990,
+          "p50us": 547,
+          "p95us": 1026,
+          "p99us": 2173,
+          "total": 25979,
+          "errors": 0,
+          "rssBytes": 84729856,
+          "cpuUserMicros": 1215148,
+          "cpuSystemMicros": 1194212
+        }
+      ]
+    },
+    {
+      "scenario": "streaming-sse",
+      "framework": "lugas",
+      "samples": [
+        {
+          "run": 1,
+          "rps": 10157,
+          "p50us": 683,
+          "p95us": 1282,
+          "p99us": 2387,
+          "total": 20314,
+          "errors": 0,
+          "rssBytes": 78282752,
+          "cpuUserMicros": 1239300,
+          "cpuSystemMicros": 1082058
+        },
+        {
+          "run": 2,
+          "rps": 10155,
+          "p50us": 675,
+          "p95us": 1287,
+          "p99us": 2416,
+          "total": 20310,
+          "errors": 0,
+          "rssBytes": 82022400,
+          "cpuUserMicros": 1237695,
+          "cpuSystemMicros": 1005980
+        },
+        {
+          "run": 3,
+          "rps": 9949,
+          "p50us": 687,
+          "p95us": 1340,
+          "p99us": 2453,
+          "total": 19897,
+          "errors": 0,
+          "rssBytes": 82386944,
+          "cpuUserMicros": 1276142,
+          "cpuSystemMicros": 976428
+        },
+        {
+          "run": 4,
+          "rps": 9324,
+          "p50us": 697,
+          "p95us": 1466,
+          "p99us": 2843,
+          "total": 18648,
+          "errors": 0,
+          "rssBytes": 81674240,
+          "cpuUserMicros": 1180291,
+          "cpuSystemMicros": 956647
+        },
+        {
+          "run": 5,
+          "rps": 10272,
+          "p50us": 686,
+          "p95us": 1285,
+          "p99us": 2369,
+          "total": 20543,
+          "errors": 0,
+          "rssBytes": 84766720,
+          "cpuUserMicros": 1353993,
+          "cpuSystemMicros": 960334
+        }
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "scenario": "plain-static",
+      "raw": {
+        "medianRps": 23182,
+        "medianP50us": 265,
+        "medianP95us": 593,
+        "medianP99us": 1090,
+        "medianRssBytes": 83599360,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 24210,
+        "medianP50us": 260,
+        "medianP95us": 560,
+        "medianP99us": 942,
+        "medianRssBytes": 83144704,
+        "totalErrors": 0
+      },
+      "overheadPct": -4.4
+    },
+    {
+      "scenario": "plain-json",
+      "raw": {
+        "medianRps": 18181,
+        "medianP50us": 345,
+        "medianP95us": 737,
+        "medianP99us": 1254,
+        "medianRssBytes": 83542016,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 18850,
+        "medianP50us": 336,
+        "medianP95us": 707,
+        "medianP99us": 1065,
+        "medianRssBytes": 84037632,
+        "totalErrors": 0
+      },
+      "overheadPct": -3.7
+    },
+    {
+      "scenario": "plain-async",
+      "raw": {
+        "medianRps": 18728,
+        "medianP50us": 340,
+        "medianP95us": 709,
+        "medianP99us": 1156,
+        "medianRssBytes": 84185088,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 17631,
+        "medianP50us": 354,
+        "medianP95us": 780,
+        "medianP99us": 1287,
+        "medianRssBytes": 82960384,
+        "totalErrors": 0
+      },
+      "overheadPct": 5.9
+    },
+    {
+      "scenario": "plain-params",
+      "raw": {
+        "medianRps": 18560,
+        "medianP50us": 351,
+        "medianP95us": 720,
+        "medianP99us": 1161,
+        "medianRssBytes": 83763200,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 18756,
+        "medianP50us": 342,
+        "medianP95us": 710,
+        "medianP99us": 1080,
+        "medianRssBytes": 84242432,
+        "totalErrors": 0
+      },
+      "overheadPct": -1.1
+    },
+    {
+      "scenario": "validated-post",
+      "raw": {
+        "medianRps": 14128,
+        "medianP50us": 488,
+        "medianP95us": 952,
+        "medianP99us": 1589,
+        "medianRssBytes": 81133568,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 10491,
+        "medianP50us": 646,
+        "medianP95us": 1257,
+        "medianP99us": 2586,
+        "medianRssBytes": 81940480,
+        "totalErrors": 0
+      },
+      "overheadPct": 25.7
+    },
+    {
+      "scenario": "crud-persistence",
+      "raw": {
+        "medianRps": 1958,
+        "medianP50us": 3665,
+        "medianP95us": 6200,
+        "medianP99us": 8053,
+        "medianRssBytes": 82698240,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 1676,
+        "medianP50us": 4324,
+        "medianP95us": 7051,
+        "medianP99us": 8913,
+        "medianRssBytes": 81698816,
+        "totalErrors": 0
+      },
+      "overheadPct": 14.4
+    },
+    {
+      "scenario": "streaming-sse",
+      "raw": {
+        "medianRps": 12905,
+        "medianP50us": 547,
+        "medianP95us": 1030,
+        "medianP99us": 2074,
+        "medianRssBytes": 82890752,
+        "totalErrors": 0
+      },
+      "lugas": {
+        "medianRps": 10155,
+        "medianP50us": 686,
+        "medianP95us": 1287,
+        "medianP99us": 2416,
+        "medianRssBytes": 82022400,
+        "totalErrors": 0
+      },
+      "overheadPct": 21.3
+    }
+  ],
+  "verdict": {
+    "baselineVersion": 4,
+    "hostMatch": false,
+    "hostMismatchReasons": [
+      "cpuModel unknown != baseline Neoverse-N1"
+    ],
+    "canonicalConfig": true,
+    "tiers": [
+      {
+        "scenario": "plain-static",
+        "lugasMedianRps": 24210,
+        "threshold": {
+          "releaseBlockMinRps": 13500,
+          "alertMinRps": 18000,
+          "targetRps": 27000
+        },
+        "tier": "alert"
+      },
+      {
+        "scenario": "plain-json",
+        "lugasMedianRps": 18850,
+        "threshold": {
+          "releaseBlockMinRps": 9000,
+          "alertMinRps": 12500,
+          "targetRps": 18000
+        },
+        "tier": "pass"
+      },
+      {
+        "scenario": "plain-async",
+        "lugasMedianRps": 17631,
+        "threshold": null,
+        "tier": "no-baseline-threshold"
+      },
+      {
+        "scenario": "plain-params",
+        "lugasMedianRps": 18756,
+        "threshold": null,
+        "tier": "no-baseline-threshold"
+      },
+      {
+        "scenario": "validated-post",
+        "lugasMedianRps": 10491,
+        "threshold": {
+          "releaseBlockMinRps": 5000,
+          "alertMinRps": 6500,
+          "targetRps": 10000
+        },
+        "tier": "pass"
+      },
+      {
+        "scenario": "crud-persistence",
+        "lugasMedianRps": 1676,
+        "threshold": null,
+        "tier": "no-baseline-threshold"
+      },
+      {
+        "scenario": "streaming-sse",
+        "lugasMedianRps": 10155,
+        "threshold": null,
+        "tier": "no-baseline-threshold"
+      }
+    ],
+    "blocking": 0,
+    "alerts": 1,
+    "countsTowardRepeatability": false,
+    "label": "host-mismatch: not baseline-v4 qualification, does not count toward #519 repeatability"
+  }
+}
