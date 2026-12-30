@@ -30,6 +30,8 @@ const baseline = JSON.parse(
  * thresholds it was assembled with, pinned here verbatim.
  */
 const packetBaselineV4: PacketBaseline = {
+  typecheckBudgetMs: 6_250,
+  clientBundleMaxBytes: 25_000,
   thresholds: {
     "plain-static": { releaseBlockMinRps: 13_500, alertMinRps: 18_000, targetRps: 27_000 },
     "plain-json": { releaseBlockMinRps: 9_000, alertMinRps: 12_500, targetRps: 18_000 },
