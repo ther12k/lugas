@@ -29,7 +29,7 @@ describe("subscribeSse (#574)", () => {
           ": heartbeat\n\nid: 1\nevent: message\nda",
           "ta: {\"n\":1}\n\nid: 2\ndata: {\"n\":2}\n\n",
         ]);
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
       onEvent: (event) => seen.push(event),
     });
     await sub.done;
@@ -55,7 +55,7 @@ describe("subscribeSse (#574)", () => {
         return call === 1
           ? streamOf(["id: 7\ndata: {\"n\":7}\n\n"])
           : streamOf(["id: 8\ndata: {\"n\":8}\n\n"]);
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
       onEvent: (event) => seen.push(event.data.n),
     });
     await sub.done;
@@ -73,7 +73,7 @@ describe("subscribeSse (#574)", () => {
       fetch: (async () => {
         calls += 1;
         return new Response("no", { status: 401 });
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
       onEvent: () => {},
       onError: (error) => errors.push(error.message),
     });
@@ -88,7 +88,7 @@ describe("subscribeSse (#574)", () => {
       maxEventBytes: 16,
       reconnect: { maxAttempts: 0 },
       sleep: async () => {},
-      fetch: (async () => streamOf([`data: ${"x".repeat(64)}\n\n`])) as typeof fetch,
+      fetch: (async () => streamOf([`data: ${"x".repeat(64)}\n\n`])) as unknown as typeof fetch,
       onEvent: () => {},
       onError: (error) => errors.push(error.message),
     });
