@@ -95,7 +95,7 @@ export function subscribeSse<TData = unknown>(
     try { return JSON.parse(raw) as TData; } catch { return raw as TData; }
   });
 
-  let closed = false;
+  let closed = options.signal?.aborted === true;
   let lastEventId: string | null = options.lastEventId ?? null;
   let attemptController: AbortController | null = null;
   const onExternalAbort = () => close();
@@ -155,34 +155,89 @@ export function subscribeSse<TData = unknown>(
         armWatchdog();
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
+        const encoder = new TextEncoder();
         let buffer = "";
         let dataLines: string[] = [];
         let eventName = "message";
         let eventId: string | null = null;
+        let eventBytes = 0;
         const dispatch = () => {
-          if (dataLines.length === 0) { eventName = "message"; eventId = null; return; }
-          const raw = dataLines.join("\n");
           if (eventId !== null) lastEventId = eventId;
-          options.onEvent({ id: eventId ?? lastEventId, event: eventName, data: parse(raw, eventName), raw });
+          const raw = dataLines.join("\n");
+          const hadData = dataLines.length > 0;
+          const name = eventName === "" ? "message" : eventName;
+          const id = eventId ?? lastEventId;
           dataLines = [];
           eventName = "message";
           eventId = null;
+          eventBytes = 0;
+          // id-only / comment frame: cursor updated, nothing to emit.
+          if (!hadData) return;
+          try {
+            options.onEvent({ id, event: name, data: parse(raw, name), raw });
+          } catch (error) {
+            // Consumer/parse failure is not a transport failure: report
+            // and keep the stream, never reconnect-loop on it.
+            options.onError?.(error instanceof Error ? error : new Error(String(error)));
+          }
         };
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          armWatchdog();
-          buffer += decoder.decode(value, { stream: true });
-          if (buffer.length > maxEventBytes) {
+        const handleLine = (line: string) => {
+          eventBytes += encoder.encode(line).length + 1;
+          if (eventBytes > maxEventBytes) {
             throw new Error(`${PREFIX} event exceeded maxEventBytes ${maxEventBytes}`);
           }
-          let newline = buffer.indexOf("\n");
-          while (newline !== -1) {
-            let line = buffer.slice(0, newline);
-            buffer = buffer.slice(newline + 1);
-            if (line.endsWith("\r")) line = line.slice(0, -1);
-            if (line === "") {
-              dispatch();
+          if (line === "") {
+            dispatch();
+          } else if (line.startsWith(":")) {
+            // comment / heartbeat
+          } else {
+            const colon = line.indexOf(":");
+            const field = colon === -1 ? line : line.slice(0, colon);
+            let fieldValue = colon === -1 ? "" : line.slice(colon + 1);
+            if (fieldValue.startsWith(" ")) fieldValue = fieldValue.slice(1);
+            if (field === "data") dataLines.push(fieldValue);
+            else if (field === "event") eventName = fieldValue;
+            else if (field === "id" && !fieldValue.includes("\0")) eventId = fieldValue;
+            else if (field === "retry" && /^\d+$/.test(fieldValue)) {
+              serverRetryMs = Number(fieldValue);
+            }
+          }
+        };
+        try {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            armWatchdog();
+            buffer += decoder.decode(value, { stream: true });
+            if (encoder.encode(buffer).length > maxEventBytes) {
+              throw new Error(`${PREFIX} event exceeded maxEventBytes ${maxEventBytes}`);
+            }
+            for (;;) {
+              const lf = buffer.indexOf("\n");
+              const cr = buffer.indexOf("\r");
+              let index = -1;
+              let width = 1;
+              if (cr !== -1 && (lf === -1 || cr < lf)) {
+                if (cr === buffer.length - 1) break; // may be CRLF split across chunks
+                index = cr;
+                width = buffer[cr + 1] === "\n" ? 2 : 1;
+              } else if (lf !== -1) {
+                index = lf;
+              }
+              if (index === -1) break;
+              const line = buffer.slice(0, index);
+              buffer = buffer.slice(index + width);
+              handleLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.endsWith("\r")) buffer = buffer.slice(0, -1);
+          if (buffer !== "") handleLine(buffer);
+          dispatch();
+        } finally {
+          // Never leave an abandoned response running after failure/close.
+          await reader.cancel().catch(() => {});
+        }
             } else if (line.startsWith(":")) {
               // comment / heartbeat
             } else {
