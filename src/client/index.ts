@@ -64,3 +64,6 @@ export type {
   MethodQueryInput,
   StatusBranch,
 } from "./types";
+
+export { subscribeSse } from "./sse";
+export type { SseClientEvent, SseSubscribeOptions, SseSubscription } from "./sse";
