@@ -35,6 +35,7 @@ export type SseSubscribeOptions<TData> = {
   readonly reconnect?: {
     readonly initialDelayMs?: number | undefined;
     readonly maxDelayMs?: number | undefined;
+    /** Total reconnect attempts before giving up. */
     readonly maxAttempts?: number | undefined;
   } | undefined;
   /** Abort + reconnect when no bytes arrive for this long. Default 45s; 0 disables. */
@@ -150,7 +151,8 @@ export function subscribeSse<TData = unknown>(
         if (!contentType.includes("text/event-stream")) {
           throw new Error(`${PREFIX} unexpected content-type ${contentType}`);
         }
-        attempt = 0;
+        // attempt counts total reconnects and never resets on open:
+        // a finite maxAttempts must always terminate the loop.
         options.onOpen?.();
         armWatchdog();
         const reader = response.body.getReader();
