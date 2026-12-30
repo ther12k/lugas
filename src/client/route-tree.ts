@@ -305,6 +305,5 @@ export function routeTree<API, const D extends Descriptor>(
 }
 type __Entries = readonly ["/notes", "/notes"] | readonly ["/notes/:id", "/notes/:id"] | readonly ["/health", "/health"];
 type __Has<P, T> = [P] extends [T] ? "yes" : "no";
-type __Notes = GroupEntries<__Entries, "notes">;
-const __s37Probe: [__Has<":id", ParamNames<__Notes>>, __Has<"notes", ParamNames<__Notes>>, IsUnion<ParamNames<__Notes>>, __Has<"/notes", EntryPaths<ParamEntries<__Notes>>>] = ["REVEAL","REVEAL","REVEAL","REVEAL"];
+const __s37Probe: [EntrySegment<readonly ["/notes", "/"]>, ParamLike<EntrySegment<readonly ["/notes", "/"]>>, RestSegment<"/">, EntryPaths<ParamEntries<readonly ["/notes", "/"] | readonly ["/notes/:id", "/:id"]>>] = ["REVEAL","REVEAL","REVEAL","REVEAL"];
 void __s37Probe;
