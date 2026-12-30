@@ -20,6 +20,7 @@ Each example teaches exactly one concept using only public exports. Run any serv
 | [`basic`](./basic/) | Minimal app: typed JSON, params, text, redirect, Problem Details | `bun run examples/basic/server.ts` |
 | [`validation`](./validation/) | Standard Schema (Zod + Valibot) across params, query, headers, body | `bun run examples/validation/server.ts` |
 | [`auth`](./auth/) | Ordered guards: 401/403 short-circuits, context enrichment chaining | `bun run examples/auth/server.ts` |
+| [`chat-dogfood`](./chat-dogfood/) | Slack/Bitrix-class chat: passkey login, cookie sessions, channels/messages, SSE replay, upload | `bun run examples/chat-dogfood/server.ts` |
 | [`client`](./client/) | Typed client round-trip (success, guard, empty, not-found, redacted 500) | `bun examples/client/smoke.ts` |
 | [`proof-api`](./proof-api/) | Realistic CRUD API combining validation, guards, and error statuses | `bun run examples/proof-api/app.ts` |
 | [`realworld`](./realworld/) | **Every shipped capability composed**: Drizzle, validation, cookie sessions, SSE, WebSocket presence, uploads, logging, health, OpenAPI+Scalar, typed client | `bun run examples/realworld/server.ts` |
