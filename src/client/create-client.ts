@@ -131,6 +131,14 @@ function slot<K extends string>(input: unknown, key: K): unknown {
   return (input as Record<string, unknown>)[key];
 }
 
+function isThenable(value: unknown): value is PromiseLike<ClientDefaultHeaders> {
+  return (
+    (typeof value === "object" || typeof value === "function")
+    && value !== null
+    && typeof (value as { then?: unknown }).then === "function"
+  );
+}
+
 /**
  * Creates a typed client bound to a base URL and transport.
  * The `API` type parameter is accepted for end-to-end typing and erased:
@@ -161,12 +169,26 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
     if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
       throw new Error(`${DIAGNOSTIC_PREFIX} headers provider must return an object`);
     }
-    const merged: Record<string, unknown> = { ...defaults };
+    // Header names are case-insensitive: normalize by lower-cased name so
+    // a per-call "Authorization" reliably replaces a default
+    // "authorization" instead of surviving as a second key.
+    const merged: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(defaults)) {
+      for (const existing of Object.keys(merged)) {
+        if (existing.toLowerCase() === key.toLowerCase()) delete merged[existing];
+      }
+      merged[key] = value;
+    }
     if (typeof perCall === "object" && perCall !== null && !Array.isArray(perCall)) {
       for (const [key, value] of Object.entries(perCall)) {
         // Per-call strings win; an explicit undefined keeps the default so
         // optional typed header slots cannot silently drop auth.
-        if (value !== undefined) merged[key] = value;
+        if (value !== undefined) {
+          for (const existing of Object.keys(merged)) {
+            if (existing.toLowerCase() === key.toLowerCase()) delete merged[existing];
+          }
+          merged[key] = value;
+        }
       }
       return merged;
     }
@@ -202,7 +224,9 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
     };
     const defaults = resolveDefaults();
     // Preserve synchronous diagnostics unless the provider is async.
-    return defaults instanceof Promise ? defaults.then(dispatch) : dispatch(defaults);
+    return isThenable(defaults)
+      ? Promise.resolve(defaults).then(dispatch)
+      : dispatch(defaults);
   };
   /**
    * Builds one typed method function. The internal implementation accepts
@@ -241,7 +265,9 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
         return transport(joinUrl(baseUrl, path), built.init);
       };
       const defaults = resolveDefaults();
-      return defaults instanceof Promise ? defaults.then(dispatch) : dispatch(defaults);
+      return isThenable(defaults)
+      ? Promise.resolve(defaults).then(dispatch)
+      : dispatch(defaults);
     },
   });
 }
