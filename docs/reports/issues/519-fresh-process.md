@@ -86,8 +86,10 @@ Option 1 is now tested and rejected. Remaining, in order:
    anchor/main medians (owner-approved rule, as v4 was), thresholds then
    reflect canonical interleaved throughput. This slice does not change
    any threshold.
-2. Dedicated/quiet host window and retry at 27,000 — weaker: four
-   canonical attempts across the day, anchor included, all ~24–24.7k.
+2. Dedicated/quiet host window and retry at 27,000 — weaker: the two
+   warm v4 sessions (anchor included) plus three v3 sessions across the
+   day all landed ~24–24.7k; cold sessions 4/5 are superseded attempts,
+   not canonical evidence.
 
 Until the owner picks, thresholds stay as-is and #519 stays 0/3. No
 performance claim beyond the archived medians above.
