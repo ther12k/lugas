@@ -64,7 +64,7 @@ export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeata
 export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
 /** Exact protocol identity; any other string is a different protocol and never counts. */
 export const CANONICAL_PROTOCOL =
-  "equivalent-routes-v4 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); fresh child process per scenario/framework/run sample; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
+  "equivalent-routes-v4 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); fresh child process per scenario/framework/run sample with 1000ms unmeasured warmup; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
 
 export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
 export type Baseline = {
@@ -780,6 +780,10 @@ export async function assertScenarioEquivalence(): Promise<void> {
   }
 }
 
+/** Unmeasured warmup inside each fresh child (protocol v4): JIT/connection
+ * warm-up is excluded from the timed window, identically on both sides. */
+export const WARMUP_MS = 1_000;
+
 async function measure(
   scenarioDef: (typeof SESSION_SCENARIOS)[number],
   framework: Framework,
@@ -790,6 +794,24 @@ async function measure(
   const { url, stop } = createScenarioServer(scenarioDef.scenario, framework);
   try {
     await scenarioDef.unit(url);
+    // Warmup: same unit/concurrency, unmeasured, contract still asserted.
+    const warmupDeadline = Date.now() + WARMUP_MS;
+    let warmupError: Error | undefined;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (Date.now() < warmupDeadline) {
+          try {
+            await scenarioDef.unit(url);
+          } catch (error) {
+            warmupError ??= error as Error;
+            break;
+          }
+        }
+      }),
+    );
+    if (warmupError !== undefined) {
+      throw new Error(`${framework}-${scenarioDef.scenario} run ${run} warmup: ${warmupError.message}`);
+    }
     const cpuStart = process.cpuUsage();
     const deadline = Date.now() + durationMs;
     const latencies: number[] = [];

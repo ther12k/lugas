@@ -124,6 +124,7 @@ describe("bench-repeatability baseline binding (#519)", () => {
     for (const s of SESSION_SCENARIOS) expect(typeof s.unit).toBe("function");
     expect(CANONICAL_PROTOCOL).toContain("equivalent-routes-v4");
     expect(CANONICAL_PROTOCOL).toContain("fresh child process per scenario");
+    expect(CANONICAL_PROTOCOL).toContain("1000ms unmeasured warmup");
     expect(CANONICAL_PROTOCOL).toContain("crud-persistence");
     expect(CANONICAL_PROTOCOL).toContain("create/read/update/read-back/delete/read-404");
     expect(CANONICAL_PROTOCOL).toContain("streaming-sse");
