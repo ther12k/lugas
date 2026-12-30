@@ -338,7 +338,7 @@ export function formatInventory(pkg = readPackage()): string {
     "## Package Exports", "",
     "| Subpath | Condition | Target |", "| --- | --- | --- |",
     ...pkg.exports.flatMap(({ subpath, conditions }) =>
-      conditions.map(([key, target]) => `| ${code(subpath)} | ${code(key)} | ${code(target)} |`)),
+      conditions.map(([key, target]) => `| ${code(subpath)} | ${code(key!)} | ${code(target!)} |`)),
     "", "## CLI", "",
     "| Item | Surface |", "| --- | --- |",
     ...Object.entries(pkg.bin).sort().map(([bin, path]) => `| Bin: ${code(bin)} | ${code(path)} |`),
