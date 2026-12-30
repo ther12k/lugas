@@ -257,6 +257,10 @@ function parseAuthData(bytes: Uint8Array): AuthData {
     userVerified: (flags & 0x04) !== 0,
     counter,
   };
+  if ((flags & 0x80) !== 0) fail("authenticator extensions are not accepted");
+  if ((flags & 0x40) === 0 && bytes.length !== 37) {
+    fail("authenticatorData has trailing bytes");
+  }
   if ((flags & 0x40) !== 0) {
     // Attested credential data: AAGUID(16) + credIdLen(2) + credId + COSE key.
     if (bytes.length < 55) fail("attested credential data too short");
@@ -266,9 +270,7 @@ function parseAuthData(bytes: Uint8Array): AuthData {
     if (coseStart > bytes.length) fail("credential id overruns authenticatorData");
     result.credentialId = bytes.subarray(credIdStart, coseStart);
     result.cosePublicKey = bytes.subarray(coseStart);
-    // Validate the COSE key parses as exactly the remaining bytes
-    // (extensions, if flagged, follow it; reject that ambiguity).
-    if ((flags & 0x80) !== 0) fail("authenticator extensions are not accepted");
+    // The COSE key must parse as exactly the remaining bytes.
     decodeCbor(result.cosePublicKey);
   }
   return result;
