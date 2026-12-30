@@ -320,11 +320,22 @@ export type MethodParamsInput<TPath extends string> =
  * all-optional query schema makes the key itself optional); values mirror the schema's wire
  * input type (M6R7) and are serialized as repeated scalar keys.
  */
+/**
+ * True only when EVERY branch of a (possibly union) slot input accepts
+ * `{}` — one all-optional branch must not make omission typecheck when
+ * another branch requires fields (S33, Luna P2).
+ */
+type SlotAcceptsEmpty<T> = [T] extends [never]
+  ? false
+  : false extends (T extends unknown ? ({} extends T ? true : false) : never)
+    ? false
+    : true;
+
 export type MethodQueryInput<TContract, TPath extends string, TMethod extends HttpMethod> =
   ClientInput<RouteEntryForMethod<TContract, TPath, TMethod>>["query"] extends infer Q
     ? [Q] extends [undefined]
       ? { readonly query?: undefined }
-      : {} extends Exclude<Q, undefined>
+      : SlotAcceptsEmpty<Exclude<Q, undefined>> extends true
         ? { readonly query?: Exclude<Q, undefined> } // all-optional schema: key itself optional (S33)
         : { readonly query: Exclude<Q, undefined> }
     : never;
@@ -338,7 +349,7 @@ export type MethodHeadersInput<TContract, TPath extends string, TMethod extends 
   ClientInput<RouteEntryForMethod<TContract, TPath, TMethod>>["headers"] extends infer H
     ? [H] extends [undefined]
       ? { readonly headers?: undefined }
-      : {} extends Exclude<H, undefined>
+      : SlotAcceptsEmpty<Exclude<H, undefined>> extends true
         ? { readonly headers?: Exclude<H, undefined> } // all-optional schema: key itself optional (S33)
         : { readonly headers: Exclude<H, undefined> }
     : never;
