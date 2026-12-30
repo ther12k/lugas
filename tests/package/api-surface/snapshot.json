@@ -5,6 +5,10 @@
         "subpath": ".",
         "conditions": [
           [
+            "lugas-dist",
+            "./dist/index.js"
+          ],
+          [
             "bun[types]",
             "./src/index.ts"
           ],
@@ -15,10 +19,6 @@
           [
             "types",
             "./dist/index.d.ts"
-          ],
-          [
-            "lugas-dist",
-            "./dist/index.js"
           ],
           [
             "import",
@@ -34,6 +34,10 @@
         "subpath": "./client",
         "conditions": [
           [
+            "lugas-dist",
+            "./dist/client/index.js"
+          ],
+          [
             "bun[types]",
             "./src/client/index.ts"
           ],
@@ -44,10 +48,6 @@
           [
             "types",
             "./dist/client/index.d.ts"
-          ],
-          [
-            "lugas-dist",
-            "./dist/client/index.js"
           ],
           [
             "import",
@@ -72,6 +72,10 @@
         "subpath": "./client/bun",
         "conditions": [
           [
+            "lugas-dist",
+            "./dist/client/bun.js"
+          ],
+          [
             "bun[types]",
             "./src/client/bun.ts"
           ],
@@ -82,10 +86,6 @@
           [
             "types",
             "./dist/client/bun.d.ts"
-          ],
-          [
-            "lugas-dist",
-            "./dist/client/bun.js"
           ],
           [
             "import",
@@ -101,6 +101,10 @@
         "subpath": "./drizzle",
         "conditions": [
           [
+            "lugas-dist",
+            "./dist/drizzle/index.js"
+          ],
+          [
             "bun[types]",
             "./src/drizzle/index.ts"
           ],
@@ -111,10 +115,6 @@
           [
             "types",
             "./dist/drizzle/index.d.ts"
-          ],
-          [
-            "lugas-dist",
-            "./dist/drizzle/index.js"
           ],
           [
             "import",
@@ -130,6 +130,10 @@
         "subpath": "./testing",
         "conditions": [
           [
+            "lugas-dist",
+            "./dist/testing/index.js"
+          ],
+          [
             "bun[types]",
             "./src/testing/index.ts"
           ],
@@ -140,10 +144,6 @@
           [
             "types",
             "./dist/testing/index.d.ts"
-          ],
-          [
-            "lugas-dist",
-            "./dist/testing/index.js"
           ],
           [
             "import",

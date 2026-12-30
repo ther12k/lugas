@@ -2,26 +2,26 @@
   "name": "lugas",
   "private": true,
   "version": "0.0.0",
-  "description": "LugasJS \u2014 small, explicit, Bun-native TypeScript framework (pre-release workspace)",
+  "description": "LugasJS — small, explicit, Bun-native TypeScript framework (pre-release workspace)",
   "type": "module",
   "exports": {
     ".": {
+      "lugas-dist": "./dist/index.js",
       "bun": {
         "types": "./src/index.ts",
         "default": "./src/index.ts"
       },
       "types": "./dist/index.d.ts",
-      "lugas-dist": "./dist/index.js",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./client": {
+      "lugas-dist": "./dist/client/index.js",
       "bun": {
         "types": "./src/client/index.ts",
         "default": "./src/client/index.ts"
       },
       "types": "./dist/client/index.d.ts",
-      "lugas-dist": "./dist/client/index.js",
       "import": "./dist/client/index.js",
       "default": "./dist/client/index.js"
     },
@@ -29,32 +29,32 @@
       "default": "./build/lugas-client.esm.js"
     },
     "./client/bun": {
+      "lugas-dist": "./dist/client/bun.js",
       "bun": {
         "types": "./src/client/bun.ts",
         "default": "./src/client/bun.ts"
       },
       "types": "./dist/client/bun.d.ts",
-      "lugas-dist": "./dist/client/bun.js",
       "import": "./dist/client/bun.js",
       "default": "./dist/client/bun.js"
     },
     "./drizzle": {
+      "lugas-dist": "./dist/drizzle/index.js",
       "bun": {
         "types": "./src/drizzle/index.ts",
         "default": "./src/drizzle/index.ts"
       },
       "types": "./dist/drizzle/index.d.ts",
-      "lugas-dist": "./dist/drizzle/index.js",
       "import": "./dist/drizzle/index.js",
       "default": "./dist/drizzle/index.js"
     },
     "./testing": {
+      "lugas-dist": "./dist/testing/index.js",
       "bun": {
         "types": "./src/testing/index.ts",
         "default": "./src/testing/index.ts"
       },
       "types": "./dist/testing/index.d.ts",
-      "lugas-dist": "./dist/testing/index.js",
       "import": "./dist/testing/index.js",
       "default": "./dist/testing/index.js"
     }

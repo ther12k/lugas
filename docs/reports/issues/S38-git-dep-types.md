@@ -7,7 +7,7 @@ Dogfood Simpul pinned Lugas via git dependency: runtime resolved the
 and `dist/` is not committed — TS2307 without a `paths` workaround.
 
 Fix: each subpath's `bun` condition is now nested
-`{ types: ./src/..., default: ./src/... }` and declared first, so a
+`{ types: ./src/..., default: ./src/... }` declared after `lugas-dist` (so `--conditions=lugas-dist` still wins) and before `types`, so a
 consumer with `customConditions: ["bun"]` (now in the getting-started
 tsconfig recipe) resolves types from the same source Bun runs.
 Consumers without the condition keep the published `dist/` declarations
