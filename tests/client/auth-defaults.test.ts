@@ -94,3 +94,25 @@ describe("client auth defaults (#573)", () => {
     await expect(client.get("/plain")).rejects.not.toThrow("secret");
   });
 });
+
+describe("client auth defaults hardening", () => {
+  test("header merge is case-insensitive, per-call wins", async () => {
+    const { client, captured } = recording({ headers: { authorization: "Bearer a" } });
+    await client.post("/m/:id", {
+      params: { id: "1" },
+      headers: { Authorization: "Bearer b" } as never,
+    });
+    expect(header(captured[0]!.init, "authorization")).toBe("Bearer b");
+    expect([...new Headers(captured[0]!.init.headers).keys()]).toEqual(["authorization"]);
+  });
+
+  test("thenable (non-Promise) provider is awaited", async () => {
+    const thenable = {
+      then: (resolve: (v: Record<string, string>) => void) =>
+        resolve({ authorization: "Bearer thenable" }),
+    };
+    const { client, captured } = recording({ headers: (() => thenable) as never });
+    await client.get("/plain");
+    expect(header(captured[0]!.init, "authorization")).toBe("Bearer thenable");
+  });
+});
