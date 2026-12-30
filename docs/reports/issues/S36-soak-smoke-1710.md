@@ -29,7 +29,7 @@ rate 0, unchanged `scripts/soak-baseline.ts`:
 
 | Requests | Errors | Requests/s | p99 / budget (ms) | Max (ms) | RSS end / peak growth | Drain |
 | ---: | ---: | ---: | --- | ---: | --- | ---: |
-| 3,803,236 | 0 | 63,387 | 0.5 / 100 | 5.8 | +33.8 / +34.3 MiB | 0.8 ms |
+| 3,803,236 | 0 | 63,387 | 0.5 / 100 | 5.8 | +30.5 / +32.8 MiB | 0.8 ms |
 
 The qualification record (embedded unmodified harness stdout, run
 receipt with stdout SHA-256, pinned SHA/Bun/host, clean worktree) was
