@@ -137,11 +137,12 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | Value | `CLIENT_DECODE_ERROR_CODE`, `CLIENT_HTTP_METHODS`, `ClientDecodeError`, `ClientPathError`, `ClientQueryError`, `ClientRequestError` |
 | Value | `appendQuery`, `buildRequestInit`, `createClient`, `formBody`, `interpolatePath`, `joinUrl` |
 | Value | `normalizeBaseUrl`, `parseResponse`, `routeTree`, `serializeQuery` |
-| Type-only | `BuildRequestOptions`, `BuiltRequest`, `ClientCallResult`, `ClientConfig`, `ClientFailure`, `ClientFetch` |
-| Type-only | `ClientPathErrorCode`, `ClientPathParamValue`, `ClientPathParams`, `ClientQueryInput`, `ClientQueryValue`, `ClientRequestErrorCode` |
-| Type-only | `ClientResult`, `ClientResultForOutcome`, `ClientSuccess`, `ClientWildcardValue`, `FormBodyInput`, `FormBodyValue` |
-| Type-only | `FormBodyValues`, `LugasClient`, `MethodBodyInput`, `MethodCallInput`, `MethodHeadersInput`, `MethodParamsInput` |
-| Type-only | `MethodPlatformInit`, `MethodQueryInput`, `NormalizedBaseUrl`, `RouteTree`, `StatusBranch` |
+| Type-only | `BuildRequestOptions`, `BuiltRequest`, `ClientCallResult`, `ClientConfig`, `ClientCredentials`, `ClientDefaultHeaders` |
+| Type-only | `ClientFailure`, `ClientFetch`, `ClientHeadersProvider`, `ClientPathErrorCode`, `ClientPathParamValue`, `ClientPathParams` |
+| Type-only | `ClientQueryInput`, `ClientQueryValue`, `ClientRequestErrorCode`, `ClientResult`, `ClientResultForOutcome`, `ClientSuccess` |
+| Type-only | `ClientWildcardValue`, `FormBodyInput`, `FormBodyValue`, `FormBodyValues`, `LugasClient`, `MethodBodyInput` |
+| Type-only | `MethodCallInput`, `MethodHeadersInput`, `MethodParamsInput`, `MethodPlatformInit`, `MethodQueryInput`, `NormalizedBaseUrl` |
+| Type-only | `RouteTree`, `StatusBranch` |
 
 ### `./client/bun`
 
