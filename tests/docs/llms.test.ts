@@ -37,7 +37,7 @@ describe("llms.txt", () => {
   });
 
   test("contains client API snippet with createClient", () => {
-    expect(content).toContain('import { createClient }');
+    expect(content).toContain('import { createClient, routeTree }');
     expect(content).toContain('"lugas/client"');
   });
 
