@@ -62,32 +62,57 @@ type DescriptorPaths<D extends Descriptor> = keyof {
 
 
 // Sibling param/wildcard conflicts throw at construction, so reject them
-// at the type level too: two paths conflict when, walking segment by
-// segment over a shared prefix, both place a param-like segment (`:name`
-// or `*`) at the same position with different names.
-type Segments<P extends string> = P extends `/${infer First}/${infer Rest}`
-  ? [First, ...Segments<`/${Rest}`>]
-  : P extends `/${infer Only}` ? (Only extends "" ? [] : [Only]) : [];
+// at the type level too: paths conflict when, walking segment by segment
+// over a shared prefix, a node carries two differently named param-like
+// segments (`:name` or `*`). Group entries by segment once per node (the
+// same trie shape Groups uses below) instead of comparing every path pair:
+// pairwise rescans made large descriptors quadratic in type instantiations,
+// while grouping is linear in total segments. Each entry keeps its original
+// path beside the unconsumed suffix so a conflict marks exactly the paths
+// in the offending param branches, as the pairwise check did.
+type PathEntry = readonly [path: string, rest: string];
+type RestSegment<Rest> = Rest extends `/${infer Segment}/${string}` ? Segment
+  : Rest extends `/${infer Segment}` ? Exclude<Segment, ""> : never;
+type RestTail<Rest> = Rest extends `/${string}/${infer Tail}` ? `/${Tail}` : "/";
+type EntrySegment<Entry> = Entry extends readonly [string, infer Rest] ? RestSegment<Rest> : never;
 type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
-type SegmentConflict<A, B> = A extends readonly [infer AH, ...infer AT]
-  ? B extends readonly [infer BH, ...infer BT]
-    ? AH extends BH ? SegmentConflict<AT, BT>
-      : ParamLike<AH> extends true
-        ? ParamLike<BH> extends true ? true : false
-        : false
-    : false
-  : false;
-type HasSiblingConflict<P extends string, Paths extends string> =
-  true extends (Paths extends infer Q
-    ? Q extends string
-      ? [Q] extends [P] ? false : SegmentConflict<Segments<P>, Segments<Q>>
-      : false
-    : false)
-    ? true : false;
+type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
+  ? RestSegment<Rest> extends Segment ? readonly [Path, RestTail<Rest>] : never
+  : never;
+type GroupEntries<Entries, Segment> = Entries extends unknown ? Advance<Entries, Segment> : never;
+type ParamNames<Entries> = Entries extends unknown
+  ? EntrySegment<Entries> extends infer Segment
+    ? ParamLike<Segment> extends true ? Segment : never
+    : never
+  : never;
+type StaticSegments<Entries> = Entries extends unknown
+  ? EntrySegment<Entries> extends infer Segment
+    ? ParamLike<Segment> extends true ? never : Segment
+    : never
+  : never;
+type ParamEntries<Entries> = Entries extends unknown
+  ? ParamLike<EntrySegment<Entries>> extends true ? Entries : never
+  : never;
+type EntryPaths<Entries> = Entries extends readonly [infer Path, string] ? Path : never;
+type ConflictingEntries<Entries> =
+  // Deeper conflicts inside each static branch.
+  | (StaticSegments<Entries> extends infer Segment
+      ? Segment extends string ? ConflictingEntries<GroupEntries<Entries, Segment>> : never
+      : never)
+  // Two param names at this node conflict every path under either branch;
+  // a single param name recurses into its branch for deeper conflicts.
+  | (IsUnion<ParamNames<Entries>> extends true
+      ? EntryPaths<ParamEntries<Entries>>
+      : [ParamNames<Entries>] extends [never]
+        ? never
+        : ConflictingEntries<GroupEntries<Entries, ParamNames<Entries>>>);
+type ConflictingPaths<Paths extends string> = ConflictingEntries<
+  Paths extends string ? readonly [Paths, Paths] : never
+>;
 
 // Compute the concrete path intersection once per descriptor. Index into
 // each original contract variant for canonical input/result compatibility.
-type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true extends IsUnion<D> ? never
+type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>, Conflicts = ConflictingPaths<DescriptorPaths<D>>> = true extends IsUnion<D> ? never
   : DescriptorPaths<D> extends never ? never
   : { [P in keyof D]: P extends string
       // An open template key (or string) doesn't require any of its paths.
@@ -95,7 +120,7 @@ type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true ex
         // Mutable tuples can lose an element via pop() without TS noticing.
         // For an optional entry, check the verb list if present.
         : Exclude<D[P], undefined> extends unknown[] ? never
-        : HasSiblingConflict<P, DescriptorPaths<D>> extends true ? never
+        : P extends Conflicts ? never
         : ValidVerbs<Exclude<D[P], undefined>, P extends Paths ? AllowedVerbs<C, P> : never> extends true
           ? unknown : never
       : never };

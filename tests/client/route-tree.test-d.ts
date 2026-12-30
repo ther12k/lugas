@@ -369,6 +369,19 @@ declare const conflictClient: ReturnType<typeof createClient<ConflictAPI>>;
 routeTree(conflictClient, { "/a/*": ["get"], "/a/:id": ["get"] });
 // @ts-expect-error differently named param siblings conflict
 routeTree(conflictClient, { "/b/:id": ["get"], "/b/:slug": ["get"] });
+// Static siblings beside a param are not conflicts, and the same param
+// name shared across branches stays valid; only a deeper differently
+// named param under a shared prefix conflicts.
+type MixedAPI = {
+  "/a/static": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/a/:id": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/a/:id/deep/:sub": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/a/:id/deep/:other": { GET: { responses: TypedResponse<200, { ok: true }> } };
+};
+declare const mixedClient: ReturnType<typeof createClient<MixedAPI>>;
+routeTree(mixedClient, { "/a/static": ["get"], "/a/:id": ["get"] });
+// @ts-expect-error deeper param siblings under a shared prefix conflict
+routeTree(mixedClient, { "/a/:id/deep/:sub": ["get"], "/a/:id/deep/:other": ["get"] });
 const wildcardApi = routeTree(conflictClient, { "/a/*": ["get"] });
 async function wildcardCall() {
   const byString = await wildcardApi.a({ "*": "x/y" }).get();
