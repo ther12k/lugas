@@ -60,6 +60,31 @@ type DescriptorPaths<D extends Descriptor> = keyof {
     : never]-?: unknown;
 } & string;
 
+
+// Sibling param/wildcard conflicts throw at construction, so reject them
+// at the type level too: two paths conflict when, walking segment by
+// segment over a shared prefix, both place a param-like segment (`:name`
+// or `*`) at the same position with different names.
+type Segments<P extends string> = P extends `/${infer First}/${infer Rest}`
+  ? [First, ...Segments<`/${Rest}`>]
+  : P extends `/${infer Only}` ? (Only extends "" ? [] : [Only]) : [];
+type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
+type SegmentConflict<A, B> = A extends readonly [infer AH, ...infer AT]
+  ? B extends readonly [infer BH, ...infer BT]
+    ? AH extends BH ? SegmentConflict<AT, BT>
+      : ParamLike<AH> extends true
+        ? ParamLike<BH> extends true ? true : false
+        : false
+    : false
+  : false;
+type HasSiblingConflict<P extends string, Paths extends string> =
+  true extends (Paths extends infer Q
+    ? Q extends string
+      ? [Q] extends [P] ? false : SegmentConflict<Segments<P>, Segments<Q>>
+      : false
+    : false)
+    ? true : false;
+
 // Compute the concrete path intersection once per descriptor. Index into
 // each original contract variant for canonical input/result compatibility.
 type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true extends IsUnion<D> ? never
@@ -70,6 +95,7 @@ type CheckDescriptor<C, D extends Descriptor, Paths = ConcreteKeys<C>> = true ex
         // Mutable tuples can lose an element via pop() without TS noticing.
         // For an optional entry, check the verb list if present.
         : Exclude<D[P], undefined> extends unknown[] ? never
+        : HasSiblingConflict<P, DescriptorPaths<D>> extends true ? never
         : ValidVerbs<Exclude<D[P], undefined>, P extends Paths ? AllowedVerbs<C, P> : never> extends true
           ? unknown : never
       : never };
@@ -95,14 +121,17 @@ type Tail<P> = P extends `/${string}/${infer Rest}` ? `/${Rest}` : "/";
 // suffix of "/" marks a leaf at that node, not a child segment.
 type Groups<Paths extends string> = { [P in Paths as P extends "/" ? "/" : Segment<P>]: P };
 type ParamBranch<C, D extends Descriptor, Prefix extends string, G,
-  S extends keyof G = Extract<keyof G, `:${string}`>> = [S] extends [never] ? {}
-  : S extends `:${infer Name}`
-    ? (params: { readonly [K in Name]: string }) => Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>>
-    : never;
+  S extends keyof G = Extract<keyof G, `:${string}` | "*">> = [S] extends [never] ? {}
+  : S extends "*"
+    ? (params: { readonly "*": string | readonly string[] }) =>
+        Node<C, D, `${Prefix}/*`, Groups<Tail<G[S]>>>
+    : S extends `:${infer Name}`
+      ? (params: { readonly [K in Name]: string }) => Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>>
+      : never;
 
 type Node<C, D extends Descriptor, Prefix extends string, G> =
   ("/" extends keyof G ? Leaves<C, D, Prefix extends "" ? "/" : Prefix> : {}) &
-  { readonly [S in Exclude<keyof G & string, "/" | `:${string}`>]: Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>> } &
+  { readonly [S in Exclude<keyof G & string, "/" | `:${string}` | "*">]: Node<C, D, `${Prefix}/${S}`, Groups<Tail<G[S]>>> } &
   ParamBranch<C, D, Prefix, G>;
 
 /** The callable/property tree for the paths and verbs in an explicit descriptor. */
@@ -143,7 +172,6 @@ function buildTree(descriptor: unknown): Branch {
     if (typeof path !== "string" || !path.startsWith("/")) {
       invalid(`path must start with '/': ${JSON.stringify(String(path))}`);
     }
-    if (path.includes("*")) invalid(`wildcard not supported in path ${JSON.stringify(path)}`);
     if (path.includes("//")) invalid(`empty segment in path ${JSON.stringify(path)}`);
     if (path !== "/" && path.endsWith("/")) invalid(`trailing slash in path ${JSON.stringify(path)}`);
 
@@ -167,23 +195,27 @@ function buildTree(descriptor: unknown): Branch {
     const names = new Set<string>();
     const segments = path === "/" ? [] : path.slice(1).split("/");
     for (const [i, segment] of segments.entries()) {
-      if (segment.startsWith(":")) {
-        const name = segment.slice(1);
-        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+      if (segment === "*" || segment.startsWith(":")) {
+        if (segment === "*" && i !== segments.length - 1) {
+          invalid(`wildcard must be the final segment in path ${JSON.stringify(path)}`);
+        }
+        const name = segment === "*" ? "*" : segment.slice(1);
+        if (segment !== "*" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
           invalid(`invalid param token ${JSON.stringify(segment)} in path ${JSON.stringify(path)}`);
         }
-        if (names.has(name)) invalid(`duplicate param ':${name}' in path ${JSON.stringify(path)}`);
+        if (names.has(name)) invalid(`duplicate param '${name === "*" ? "*" : `:${name}`}' in path ${JSON.stringify(path)}`);
         names.add(name);
         if (branch.param === undefined) branch.param = { name, branch: buildBranch() };
         if (branch.param.name !== name) {
-          invalid(`conflicting param siblings ':${branch.param.name}' and ':${name}' in path ${JSON.stringify(path)}`);
+          invalid(`conflicting param siblings '${branch.param.name === "*" ? "*" : `:${branch.param.name}`}' and '${name === "*" ? "*" : `:${name}`}' in path ${JSON.stringify(path)}`);
         }
         branch = branch.param.branch;
       } else {
         if (segment.includes(":")) invalid(`malformed segment '${segment}' in path ${JSON.stringify(path)}`); // #523 literal colon
+        if (segment.includes("*")) invalid(`malformed segment '${segment}' in path ${JSON.stringify(path)}`);
         if (isVerb(segment)) invalid(`reserved segment '${segment}' in path ${JSON.stringify(path)}`);
         // Promise resolution calls a function-valued .then at any depth.
-        if (segment === "then" && segments[i + 1]?.startsWith(":")) {
+        if (segment === "then" && (segments[i + 1]?.startsWith(":") || segments[i + 1] === "*")) {
           invalid(`callable segment 'then' is not supported in path ${JSON.stringify(path)}`);
         }
         let child = branch.statics.get(segment);
@@ -200,7 +232,7 @@ function buildTree(descriptor: unknown): Branch {
 }
 
 type UnboundInput = { readonly [K in "query" | "body" | "headers" | "init"]?: unknown };
-type Dispatch = Record<Verb, (path: string, input?: UnboundInput & { params?: Readonly<Record<string, string>> }) => Promise<unknown>>;
+type Dispatch = Record<Verb, (path: string, input?: UnboundInput & { params?: Readonly<Record<string, string | readonly string[]>> }) => Promise<unknown>>;
 
 function own(node: object, key: string, value: unknown): void {
   // Define (don't assign): '__proto__', 'name', and 'length' can be real
@@ -208,12 +240,18 @@ function own(node: object, key: string, value: unknown): void {
   Object.defineProperty(node, key, { value, enumerable: true, writable: false, configurable: false });
 }
 
-function materialize(client: Dispatch, branch: Branch, params?: Readonly<Record<string, string>>): object {
+function materialize(client: Dispatch, branch: Branch, params?: Readonly<Record<string, string | readonly string[]>>): object {
   const param = branch.param;
   const node = param === undefined ? {} : (value: unknown) => {
     const binding = typeof value === "object" && value !== null && !Array.isArray(value)
       ? (value as Readonly<Record<string, unknown>>)[param.name] : undefined;
-    if (typeof binding !== "string") invalid(`expected a string for param ':${param.name}'`);
+    if (param.name === "*") {
+      if (typeof binding !== "string" && !Array.isArray(binding)) {
+        invalid("expected a string or string array for wildcard '*'");
+      }
+    } else if (typeof binding !== "string") {
+      invalid(`expected a string for param ':${param.name}'`);
+    }
     return materialize(client, param.branch, { ...params, [param.name]: binding });
   };
   for (const [segment, child] of branch.statics) own(node, segment, materialize(client, child, params));

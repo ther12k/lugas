@@ -71,3 +71,14 @@ What these samples support, and no more: in the measured stratified selections, 
 ## Validation
 
 Runtime and type tests cover descriptor selection, inputs and status narrowing, callable and static siblings, nested params, and invalid descriptors. The reference app exercises the façade with injected fetch, and the M3-014 browser tests cover the same module in a Bun-free bundle. See `docs/reports/issues/266bc62b.md` for exact verification commands and outcomes.
+
+## Amendment (2026-12-31): wildcard node
+
+A final `/*` segment is representable after all: it becomes a callable
+node binding `{ "*": string | readonly string[] }`, exactly the
+canonical client's wildcard param (#523), with static siblings still
+enumerable properties. Non-final/embedded wildcards, a callable `then`
+before `*`, and `*` beside a `:param` sibling fail construction, mirroring
+the param rules. `lugas client-tree` generation emits final-wildcard rows
+instead of skipping them. Evidence:
+`docs/reports/issues/523-wildcard-tree.md`.

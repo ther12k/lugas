@@ -355,3 +355,26 @@ async function headCalls() {
 // @ts-expect-error explicit unusable HEAD overrides the GET fallback
 routeTree(headFallbackClient, { "/blocked": ["head"] });
 void headCalls;
+
+// Sibling param/wildcard conflicts are type errors, not just runtime
+// construction throws (#523).
+type ConflictAPI = {
+  "/a/*": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/a/:id": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/b/:id": { GET: { responses: TypedResponse<200, { ok: true }> } };
+  "/b/:slug": { GET: { responses: TypedResponse<200, { ok: true }> } };
+};
+declare const conflictClient: ReturnType<typeof createClient<ConflictAPI>>;
+// @ts-expect-error wildcard beside :param sibling conflicts
+routeTree(conflictClient, { "/a/*": ["get"], "/a/:id": ["get"] });
+// @ts-expect-error differently named param siblings conflict
+routeTree(conflictClient, { "/b/:id": ["get"], "/b/:slug": ["get"] });
+const wildcardApi = routeTree(conflictClient, { "/a/*": ["get"] });
+async function wildcardCall() {
+  const byString = await wildcardApi.a({ "*": "x/y" }).get();
+  const byArray = await wildcardApi.a({ "*": ["x", "y"] }).get();
+  void [byString, byArray];
+  // @ts-expect-error wildcard binding requires the "*" key
+  wildcardApi.a({});
+}
+void wildcardCall;
