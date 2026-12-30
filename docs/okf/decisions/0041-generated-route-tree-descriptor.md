@@ -199,3 +199,21 @@ the generated header; `--check` must use the same flag), keeping the
 previously valid generated `get` leaf instead of forcing a hand descriptor.
 Evidence:
 `docs/reports/issues/524-head-fallback.md`.
+
+## Amendment (2026-12-31): ALL expansion + websocket transport fact
+
+The manifest already distinguished a bare lugas descriptor
+(`kind: "lugas"`, method `"*"`) from native any-method rows; only the
+websocket case was indistinguishable. The manifest therefore gains one
+additive v1 field, `transport: "websocket"`, present only on websocket
+descriptor rows (docs/manifest-v1.md records its runtime source).
+Generation now expands a proven bare-descriptor row to all seven verbs
+(the contract `ALL` entry, not a guess), and skips native any-method and
+websocket rows with a precise reason — an explicit `GET: websocket(...)`
+route no longer generates `get`/`head` leaves that would only return the
+426 upgrade rejection. Legacy manifests without `kind` still skip
+any-method rows; unknown `kind`/`transport` values fail closed. Known
+boundary unchanged: type-level `never`/optional entries beside `ALL` are
+not manifest facts, so a contract that blocks a verb at the type level
+still surfaces as a descriptor compile error at the call site.
+Evidence: `docs/reports/issues/524-transport.md`.

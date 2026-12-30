@@ -1,8 +1,9 @@
 /**
  * client-tree descriptor generation (ADR-0041, issue #524): manifest is the
  * single declaration; the generated descriptor is checked-in bytes with a
- * --check drift gate. Any-method rows are never expanded by guessing; a
- * representable explicit GET row derives the #523 HEAD-from-GET leaf.
+ * --check drift gate. Bare lugas any-method rows expand to contract ALL;
+ * native/websocket rows skip; a representable explicit GET row derives
+ * the #523 HEAD-from-GET leaf.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,13 +14,29 @@ import { app as referenceApp } from "../../examples/reference-app/app";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
-function manifest(routes: Array<{ method: string; path: string }>): string {
+type Row = {
+  method: string;
+  path: string;
+  kind?: "native" | "lugas" | undefined;
+  transport?: "websocket" | undefined;
+};
+
+function manifest(routes: Row[]): string {
   return JSON.stringify({
     format: "lugas-manifest-v1",
     frameworkVersion: "0.0.0",
     bunCompatibility: "bun@1.5.0",
     modules: [],
-    routes: routes.map((route) => ({ ...route, module: null, kind: "lugas", validates: [], guards: [] })),
+    routes: routes.map((row) => {
+      const { kind, ...route } = row;
+      return {
+        ...route,
+        module: null,
+        ...("kind" in row ? (kind === undefined ? {} : { kind }) : { kind: "lugas" }),
+        validates: [],
+        guards: [],
+      };
+    }),
   });
 }
 
@@ -51,7 +68,7 @@ describe("generateClientTreeDescriptor()", () => {
     const generation = generateClientTreeDescriptor(
       manifest([
         { method: "GET", path: "/health" },
-        { method: "*", path: "/files/*" },
+        { method: "*", path: "/files/*", kind: "native" },
         { method: "GET", path: "/get" },
       ]),
       { only: ["/health"], strict: true },
@@ -73,12 +90,13 @@ describe("generateClientTreeDescriptor()", () => {
     );
     expect(generation.descriptor).toEqual({
       "/explicit-head": ["get", "head"],
-      "/get-plus-any": ["get", "head"],
+      // Bare lugas descriptor beside explicit GET: contract ALL fills
+      // every verb slot.
+      "/get-plus-any": ["get", "post", "put", "patch", "delete", "head", "options"],
       "/head-only": ["head"],
       "/post-only": ["post"],
     });
-    // The any-method row still skips; derivation never expands it.
-    expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual(["* /get-plus-any"]);
+    expect(generation.skipped).toEqual([]);
   });
 
   test("deriveHead: false emits explicit rows only and records the mode in the bytes", () => {
@@ -99,11 +117,59 @@ describe("generateClientTreeDescriptor()", () => {
     expect(generateClientTreeDescriptor(json).source).not.toBe(generation.source);
   });
 
+  test("bare lugas ALL expands; native, websocket and legacy any-method rows skip", () => {
+    const generation = generateClientTreeDescriptor(
+      manifest([
+        { method: "*", path: "/bare-all" },
+        { method: "*", path: "/native", kind: "native" },
+        { method: "*", path: "/legacy", kind: undefined },
+        { method: "GET", path: "/echo", transport: "websocket" },
+        { method: "*", path: "/socket", transport: "websocket" },
+        { method: "GET", path: "/health" },
+      ]),
+    );
+    expect(generation.descriptor).toEqual({
+      "/bare-all": ["get", "post", "put", "patch", "delete", "head", "options"],
+      "/health": ["get", "head"],
+    });
+    expect(generation.skipped.map((row) => `${row.method} ${row.path}`)).toEqual([
+      "GET /echo",
+      "* /legacy",
+      "* /native",
+      "* /socket",
+    ]);
+    expect(generation.skipped.find((row) => row.path === "/echo")?.reason).toContain("websocket");
+    // ALL expansion is explicit contract truth, not derived HEAD: the
+    // explicit-only mode keeps every verb.
+    expect(
+      generateClientTreeDescriptor(manifest([{ method: "*", path: "/bare-all" }]), {
+        deriveHead: false,
+      }).descriptor,
+    ).toEqual({ "/bare-all": ["get", "post", "put", "patch", "delete", "head", "options"] });
+    // Unknown kind/transport values fail closed instead of guessing.
+    expect(() =>
+      generateClientTreeDescriptor(
+        JSON.stringify({
+          format: "lugas-manifest-v1",
+          routes: [{ method: "*", path: "/x", kind: "other" }],
+        }),
+      ),
+    ).toThrow(/kind must be/);
+    expect(() =>
+      generateClientTreeDescriptor(
+        JSON.stringify({
+          format: "lugas-manifest-v1",
+          routes: [{ method: "GET", path: "/x", kind: "lugas", transport: "sse" }],
+        }),
+      ),
+    ).toThrow(/transport must be/);
+  });
+
   test("any-method, wildcard, reserved, then-param and bad-param rows skip with reasons", () => {
     const generation = generateClientTreeDescriptor(
       manifest([
         { method: "GET", path: "/health" },
-        { method: "*", path: "/bare" },
+        { method: "*", path: "/bare", kind: "native" },
         { method: "GET", path: "/files/*" },
         { method: "GET", path: "/get" },
         { method: "GET", path: "/then/:id" },
@@ -130,7 +196,7 @@ describe("generateClientTreeDescriptor()", () => {
       generateClientTreeDescriptor(
         manifest([
           { method: "GET", path: "/health" },
-          { method: "*", path: "/bare" },
+          { method: "*", path: "/bare", kind: "native" },
         ]),
         { strict: true },
       ),
@@ -140,7 +206,7 @@ describe("generateClientTreeDescriptor()", () => {
   test("--only unknown path and --only unrepresentable path fail closed", () => {
     const json = manifest([
       { method: "GET", path: "/health" },
-      { method: "*", path: "/bare" },
+      { method: "*", path: "/bare", kind: "native" },
     ]);
     expect(() => generateClientTreeDescriptor(json, { only: ["/nope"] })).toThrow(/not in the manifest/);
     expect(() => generateClientTreeDescriptor(json, { only: ["/bare"] })).toThrow(/no representable/);
@@ -162,8 +228,8 @@ describe("generateClientTreeDescriptor()", () => {
     const generation = generateClientTreeDescriptor(
       manifest([
         { method: "GET", path: "/ok" },
-        { method: "*", path: "/bad\u2028a" },
-        { method: "*", path: "/bad\u2029b" },
+        { method: "*", path: "/bad\u2028a", kind: "native" },
+        { method: "*", path: "/bad\u2029b", kind: "native" },
       ]),
     );
     expect(generation.source).not.toContain("\u2028");
@@ -176,7 +242,7 @@ describe("generateClientTreeDescriptor()", () => {
   test("invalid manifests and empty results fail closed", () => {
     expect(() => generateClientTreeDescriptor("not json")).toThrow(/not valid JSON/);
     expect(() => generateClientTreeDescriptor("{}")).toThrow(/lugas-manifest-v1/);
-    expect(() => generateClientTreeDescriptor(manifest([{ method: "*", path: "/bare" }]))).toThrow(
+    expect(() => generateClientTreeDescriptor(manifest([{ method: "*", path: "/bare", kind: "native" }]))).toThrow(
       /no representable/,
     );
   });
