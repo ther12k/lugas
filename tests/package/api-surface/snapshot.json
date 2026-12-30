@@ -4,57 +4,135 @@
       {
         "subpath": ".",
         "conditions": [
-          ["types", "./dist/index.d.ts"],
-          ["lugas-dist", "./dist/index.js"],
-          ["bun", "./src/index.ts"],
-          ["import", "./dist/index.js"],
-          ["default", "./dist/index.js"]
+          [
+            "types",
+            "./dist/index.d.ts"
+          ],
+          [
+            "lugas-dist",
+            "./dist/index.js"
+          ],
+          [
+            "bun",
+            "./src/index.ts"
+          ],
+          [
+            "import",
+            "./dist/index.js"
+          ],
+          [
+            "default",
+            "./dist/index.js"
+          ]
         ]
       },
       {
         "subpath": "./client",
         "conditions": [
-          ["types", "./dist/client/index.d.ts"],
-          ["lugas-dist", "./dist/client/index.js"],
-          ["bun", "./src/client/index.ts"],
-          ["import", "./dist/client/index.js"],
-          ["default", "./dist/client/index.js"]
+          [
+            "types",
+            "./dist/client/index.d.ts"
+          ],
+          [
+            "lugas-dist",
+            "./dist/client/index.js"
+          ],
+          [
+            "bun",
+            "./src/client/index.ts"
+          ],
+          [
+            "import",
+            "./dist/client/index.js"
+          ],
+          [
+            "default",
+            "./dist/client/index.js"
+          ]
         ]
       },
       {
         "subpath": "./client/browser",
         "conditions": [
-          ["default", "./build/lugas-client.esm.js"]
+          [
+            "default",
+            "./build/lugas-client.esm.js"
+          ]
         ]
       },
       {
         "subpath": "./client/bun",
         "conditions": [
-          ["types", "./dist/client/bun.d.ts"],
-          ["lugas-dist", "./dist/client/bun.js"],
-          ["bun", "./src/client/bun.ts"],
-          ["import", "./dist/client/bun.js"],
-          ["default", "./dist/client/bun.js"]
+          [
+            "types",
+            "./dist/client/bun.d.ts"
+          ],
+          [
+            "lugas-dist",
+            "./dist/client/bun.js"
+          ],
+          [
+            "bun",
+            "./src/client/bun.ts"
+          ],
+          [
+            "import",
+            "./dist/client/bun.js"
+          ],
+          [
+            "default",
+            "./dist/client/bun.js"
+          ]
         ]
       },
       {
         "subpath": "./drizzle",
         "conditions": [
-          ["types", "./dist/drizzle/index.d.ts"],
-          ["lugas-dist", "./dist/drizzle/index.js"],
-          ["bun", "./src/drizzle/index.ts"],
-          ["import", "./dist/drizzle/index.js"],
-          ["default", "./dist/drizzle/index.js"]
+          [
+            "types",
+            "./dist/drizzle/index.d.ts"
+          ],
+          [
+            "lugas-dist",
+            "./dist/drizzle/index.js"
+          ],
+          [
+            "bun",
+            "./src/drizzle/index.ts"
+          ],
+          [
+            "import",
+            "./dist/drizzle/index.js"
+          ],
+          [
+            "default",
+            "./dist/drizzle/index.js"
+          ]
         ]
       },
       {
         "subpath": "./testing",
         "conditions": [
-          ["types", "./dist/testing/index.d.ts"],
-          ["lugas-dist", "./dist/testing/index.js"],
-          ["bun", "./src/testing/index.ts"],
-          ["import", "./dist/testing/index.js"],
-          ["default", "./dist/testing/index.js"]
+          [
+            "types",
+            "./dist/testing/index.d.ts"
+          ],
+          [
+            "lugas-dist",
+            "./dist/testing/index.js"
+          ],
+          [
+            "bun",
+            "./src/testing/index.ts"
+          ],
+          [
+            "import",
+            "./dist/testing/index.js"
+          ],
+          [
+            "default",
+            "./dist/testing/index.js"
+          ]
         ]
       }
     ],
@@ -63,8 +141,23 @@
     }
   },
   "cli": {
-    "commands": ["client-tree", "inspect", "routes"],
-    "flags": ["--check", "--help", "--no-derived-head", "--only", "--out", "--strict", "--timeout", "--version", "-h", "-v"]
+    "commands": [
+      "client-tree",
+      "inspect",
+      "routes"
+    ],
+    "flags": [
+      "--check",
+      "--help",
+      "--no-derived-head",
+      "--only",
+      "--out",
+      "--strict",
+      "--timeout",
+      "--version",
+      "-h",
+      "-v"
+    ]
   },
   "entrypoints": {
     ".": {
@@ -188,8 +281,11 @@
         "BuiltRequest",
         "ClientCallResult",
         "ClientConfig",
+        "ClientCredentials",
+        "ClientDefaultHeaders",
         "ClientFailure",
         "ClientFetch",
+        "ClientHeadersProvider",
         "ClientPathErrorCode",
         "ClientPathParamValue",
         "ClientPathParams",
@@ -216,16 +312,32 @@
       ]
     },
     "./client/bun": {
-      "values": ["bunFetchSession"],
-      "types": ["BunFetchSession", "BunFetchSessionOptions", "BunFetchSessionTls"]
+      "values": [
+        "bunFetchSession"
+      ],
+      "types": [
+        "BunFetchSession",
+        "BunFetchSessionOptions",
+        "BunFetchSessionTls"
+      ]
     },
     "./drizzle": {
-      "values": ["drizzleService"],
-      "types": ["DrizzleDbLike", "DrizzleServiceConfig"]
+      "values": [
+        "drizzleService"
+      ],
+      "types": [
+        "DrizzleDbLike",
+        "DrizzleServiceConfig"
+      ]
     },
     "./testing": {
-      "values": ["createTestServer"],
-      "types": ["TestServer", "TestServerOptions"]
+      "values": [
+        "createTestServer"
+      ],
+      "types": [
+        "TestServer",
+        "TestServerOptions"
+      ]
     }
   }
 }
