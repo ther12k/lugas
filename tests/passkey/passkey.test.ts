@@ -40,13 +40,13 @@ const RP_ID = "app.example";
 const ORIGIN = "https://app.example";
 
 async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as BufferSource));
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as never));
 }
 
 async function makeAuthenticator(alg: "ES256" | "EdDSA") {
-  const keyPair = alg === "ES256"
+  const keyPair = (alg === "ES256"
     ? await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])
-    : await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    : await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
   const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
   const cose = alg === "ES256"
     ? cbor(new Map([[1, 2], [3, -7], [-1, 1], [-2, base64UrlToBytes(jwk.x!)], [-3, base64UrlToBytes(jwk.y!)]]))
@@ -57,7 +57,7 @@ async function makeAuthenticator(alg: "ES256" | "EdDSA") {
     signed.set(authData);
     signed.set(await sha256(clientData), authData.length);
     const params = alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : { name: "Ed25519" };
-    return new Uint8Array(await crypto.subtle.sign(params, keyPair.privateKey, signed as BufferSource));
+    return new Uint8Array(await crypto.subtle.sign(params as never, keyPair.privateKey, signed as never));
   };
   const authData = async (counter: number, attested: boolean) => {
     const rpHash = await sha256(new TextEncoder().encode(RP_ID));
