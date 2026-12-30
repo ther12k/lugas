@@ -244,3 +244,22 @@ describe("SKILL.md recipe fixture", () => {
     expect(skill.length).toBeLessThan(3_600);
   });
 });
+
+/**
+ * S35: agent-surface token budget. The AI-easier/fewer-token target is
+ * only real if the surfaces an agent loads stay bounded; growth past
+ * these caps must be a deliberate, reviewed trade, not drift.
+ * Sizes are chars (token estimate = chars/4, labelled as estimate).
+ */
+describe("agent surface budget", () => {
+  const size = (rel: string) => readFileSync(resolve(import.meta.dir, rel), "utf8").length;
+
+  test("llms-full.txt stays under its cap", () => {
+    expect(size("../../llms-full.txt")).toBeLessThan(10_500);
+  });
+
+  test("default agent load (llms.txt + SKILL.md) stays under its cap", () => {
+    const total = size("../../llms.txt") + size("../../skills/lugas/SKILL.md");
+    expect(total).toBeLessThan(7_500);
+  });
+});
