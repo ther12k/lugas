@@ -77,7 +77,9 @@ type RestTail<Rest> = Rest extends `/${string}/${infer Tail}` ? `/${Tail}` : "/"
 type EntrySegment<Entry> = Entry extends readonly [string, infer Rest] ? RestSegment<Rest> : never;
 type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
 type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
-  ? [Segment] extends [RestSegment<Rest>] ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never : never // placeholder readonly [Path, RestTail<Rest>] : never
+  ? [Segment] extends [RestSegment<Rest>]
+    ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never
+    : never
   : never;
 type GroupEntries<Entries, Segment> = Entries extends unknown ? Advance<Entries, Segment> : never;
 type ParamNames<Entries> = Entries extends unknown
