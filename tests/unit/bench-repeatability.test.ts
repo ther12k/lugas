@@ -19,6 +19,7 @@ import {
   executeCrudUnit,
   executeStreamingUnit,
   expectedRunOrder,
+  parseChildSample,
   resolveCpuModel,
   SESSION_SCENARIOS,
   STREAM_EXPECTED_BODY,
@@ -78,7 +79,7 @@ function makeSession(date: string, index: number, env: SessionEnv, rps: Record<s
   );
   const summary = summarize(results);
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "lugas-repeatability-session",
     sessionId: `session-${date.replaceAll("-", "")}-${index}`,
     date,
@@ -121,7 +122,9 @@ describe("bench-repeatability baseline binding (#519)", () => {
       "streaming-sse",
     ]);
     for (const s of SESSION_SCENARIOS) expect(typeof s.unit).toBe("function");
-    expect(CANONICAL_PROTOCOL).toContain("equivalent-routes-v3");
+    expect(CANONICAL_PROTOCOL).toContain("equivalent-routes-v4");
+    expect(CANONICAL_PROTOCOL).toContain("fresh child process per scenario");
+    expect(CANONICAL_PROTOCOL).toContain("1000ms unmeasured warmup");
     expect(CANONICAL_PROTOCOL).toContain("crud-persistence");
     expect(CANONICAL_PROTOCOL).toContain("create/read/update/read-back/delete/read-404");
     expect(CANONICAL_PROTOCOL).toContain("streaming-sse");
@@ -361,7 +364,7 @@ describe("Astra R2 validator regressions (#529)", () => {
     expect(validateSession(session)).toEqual({ ok: true, errors: [] });
   });
 
-  test("archived sesi-1 (v2 protocol, no CRUD/streaming) is invalid + non-counting under v3", () => {
+  test("archived sesi-1 (v2 protocol, no CRUD/streaming) is invalid + non-counting under v4", () => {
     const archive = JSON.parse(
       readFileSync(resolve(import.meta.dir, "../../benchmarks/results/repeatability/session-20261227-1.json"), "utf8"),
     ) as Session;
@@ -370,7 +373,7 @@ describe("Astra R2 validator regressions (#529)", () => {
     // pair-set validation instead of silently counting toward #519.
     const validation = validateSession(archive);
     expect(validation.ok).toBe(false);
-    expect(validation.errors.join(" ")).toContain("schemaVersion != 2");
+    expect(validation.errors.join(" ")).toContain("schemaVersion != 3");
     expect(validation.errors.join(" ")).toContain("protocol != canonical");
     expect(archive.verdict.hostMatch).toBe(false);
     expect(archive.verdict.countsTowardRepeatability).toBe(false);
@@ -593,5 +596,33 @@ describe("S10 CRUD persistence + streaming scenarios (#519)", () => {
 
   test("equivalence probes: unknown path + wrong method 404 on both S10 servers", async () => {
     await assertScenarioEquivalence();
+  });
+});
+
+describe("protocol v4 fresh child process per sample (#519)", () => {
+  const good = {
+    run: 2, rps: 25_000, p50us: 300, p95us: 600, p99us: 900,
+    total: 50_000, errors: 0, rssBytes: 80_000_000,
+    cpuUserMicros: 1_000_000, cpuSystemMicros: 500_000,
+  };
+  test("parseChildSample accepts exact sample, rejects malformed fail-closed", () => {
+    expect(parseChildSample(`noise\nSAMPLE_JSON=${JSON.stringify(good)}\n`, 2, 2_000)).toEqual(good);
+    expect(() => parseChildSample("no sample here", 2, 2_000)).toThrow("no SAMPLE_JSON");
+    expect(() => parseChildSample("SAMPLE_JSON={bad", 2, 2_000)).toThrow("not valid JSON");
+    expect(() => parseChildSample(`SAMPLE_JSON=${JSON.stringify({ ...good, run: 3 })}`, 2, 2_000)).toThrow("run 3 != 2");
+    expect(() => parseChildSample(`SAMPLE_JSON=${JSON.stringify({ ...good, errors: 1 })}`, 2, 2_000)).toThrow("errors 1");
+    expect(() => parseChildSample(`SAMPLE_JSON=${JSON.stringify({ ...good, rps: 99_999 })}`, 2, 2_000)).toThrow("rps 99999");
+    expect(() => parseChildSample(`SAMPLE_JSON=${JSON.stringify({ ...good, p99us: 100 })}`, 2, 2_000)).toThrow("percentiles");
+  });
+
+  test("archived v3 session-20261230-3 never validates or counts under v4", () => {
+    const archive = JSON.parse(
+      readFileSync(resolve(import.meta.dir, "../../benchmarks/results/repeatability/session-20261230-3.json"), "utf8"),
+    ) as Session;
+    const validation = validateSession(archive);
+    expect(validation.ok).toBe(false);
+    expect(validation.errors.join(" ")).toContain("schemaVersion != 3");
+    expect(validation.errors.join(" ")).toContain("protocol != canonical");
+    expect(aggregateSessions([archive]).countingDays).toEqual([]);
   });
 });

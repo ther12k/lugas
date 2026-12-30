@@ -15,9 +15,13 @@
  * same pattern as validated POST); rps counts completed units, not requests.
  * Streaming unit (S10): GET /stream must return the exact 10-frame SSE
  * bytes and content-type; Lugas uses the sse() helper, raw enqueues the identical
- * frames on a ReadableStream. Protocol v3 / schemaVersion 2: sessions from
- * the v2 protocol (without CRUD/streaming) are invalid under this validator
- * and can never count toward the completed #519 acceptance.
+ * frames on a ReadableStream. Protocol v4 / schemaVersion 3: every
+ * scenario/framework/run sample is measured in a fresh child process, so
+ * process state (RSS growth, JIT/GC history from earlier scenarios) cannot
+ * carry into later samples. Sessions from earlier protocols (v3 measured
+ * all seven scenarios in one process; v2 lacked CRUD/streaming) are invalid
+ * under this validator and can never count toward the #519 acceptance;
+ * counting restarts under v4. Thresholds are unchanged from baseline-v4.
  *
  * Baseline-v4 (benchmarks/baselines/m5-accepted.json) was calibrated on
  * Oracle arm64 Neoverse-N1, 2 vCPU, Bun 1.4.0. A session only counts toward
@@ -60,7 +64,7 @@ export const REPEATABILITY_DIR = resolve(ROOT, "benchmarks", "results", "repeata
 export const CANONICAL = { runs: 5, durationMs: 2_000, concurrency: 8 } as const;
 /** Exact protocol identity; any other string is a different protocol and never counts. */
 export const CANONICAL_PROTOCOL =
-  "equivalent-routes-v3 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
+  "equivalent-routes-v4 (#519/#525) plain static/json/async/params + validated-post + crud-persistence (bun:sqlite create/read/update/read-back/delete/read-404 unit) + streaming-sse (10 frames, exact bytes+content-type); fresh child process per scenario/framework/run sample with 1000ms unmeasured warmup; raw vs lugas interleaved alternating order; exact status+body contract, abort on first violation";
 
 export type Threshold = { releaseBlockMinRps: number; alertMinRps: number; targetRps: number };
 export type Baseline = {
@@ -140,8 +144,8 @@ export type Verdict = {
   label: string;
 };
 export type Session = {
-  /** 2 = protocol v3 scenario set (incl. CRUD + streaming); v1/v2-protocol sessions never validate/count. */
-  schemaVersion: 2;
+  /** 3 = protocol v4 (fresh child process per sample); earlier-protocol sessions never validate/count. */
+  schemaVersion: 3;
   kind: "lugas-repeatability-session";
   sessionId: string;
   /** UTC calendar day, YYYY-MM-DD; cross-day aggregation keys on this. */
@@ -408,7 +412,7 @@ export function validateSession(input: unknown, baseline: Baseline = BASELINE_V4
   const errors: string[] = [];
   const fail = (msg: string) => errors.push(msg);
   if (!isRecord(input)) return { ok: false, errors: ["session is not an object"] };
-  if (input.schemaVersion !== 2) fail("schemaVersion != 2");
+  if (input.schemaVersion !== 3) fail("schemaVersion != 3");
   if (input.kind !== "lugas-repeatability-session") fail("kind != lugas-repeatability-session");
   if (typeof input.sessionId !== "string" || !/^session-\d{8}-\d+$/.test(input.sessionId)) fail("sessionId malformed");
   if (typeof input.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(input.date) || Number.isNaN(Date.parse(input.date))) {
@@ -776,6 +780,10 @@ export async function assertScenarioEquivalence(): Promise<void> {
   }
 }
 
+/** Unmeasured warmup inside each fresh child (protocol v4): JIT/connection
+ * warm-up is excluded from the timed window, identically on both sides. */
+export const WARMUP_MS = 1_000;
+
 async function measure(
   scenarioDef: (typeof SESSION_SCENARIOS)[number],
   framework: Framework,
@@ -786,6 +794,24 @@ async function measure(
   const { url, stop } = createScenarioServer(scenarioDef.scenario, framework);
   try {
     await scenarioDef.unit(url);
+    // Warmup: same unit/concurrency, unmeasured, contract still asserted.
+    const warmupDeadline = Date.now() + WARMUP_MS;
+    let warmupError: Error | undefined;
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (Date.now() < warmupDeadline) {
+          try {
+            await scenarioDef.unit(url);
+          } catch (error) {
+            warmupError ??= error as Error;
+            break;
+          }
+        }
+      }),
+    );
+    if (warmupError !== undefined) {
+      throw new Error(`${framework}-${scenarioDef.scenario} run ${run} warmup: ${warmupError.message}`);
+    }
     const cpuStart = process.cpuUsage();
     const deadline = Date.now() + durationMs;
     const latencies: number[] = [];
@@ -825,6 +851,92 @@ async function measure(
   } finally {
     stop();
   }
+}
+
+/** Internal child-mode env: "scenario|framework|run|durationMs|concurrency". */
+export const CHILD_ENV = "LUGAS_BENCH_CHILD";
+const SAMPLE_PREFIX = "SAMPLE_JSON=";
+
+/** Fail-closed parse of a child sample line; anything malformed aborts the session. */
+export function parseChildSample(stdout: string, expectedRun: number, durationMs: number): Sample {
+  const line = stdout.split("\n").filter((l) => l.startsWith(SAMPLE_PREFIX)).at(-1);
+  if (line === undefined) throw new Error("bench child produced no SAMPLE_JSON line");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line.slice(SAMPLE_PREFIX.length));
+  } catch {
+    throw new Error("bench child SAMPLE_JSON is not valid JSON");
+  }
+  if (!isRecord(parsed)) throw new Error("bench child sample is not an object");
+  const sample = parsed as unknown as Sample;
+  if (sample.run !== expectedRun) throw new Error(`bench child sample run ${sample.run} != ${expectedRun}`);
+  for (const key of ["rps", "p50us", "p95us", "p99us", "total", "rssBytes"] as const) {
+    if (!isFiniteNumber(sample[key]) || sample[key] <= 0) throw new Error(`bench child sample ${key} not positive`);
+  }
+  for (const key of ["errors", "cpuUserMicros", "cpuSystemMicros"] as const) {
+    if (!isFiniteNumber(sample[key]) || sample[key] < 0) throw new Error(`bench child sample ${key} negative/missing`);
+  }
+  if (sample.errors !== 0) throw new Error(`bench child sample errors ${sample.errors} != 0`);
+  if (!(sample.p50us <= sample.p95us && sample.p95us <= sample.p99us)) {
+    throw new Error("bench child sample percentiles out of order");
+  }
+  const expectedRps = Math.round(sample.total / (durationMs / 1000));
+  if (sample.rps !== expectedRps) throw new Error(`bench child sample rps ${sample.rps} != total/duration ${expectedRps}`);
+  return sample;
+}
+
+/**
+ * Protocol v4: one fresh child process per scenario/framework/run sample.
+ * The child re-imports this script in child mode, measures exactly one
+ * sample (server + client in the child, same as v3 measure()), prints it as
+ * SAMPLE_JSON, and exits; no process state crosses sample boundaries.
+ */
+async function measureInFreshProcess(
+  scenarioDef: (typeof SESSION_SCENARIOS)[number],
+  framework: Framework,
+  run: number,
+  durationMs: number,
+  concurrency: number,
+): Promise<Sample> {
+  const child = Bun.spawn([process.execPath, "run", import.meta.path], {
+    cwd: ROOT,
+    env: { ...process.env, [CHILD_ENV]: `${scenarioDef.scenario}|${framework}|${run}|${durationMs}|${concurrency}` },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const timeout = setTimeout(() => child.kill(), durationMs + 60_000);
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    if (exitCode !== 0) {
+      throw new Error(
+        `bench child ${framework}-${scenarioDef.scenario} run ${run} exit ${exitCode}: ${stderr.trim().slice(-500)}`,
+      );
+    }
+    return parseChildSample(stdout, run, durationMs);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Child mode entry: measure one sample, print SAMPLE_JSON, nothing else archives. */
+async function runChild(spec: string): Promise<void> {
+  const [scenario, framework, runRaw, durationRaw, concurrencyRaw] = spec.split("|");
+  const scenarioDef = SESSION_SCENARIOS.find((s) => s.scenario === scenario);
+  if (scenarioDef === undefined || (framework !== "raw-bun" && framework !== "lugas")) {
+    throw new Error(`bench child spec malformed: ${spec}`);
+  }
+  const run = Number(runRaw);
+  const durationMs = Number(durationRaw);
+  const concurrency = Number(concurrencyRaw);
+  if (![run, durationMs, concurrency].every((n) => Number.isInteger(n) && n > 0)) {
+    throw new Error(`bench child spec numbers malformed: ${spec}`);
+  }
+  const sample = await measure(scenarioDef, framework, run, durationMs, concurrency);
+  console.log(SAMPLE_PREFIX + JSON.stringify(sample));
 }
 
 /**
@@ -910,7 +1022,7 @@ async function main() {
     for (const scenarioDef of SESSION_SCENARIOS) {
       const order = runOrder.find((o) => o.scenario === scenarioDef.scenario && o.run === run)!.order;
       for (const framework of order) {
-        const sample = await measure(scenarioDef, framework, run, config.durationMs, config.concurrency);
+        const sample = await measureInFreshProcess(scenarioDef, framework, run, config.durationMs, config.concurrency);
         results.find((r) => r.scenario === scenarioDef.scenario && r.framework === framework)!.samples.push(sample);
         console.log(`${framework} ${scenarioDef.scenario} run=${run}: ${sample.rps} rps p99=${sample.p99us}us`);
       }
@@ -922,7 +1034,7 @@ async function main() {
   const summary = summarize(results);
   const verdict = evaluateVerdict(env, config, summary, baseline);
   const session: Session = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "lugas-repeatability-session",
     sessionId,
     date,
@@ -959,7 +1071,8 @@ async function main() {
 }
 
 if (import.meta.main) {
-  main().catch((error) => {
+  const childSpec = process.env[CHILD_ENV];
+  (childSpec === undefined ? main() : runChild(childSpec)).catch((error) => {
     console.error(error);
     process.exitCode = 1;
   });
