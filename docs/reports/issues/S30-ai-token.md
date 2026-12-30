@@ -26,7 +26,7 @@ repair turns, and the docs inventory repeated a summary per page.
 ## Change
 
 - `package.json` files += `llms.txt`, `llms-full.txt`, `skills`,
-  `docs/ai-agents.md` (AGENTS.md already shipped).
+  `docs/*.md` guide pages so llms inventory + ai-agents links resolve locally (AGENTS.md already shipped).
 - `scripts/generate-llms.ts` + regenerated `llms.txt`: self-contained
   canonical snippets (zod + guard imports, routeTree client), docs
   inventory names-only. 4,984 -> 3,902 chars (~1,246 -> ~976 estimated

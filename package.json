@@ -58,7 +58,7 @@
     "llms.txt",
     "llms-full.txt",
     "skills",
-    "docs/ai-agents.md"
+    "docs/*.md"
   ],
   "scripts": {
     "example:reference": "bun run examples/reference-app/server.ts",
