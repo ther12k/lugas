@@ -170,3 +170,28 @@ const { setCookie } = await sessions.issue({ userId });
 // protect routes:
 route({ before: [sessions.guard()], handler: (ctx) => json(200, { userId: ctx.session.data.userId }) });
 ```
+
+## Passkey login (ADR-0045)
+
+`createPasskeyManager` verifies WebAuthn ceremonies with zero runtime
+dependencies: ES256/EdDSA/RS256 via WebCrypto, RP ID + origin binding,
+single-use challenges, counter clone detection. Attestation `none`
+and packed self-attestation are accepted; packed x5c chains are
+rejected fail-closed. The app owns credential storage and recovery,
+and issues a session (above) after a verified assertion.
+
+```ts
+import { createMemoryChallengeStore, createPasskeyManager } from "lugas";
+
+const passkeys = createPasskeyManager({
+  rpId: "app.example",
+  rpName: "App",
+  origins: ["https://app.example"],
+  challengeStore: createMemoryChallengeStore(),
+});
+const { options, challenge } = await passkeys.registrationOptions({
+  userId, userName,
+});
+// browser: navigator.credentials.create({ publicKey: decodeOptions(options) })
+// server: const credential = await passkeys.verifyRegistration({ response, expectedChallenge: challenge });
+```
