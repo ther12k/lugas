@@ -56,6 +56,8 @@ Path params are segment-exact: a whole `:name` segment is a param (name starts w
 
 `api.head(path)` is available for explicit `HEAD` routes, bare any-method routes, and `GET`-only routes — Bun answers HEAD from the GET handler (the GET entry's query/headers schemas still apply). A HEAD exchange carries headers only, so every HEAD outcome types its payload as `undefined` (`result.data`/`result.error`), whatever body the handler declares; status discrimination is unchanged. The reverse does not hold: a `HEAD`-only route does not answer GET. In `routeTree()`, a GET-only path may list `"head"` in its descriptor verbs unless an explicit `HEAD`/`ALL` entry overrides it.
 
+A `never`-valued or optional method entry in the contract does not prove the route answers that verb: the canonical client excludes it in every variant of a union method map, and an explicit unusable entry in any variant blocks the `ALL` / HEAD-from-GET fallbacks rather than widening to them (the same rule `routeTree()` applies). A required opaque shorthand entry (`GET: unknown`) stays callable; an optional one (`GET?: unknown`) does not. Usable sibling entries stay callable.
+
 Unsupported paths and methods are **compile errors** — `api.get("/nope")` does not type-check. For genuinely dynamic calls there is a typed escape hatch, `api.request(method, path)`, which returns the raw `Response` and never weakens the canonical methods.
 
 ## Optional route tree

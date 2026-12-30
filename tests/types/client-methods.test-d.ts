@@ -4,6 +4,7 @@ import { route } from "../../src/core/route";
 import type { AppContract } from "../../src/core/contract";
 import type { HttpMethod } from "../../src/core/types";
 import type { LugasClient } from "../../src/client/create-client";
+import type { PathsForMethod, RouteEntryForMethod } from "../../src/client/types";
 
 type Expect<T extends true> = T;
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
@@ -74,4 +75,59 @@ function negatives(client: Client) {
   client.get("/nope");
   // @ts-expect-error lowercase verbs are rejected on the escape hatch
   client.request("get", "/ping");
+}
+
+// 5. #523 residual: a `never`-valued or optional entry does not prove the
+//    route answers that verb (mirrors routeTree's Usable check). An explicit
+//    unusable entry blocks the ALL / HEAD-from-GET fallbacks instead of
+//    widening to them; usable siblings stay callable.
+type SyntheticEntry = { readonly responses: unknown };
+type Synthetic = {
+  "/ok": { GET: SyntheticEntry };
+  "/head-never": { GET: SyntheticEntry; HEAD: never };
+  "/head-optional": { GET: SyntheticEntry; HEAD?: SyntheticEntry };
+  "/get-never": { GET: never };
+  "/get-optional": { GET?: SyntheticEntry };
+  "/all-never": { ALL: never };
+  "/all-optional": { ALL?: SyntheticEntry; GET: SyntheticEntry };
+  "/post-over-all": { ALL: SyntheticEntry; POST: never };
+  "/open": { GET: unknown };
+  "/open-optional": { GET?: unknown };
+  "/union-head-never-one": { GET: SyntheticEntry; HEAD: never } | { GET: SyntheticEntry };
+  "/union-head-mixed": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry; HEAD: never };
+  "/union-head-one": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry };
+  "/union-head-both": { GET: SyntheticEntry; HEAD: SyntheticEntry } | { GET: SyntheticEntry; HEAD: SyntheticEntry };
+  "/union-post-never-one": { ALL: SyntheticEntry; POST: never } | { ALL: SyntheticEntry };
+  "/dead": never;
+};
+type _t10 = Expect<
+  Equal<
+    PathsForMethod<Synthetic, "GET">,
+    "/ok" | "/head-never" | "/head-optional" | "/all-optional" | "/post-over-all" | "/open" | "/union-head-never-one" | "/union-head-mixed" | "/union-head-one" | "/union-head-both" | "/union-post-never-one"
+  >
+>;
+type _t11 = Expect<Equal<PathsForMethod<Synthetic, "HEAD">, "/ok" | "/post-over-all" | "/open" | "/union-head-both" | "/union-post-never-one">>;
+type _t12 = Expect<Equal<PathsForMethod<Synthetic, "POST">, never>>;
+type _t13 = Expect<Equal<RouteEntryForMethod<Synthetic, "/head-never", "HEAD">, never>>;
+type _t14 = Expect<Equal<RouteEntryForMethod<Synthetic, "/post-over-all", "POST">, never>>;
+type _t15 = Expect<Equal<RouteEntryForMethod<Synthetic, "/ok", "HEAD">, SyntheticEntry>>;
+function syntheticNegatives(client: LugasClient<Synthetic>) {
+  // @ts-expect-error explicit HEAD: never blocks the HEAD-from-GET fallback
+  client.head("/head-never");
+  // @ts-expect-error optional HEAD entry does not prove HEAD is answered
+  client.head("/head-optional");
+  // @ts-expect-error GET: never is not a callable GET route
+  client.get("/get-never");
+  // @ts-expect-error POST: never override blocks the ALL fallback
+  client.post("/post-over-all");
+  // @ts-expect-error optional opaque entry is not proof of a route
+  client.get("/open-optional");
+  // @ts-expect-error explicit HEAD: never in one union variant blocks HEAD-from-GET
+  client.head("/union-head-never-one");
+  // @ts-expect-error HEAD usable in only one union variant is not proof
+  client.head("/union-head-one");
+  // @ts-expect-error a never-valued path map proves no verb, HEAD included
+  client.head("/dead");
+  // @ts-expect-error a never-valued path map proves no verb
+  client.get("/dead");
 }
