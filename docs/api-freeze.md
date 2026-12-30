@@ -113,22 +113,23 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 
 | Kind | Exported names |
 | --- | --- |
-| Value | `RATE_LIMIT_PROBLEM_TYPE`, `bindServices`, `cookie`, `createMemoryRateLimitStore`, `csrfGuard`, `defineApp` |
-| Value | `defineModule`, `empty`, `form`, `formatSseEvent`, `guard`, `json` |
-| Value | `parseCookies`, `problem`, `rateLimit`, `redirect`, `route`, `service` |
-| Value | `sse`, `text`, `websocket`, `websocketOriginGuard` |
-| Type-only | `AppConfig`, `AppContract`, `CompiledLogging`, `CompiledOpenApi`, `CompressionConfig`, `CompressionEncoding` |
-| Type-only | `CookieAttrs`, `CorsConfig`, `CorsOriginDecision`, `CorsOriginInput`, `EtagConfig`, `FlattenPathMethods` |
-| Type-only | `FormConfig`, `FormDescriptor`, `GuardConfig`, `GuardDescriptor`, `GuardHandler`, `HealthConfig` |
-| Type-only | `HttpMethod`, `Jsonify`, `LogSink`, `LoggingConfig`, `LugasApp`, `LugasAppInstance` |
-| Type-only | `LugasLifecycle`, `LugasLogEntry`, `LugasLogFields`, `LugasLogLevel`, `ModuleConfig`, `ModuleDescriptor` |
-| Type-only | `MultipartBody`, `OpenApiConfig`, `OpenApiDocumentInfo`, `OpenApiRouteMetadata`, `OpenApiUiConfig`, `ProblemFields` |
-| Type-only | `RateLimitBlockedResponse`, `RateLimitConfig`, `RateLimitInfo`, `RateLimitKeyContext`, `RateLimitSnapshot`, `RateLimitStore` |
-| Type-only | `RedirectStatus`, `RouteConfig`, `RouteContract`, `RouteDescriptor`, `RouteHandler`, `RouteInputContract` |
-| Type-only | `SchemaLike`, `SecureHeadersConfig`, `ServerWebSocketLike`, `ServiceBound`, `ServiceConfig`, `ServiceDescriptor` |
-| Type-only | `ShutdownOptions`, `ShutdownOutcome`, `SpaConfig`, `SseConfig`, `SseEventInput`, `SseWriter` |
-| Type-only | `TelemetryConfig`, `TelemetryErrorClass`, `TelemetryRequestEnd`, `TelemetryRequestStart`, `TrustedOriginsConfig`, `TypedResponse` |
-| Type-only | `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage` |
+| Value | `RATE_LIMIT_PROBLEM_TYPE`, `bindServices`, `cookie`, `createMemoryRateLimitStore`, `createMemorySessionStore`, `createSessionManager` |
+| Value | `csrfGuard`, `defineApp`, `defineModule`, `empty`, `form`, `formatSseEvent` |
+| Value | `guard`, `json`, `parseCookies`, `problem`, `rateLimit`, `redirect` |
+| Value | `route`, `service`, `sse`, `text`, `websocket`, `websocketOriginGuard` |
+| Type-only | `AppConfig`, `AppContract`, `AuthenticatedSession`, `CompiledLogging`, `CompiledOpenApi`, `CompressionConfig` |
+| Type-only | `CompressionEncoding`, `CookieAttrs`, `CorsConfig`, `CorsOriginDecision`, `CorsOriginInput`, `EtagConfig` |
+| Type-only | `FlattenPathMethods`, `FormConfig`, `FormDescriptor`, `GuardConfig`, `GuardDescriptor`, `GuardHandler` |
+| Type-only | `HealthConfig`, `HttpMethod`, `IssuedSession`, `Jsonify`, `LogSink`, `LoggingConfig` |
+| Type-only | `LugasApp`, `LugasAppInstance`, `LugasLifecycle`, `LugasLogEntry`, `LugasLogFields`, `LugasLogLevel` |
+| Type-only | `ModuleConfig`, `ModuleDescriptor`, `MultipartBody`, `OpenApiConfig`, `OpenApiDocumentInfo`, `OpenApiRouteMetadata` |
+| Type-only | `OpenApiUiConfig`, `ProblemFields`, `RateLimitBlockedResponse`, `RateLimitConfig`, `RateLimitInfo`, `RateLimitKeyContext` |
+| Type-only | `RateLimitSnapshot`, `RateLimitStore`, `RedirectStatus`, `RouteConfig`, `RouteContract`, `RouteDescriptor` |
+| Type-only | `RouteHandler`, `RouteInputContract`, `SchemaLike`, `SecureHeadersConfig`, `ServerWebSocketLike`, `ServiceBound` |
+| Type-only | `ServiceConfig`, `ServiceDescriptor`, `SessionConfig`, `SessionGuardResult`, `SessionManager`, `SessionRecord` |
+| Type-only | `SessionStore`, `ShutdownOptions`, `ShutdownOutcome`, `SpaConfig`, `SseConfig`, `SseEventInput` |
+| Type-only | `SseWriter`, `TelemetryConfig`, `TelemetryErrorClass`, `TelemetryRequestEnd`, `TelemetryRequestStart`, `TrustedOriginsConfig` |
+| Type-only | `TypedResponse`, `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage` |
 
 ### `./client`
 
