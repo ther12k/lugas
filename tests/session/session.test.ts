@@ -143,3 +143,25 @@ describe("session hardening", () => {
     expect(() => createSessionManager({ store, now: 42 as never })).toThrow("now");
   });
 });
+
+describe("session future timestamps", () => {
+  test("record from the future fails closed", async () => {
+    const at = 1_000_000;
+    const sessions = createSessionManager<Data>({
+      now: () => at,
+      store: {
+        get: async () => ({
+          data: { userId: "evil" },
+          createdAt: at + 3_600_000,
+          expiresAt: at + 7_200_000,
+          lastSeenAt: at + 3_600_000,
+        }),
+        set: () => {},
+        delete: () => {},
+        consume: async () => null,
+      },
+    });
+    const reqWithToken = req(`__Host-session=${"a".repeat(43)}`);
+    expect(await sessions.authenticate(reqWithToken)).toBeNull();
+  });
+});
