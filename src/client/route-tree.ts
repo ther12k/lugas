@@ -77,7 +77,7 @@ type RestTail<Rest> = Rest extends `/${string}/${infer Tail}` ? `/${Tail}` : "/"
 type EntrySegment<Entry> = Entry extends readonly [string, infer Rest] ? RestSegment<Rest> : never;
 type ParamLike<S> = S extends "*" ? true : S extends `:${string}` ? true : false;
 type Advance<Entry, Segment> = Entry extends readonly [infer Path, infer Rest]
-  ? RestSegment<Rest> extends Segment ? readonly [Path, RestTail<Rest>] : never
+  ? [RestSegment<Rest>] extends [Segment] ? readonly [Path, RestTail<Rest>] : never
   : never;
 type GroupEntries<Entries, Segment> = Entries extends unknown ? Advance<Entries, Segment> : never;
 type ParamNames<Entries> = Entries extends unknown
@@ -91,7 +91,7 @@ type StaticSegments<Entries> = Entries extends unknown
     : never
   : never;
 type ParamEntries<Entries> = Entries extends unknown
-  ? ParamLike<EntrySegment<Entries>> extends true ? Entries : never
+  ? [ParamLike<EntrySegment<Entries>>] extends [true] ? Entries : never
   : never;
 type EntryPaths<Entries> = Entries extends readonly [infer Path, string] ? Path : never;
 type ConflictingEntries<Entries> =
@@ -101,7 +101,7 @@ type ConflictingEntries<Entries> =
       : never)
   // Two param names at this node conflict every path under either branch;
   // a single param name recurses into its branch for deeper conflicts.
-  | (IsUnion<ParamNames<Entries>> extends true
+  | ([IsUnion<ParamNames<Entries>>] extends [true]
       ? EntryPaths<ParamEntries<Entries>>
       : [ParamNames<Entries>] extends [never]
         ? never
@@ -305,7 +305,3 @@ export function routeTree<API, const D extends Descriptor>(
   // Keep the assertions here, where the runtime and type representations meet.
   return materialize(client as unknown as Dispatch, buildTree(descriptor)) as RouteTree<API, D>;
 }
-export type __S37Probe = ConflictingPaths<"/notes" | "/notes/:id" | "/health">;
-type __AssertNever<T> = [T] extends [never] ? true : T;
-const __s37Probe: __AssertNever<__S37Probe> = true;
-void __s37Probe;
