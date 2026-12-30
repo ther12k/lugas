@@ -58,7 +58,8 @@
     "llms.txt",
     "llms-full.txt",
     "skills",
-    "docs/*.md"
+    "docs/*.md",
+    "examples/README.md"
   ],
   "scripts": {
     "example:reference": "bun run examples/reference-app/server.ts",

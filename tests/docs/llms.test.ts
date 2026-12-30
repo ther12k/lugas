@@ -49,7 +49,7 @@ describe("llms.txt", () => {
 
   test("package ships the AI surfaces agents read", () => {
     const pkg = JSON.parse(readFileSync(resolve(import.meta.dir, "../../package.json"), "utf8"));
-    for (const f of ["llms.txt", "llms-full.txt", "skills", "docs/*.md", "AGENTS.md"]) {
+    for (const f of ["llms.txt", "llms-full.txt", "skills", "docs/*.md", "AGENTS.md", "examples/README.md"]) {
       expect(pkg.files).toContain(f);
     }
   });

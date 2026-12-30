@@ -177,6 +177,16 @@ describe("lugas/client export surface", () => {
     for (const mod of declaredClientModules) {
       expect(paths).toContain(mod);
     }
+    // AI surfaces ship in the tarball and every llms.txt inventory
+    // path resolves inside it (agent reads node_modules, not repo).
+    for (const f of ["llms.txt", "llms-full.txt", "skills/lugas/SKILL.md", "docs/ai-agents.md", "examples/README.md"]) {
+      expect(paths).toContain(f);
+    }
+    const inventory = readFileSync(join(ROOT, "llms.txt"), "utf8")
+      .split("\n").filter((l) => l.startsWith("- docs/") || l.startsWith("- examples/"))
+      .map((l) => l.slice(2).trim());
+    expect(inventory.length).toBeGreaterThan(40);
+    for (const entry of inventory) expect(paths).toContain(entry);
     console.log(`[m3-package] tarball entries: ${paths.length}`);
   });
 });
