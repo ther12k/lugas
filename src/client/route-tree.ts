@@ -295,5 +295,3 @@ export function routeTree<API, const D extends Descriptor>(
   // Keep the assertions here, where the runtime and type representations meet.
   return materialize(client as unknown as Dispatch, buildTree(descriptor)) as RouteTree<API, D>;
 }
-type __Entries = readonly ["/notes", "/notes"] | readonly ["/notes/:id", "/notes/:id"] | readonly ["/health", "/health"];
-type __Has<P, T> = [P] extends [T] ? "yes" : "no";
