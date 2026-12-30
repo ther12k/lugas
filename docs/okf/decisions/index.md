@@ -43,3 +43,4 @@
 41. [ADR-0041 — Generated Route Tree Descriptor From the Manifest](0041-generated-route-tree-descriptor.md)
 42. [ADR-0042 — Observability Level 2 (Proposed, design-only, #461)](0042-observability-level2.md)
 43. [ADR-0043 — Structural Service Adapter Contract (Proposed, design-only, #459/#460)](0043-structural-service-adapter-contract.md)
+44. [ADR-0044 — Opaque Cookie Session Helper (#572)](0044-session-helper.md)
