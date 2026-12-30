@@ -155,7 +155,7 @@ export const responses = [
 ## Typed client
 
 Client, testing, and manifest fences below import \`./app\` — the server
-fence above saved as `app.ts` (\`export default app\`).
+fence above saved as \`app.ts\` (\`export default app\`).
 
 \`\`\`ts
 import { createClient } from "lugas/client";
