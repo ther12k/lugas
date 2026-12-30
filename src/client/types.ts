@@ -55,16 +55,30 @@ type PathParamsFrom<Rest extends string, Seen extends string> =
 
 export type PathParams<TPath extends string> = PathParamsFrom<TPath, never>;
 
+/**
+ * An entry is usable only when it is concrete and required (#523 residual):
+ * a `never`-valued or optional (`Entry | undefined`) method entry does not
+ * prove the route answers that verb, mirroring `routeTree()`'s `Usable`
+ * check. An explicit unusable entry also blocks the `ALL`/HEAD-from-GET
+ * fallbacks instead of silently widening to them.
+ */
+type UsableEntry<Entry> = [Entry] extends [never] ? false : undefined extends Entry ? false : true;
+type MethodUsable<Map, K extends string> = K extends keyof Map ? UsableEntry<Map[K]> : false;
+
 /** Union of paths that support the given method (including `ALL` handlers). */
 export type PathsForMethod<TContract, TMethod extends HttpMethod> = TContract extends Record<string, unknown>
   ? {
       [P in keyof TContract]: TContract[P] extends Record<string, unknown>
         ? TMethod extends keyof TContract[P]
-          ? P & string
+          ? MethodUsable<TContract[P], TMethod> extends true
+            ? P & string
+            : never
           : "ALL" extends keyof TContract[P]
-          ? P & string
+          ? MethodUsable<TContract[P], "ALL"> extends true
+            ? P & string
+            : never
           : TMethod extends "HEAD"
-          ? "GET" extends keyof TContract[P]
+          ? MethodUsable<TContract[P], "GET"> extends true
             ? P & string // #523: Bun answers HEAD from the GET handler
             : never
           : never
@@ -94,11 +108,15 @@ export type RouteEntryForMethod<
   ? TPath extends keyof TContract
     ? TContract[TPath] extends Record<string, unknown>
       ? TMethod extends keyof TContract[TPath]
-        ? TContract[TPath][TMethod]
+        ? MethodUsable<TContract[TPath], TMethod> extends true
+          ? TContract[TPath][TMethod]
+          : never
         : "ALL" extends keyof TContract[TPath]
-        ? TContract[TPath]["ALL"]
+        ? MethodUsable<TContract[TPath], "ALL"> extends true
+          ? TContract[TPath]["ALL"]
+          : never
         : TMethod extends "HEAD"
-        ? "GET" extends keyof TContract[TPath]
+        ? MethodUsable<TContract[TPath], "GET"> extends true
           ? TContract[TPath]["GET"] // #523: HEAD is served by the GET entry
           : never
         : never
