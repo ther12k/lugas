@@ -47,12 +47,12 @@ function baselineRecord() {
       ambientLoad: 0.1, processes: ["init", "sshd"],
     },
     previousTier: {
-      tier: "smoke", verdict: "qualified", gitSha: SHA,
+      tier: "smoke", verdict: "qualified" as string, gitSha: SHA,
       bunVersion: "1.4.0", host: "intended-host",
     },
     processRecords: {
       coverageStart: START, coverageEnd: "2026-12-31T00:10:00.000Z",
-      maxGapSeconds: 30, disturbances: [], unexplainedActivity: false,
+      maxGapSeconds: 30, disturbances: [] as string[], unexplainedActivity: false,
     },
     soak: soak(600, 50),
     verdicts: { measurement: "pass", tier: "qualified" },
@@ -85,7 +85,7 @@ describe("soak qualification verifier", () => {
       unexplainedActivity: true,
     };
     record.previousTier = {
-      tier: "baseline", verdict: "not-qualified", gitSha: SHA,
+      tier: "baseline", verdict: "not-qualified" as string, gitSha: SHA,
       bunVersion: "1.4.0", host: "intended-host",
     };
     const verdict = verifySoakQualification(record);
