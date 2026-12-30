@@ -83,6 +83,58 @@ For a release-candidate soak, apply the [quiet-host rules](./performance-gates.m
 before starting and do not overlap with benchmark qualification. Record and
 rerun a disturbed measurement; do not relax thresholds to rescue it.
 
+### Quiet-host qualification protocol
+
+Three attempts met measurement thresholds without qualifying the Baseline or
+RC tier. [S19](./reports/issues/S19-baseline-soak-matrix.md): the Baseline
+duration met thresholds under competing lanes and no RC was run.
+[S24](./reports/issues/S24-soak-preflight.md): the completed longer runs met
+thresholds on a host that was not quiet, and the first RC attempt was
+interrupted. [S26](./reports/issues/S26-beta10-quiet-soak.md): Baseline had
+dispatcher-observed contention, RC bursts were unattributed and a quiet hour
+was not established, and RC ran after an unqualified Baseline. A measurement
+pass is therefore not a tier pass. The next Baseline/RC attempt must make the
+quiet condition auditable before, during and after the run, without changing
+any threshold above and without inventing a load-average cutoff, which the
+[quiet-host rules](./performance-gates.md#measurement-conditions) do not
+define:
+
+1. **Freeze and reserve.** Pin one SHA and Bun version for the whole
+   Smoke -> Baseline -> RC sequence, reserve a single window long enough for
+   all three tiers plus rerun slack, and record the reservation (host, window,
+   SHA, Bun version) before starting. No merge, build, test, benchmark or
+   other soak runs on that host during the window; a docs-only evidence merge
+   afterwards moves `main` but does not move the measured SHA, and the next
+   sequence re-runs Smoke on its own pinned SHA instead of inheriting an
+   earlier Smoke from a different SHA.
+2. **Go/no-go before every tier.** Immediately before Baseline and again
+   before RC, record a quiet-host go/no-go: competing lanes and scheduled
+   jobs paused for the window, ambient load, and the processes already
+   running. Already-running processes can disturb a tier by becoming active;
+   idle desktop/browser processes recorded at go/no-go are part of the
+   baseline condition only while they stay idle.
+3. **Gate sequentially on a recorded verdict.** Launch the next tier only
+   after a recorded **Qualified** verdict for the previous tier. A failed,
+   interrupted, inconclusive or disturbed attempt stops the sequence
+   regardless of harness exit status; preserve the record and rerun in a new
+   reserved window with a fresh reservation and go/no-go. A prior qualified
+   prerequisite carries into the retry only with the same pinned SHA, Bun
+   version and intended host; otherwise restart at Smoke. Never spend the
+   next tier's duration on a run that cannot qualify.
+4. **Attribute load for the full window.** Alongside the roughly 30 s
+   load-average samples, keep timestamped process-activity records covering
+   the whole window, including short-lived jobs, distinguishing the soak and
+   its monitor from competing CPU or I/O activity. Snapshots only at start,
+   peak and exit are not enough: a burst between snapshots, unexplained
+   significant activity, or a gap in monitoring leaves the tier **not
+   qualified**, however good the measurement looks.
+5. **Verdict separately.** The evidence record states two verdicts per tier:
+   the measurement verdict (thresholds, errors, p99, RSS, drain) and the
+   tier verdict (entry criteria met for the full window, with the
+   reservation, go/no-go, process records and any disturbance named). Tier
+   qualification requires both; a disturbed window is preserved and rerun,
+   never rescued by relaxing thresholds or by arguing from a passing p99.
+
 ```sh
 bun run scripts/soak-baseline.ts --duration-seconds 60 --concurrency 8 --max-error-rate 0 --p99-budget-ms 100
 ```
