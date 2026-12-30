@@ -208,10 +208,22 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   const processRecordsEarly = isObj(record.processRecords) ? record.processRecords : null;
   const captureEndEarly = processRecordsEarly ? parseTime(processRecordsEarly.captureEnd) : null;
   const receiptEarly = isObj(record.runReceipt) ? record.runReceipt : null;
+  const receiptStartEarly = receiptEarly ? parseTime(receiptEarly.startedAt) : null;
   const receiptEndEarly = receiptEarly ? parseTime(receiptEarly.finishedAt) : null;
-  const actualEnd = captureEndEarly ?? receiptEndEarly ?? runEnd;
-  if (actualEnd !== null && receiptEndEarly !== null && receiptEndEarly < actualEnd) {
-    failures.push("run-receipt-finished-before-capture-end");
+  // One authoritative interval for every tier: earliest recorded start to
+  // latest recorded finish. Reservation, coverage, go/no-go, process
+  // samples and prerequisite non-overlap all bind to this interval.
+  const actualStart = startedAt === null ? receiptStartEarly
+    : receiptStartEarly === null ? startedAt : Math.min(startedAt, receiptStartEarly);
+  const endBounds = [captureEndEarly, receiptEndEarly, runEnd]
+    .filter((value): value is number => value !== null);
+  const actualEnd = endBounds.length === 0 ? null : Math.max(...endBounds);
+  if (receiptEndEarly !== null && runEnd !== null && receiptEndEarly < runEnd) {
+    failures.push("run-receipt-shorter-than-run");
+  }
+  if (captureEndEarly !== null && receiptEndEarly !== null
+    && captureEndEarly < receiptEndEarly) {
+    failures.push("process-capture-ends-before-receipt-finish");
   }
 
   if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
@@ -270,8 +282,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     if (reservation.host !== record.host) failures.push("reservation-host-mismatch");
     const windowStart = parseTime(reservation.windowStart);
     const windowEnd = parseTime(reservation.windowEnd);
-    if (windowStart === null || windowEnd === null || startedAt === null || actualEnd === null
-      || windowStart > startedAt || windowEnd < actualEnd) {
+    if (windowStart === null || windowEnd === null || actualStart === null || actualEnd === null
+      || windowStart > actualStart || windowEnd < actualEnd) {
       failures.push("reservation-window-does-not-cover-run");
     }
   }
@@ -281,7 +293,7 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
     failures.push("go-no-go-missing");
   } else {
     const recordedAt = parseTime(goNoGo.recordedAt);
-    if (recordedAt === null || startedAt === null || recordedAt > startedAt) {
+    if (recordedAt === null || actualStart === null || recordedAt > actualStart) {
       failures.push("go-no-go-not-before-run");
     }
     if (goNoGo.competingLanesPaused !== true) failures.push("competing-lanes-not-paused");
@@ -324,12 +336,16 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
         ? previousRecord.processRecords : null;
       const previousReceipt = isObj(previousRecord.runReceipt)
         ? previousRecord.runReceipt : null;
-      const previousActualEnd = (previousProcess ? parseTime(previousProcess.captureEnd) : null)
-        ?? (previousReceipt ? parseTime(previousReceipt.finishedAt) : null)
-        ?? (previousStart !== null && previousElapsed !== null
-          ? previousStart + previousElapsed + previousShutdown : null);
-      if (previousStart === null || previousElapsed === null || startedAt === null
-        || previousActualEnd === null || previousActualEnd > startedAt) {
+      const previousEndBounds = [
+        previousProcess ? parseTime(previousProcess.captureEnd) : null,
+        previousReceipt ? parseTime(previousReceipt.finishedAt) : null,
+        previousStart !== null && previousElapsed !== null
+          ? previousStart + previousElapsed + previousShutdown : null,
+      ].filter((value): value is number => value !== null);
+      const previousActualEnd = previousEndBounds.length === 0
+        ? null : Math.max(...previousEndBounds);
+      if (previousStart === null || previousElapsed === null || actualStart === null
+        || previousActualEnd === null || previousActualEnd > actualStart) {
         failures.push("previous-tier-not-completed-before-run");
       }
     }
@@ -341,8 +357,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   } else {
     const coverageStart = parseTime(processRecords.coverageStart);
     const coverageEnd = parseTime(processRecords.coverageEnd);
-    if (coverageStart === null || coverageEnd === null || startedAt === null || actualEnd === null
-      || coverageStart > startedAt || coverageEnd < actualEnd) {
+    if (coverageStart === null || coverageEnd === null || actualStart === null
+      || actualEnd === null || coverageStart > actualStart || coverageEnd < actualEnd) {
       failures.push("process-records-do-not-cover-run");
     }
     // Timestamped samples are the evidence; the gap is computed from
@@ -378,17 +394,17 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
       if (captureEnd === null || runEnd === null || captureEnd < runEnd) {
         failures.push("process-capture-end-missing");
       }
-      if (malformed || startedAt === null || captureEnd === null) {
+      if (malformed || actualStart === null || actualEnd === null) {
         failures.push("process-samples-malformed");
       } else {
         times.sort((a, b) => a - b);
-        const points = [startedAt,
-          ...times.filter((at) => at >= startedAt && at <= captureEnd), captureEnd];
+        const points = [actualStart,
+          ...times.filter((at) => at >= actualStart && at <= actualEnd), actualEnd];
         let maxGapMs = 0;
         for (let i = 1; i < points.length; i += 1) {
           maxGapMs = Math.max(maxGapMs, points[i]! - points[i - 1]!);
         }
-        if (times[0]! > startedAt || times[times.length - 1]! < captureEnd
+        if (times[0]! > actualStart || times[times.length - 1]! < actualEnd
           || maxGapMs > MAX_PROCESS_GAP_SECONDS * 1000) {
           failures.push("process-records-gap-too-large");
         }

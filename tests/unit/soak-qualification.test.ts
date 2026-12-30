@@ -64,7 +64,7 @@ function runReceipt(soakRecord: ReturnType<typeof soak>) {
   return {
     command: "bun run scripts/soak-baseline.ts --concurrency 8",
     exitCode: 0, gitSha: SHA, host: HOST,
-    startedAt: new Date(start - 1000).toISOString(),
+    startedAt: new Date(start).toISOString(),
     finishedAt: new Date(start + soakRecord.durationMs + soakRecord.shutdown.durationMs).toISOString(),
     stdout,
     stdoutSha256: new Bun.CryptoHasher("sha256").update(stdout).digest("hex"),
@@ -289,6 +289,19 @@ describe("soak qualification verifier", () => {
     overrun.runReceipt.finishedAt = "2026-12-31T02:00:01.000Z";
     expect(verifySoakQualification(overrun).tierVerdict.failures)
       .toContain("reservation-window-does-not-cover-run");
+  });
+
+  test("one authoritative interval binds receipt, capture, reservation and Smoke", () => {
+    const lateReceipt = baselineRecord();
+    lateReceipt.runReceipt.finishedAt = "2026-12-31T02:00:01.000Z";
+    const late = verifySoakQualification(lateReceipt);
+    expect(late.tierVerdict.failures).toContain("process-capture-ends-before-receipt-finish");
+    expect(late.tierVerdict.failures).toContain("reservation-window-does-not-cover-run");
+
+    const shortSmoke = smokeRecord();
+    shortSmoke.runReceipt.finishedAt = shortSmoke.soak.startedAt;
+    expect(verifySoakQualification(shortSmoke).tierVerdict.failures)
+      .toContain("run-receipt-shorter-than-run");
   });
 
   test("rejects malformed records and wrong tier parameters", () => {
