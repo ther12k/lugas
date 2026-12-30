@@ -102,8 +102,7 @@ ordered guards, wire-honest JSON response types, and a typed client.
 ## Canonical server API
 
 \`\`\`ts
-import { defineApp } from "lugas";
-import { route, json, guard } from "lugas";
+import { defineApp, json, route } from "lugas";
 import { z } from "zod";
 
 const app = defineApp({
@@ -113,6 +112,8 @@ const app = defineApp({
     },
   },
 });
+
+export default app;
 \`\`\`
 
 ## Canonical client API
@@ -125,13 +126,15 @@ import type app from "./app";
 const client = createClient<AppContract<typeof app>>({ baseUrl: "http://localhost:3000" });
 const api = routeTree(client, { "/users/:id": ["get"] } as const);
 const result = await api.users({ id: "42" }).get();
-// result.ok === true → result.data is { id: string } (schema output)
+if (result.ok) console.log(result.data.id); // { id: string }
 \`\`\`
 
 ## Guard pattern
 
 \`\`\`ts
-const authGuard = guard({
+import { guard, json } from "lugas";
+
+export const authGuard = guard({
   name: "auth",
   handler: ({ request }) => (request.headers.get("authorization") ? {} : json(401, { error: "unauthorized" })),
 });
