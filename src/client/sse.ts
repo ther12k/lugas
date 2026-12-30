@@ -209,9 +209,6 @@ export function subscribeSse<TData = unknown>(
             if (done) break;
             armWatchdog();
             buffer += decoder.decode(value, { stream: true });
-            if (encoder.encode(buffer).length > maxEventBytes) {
-              throw new Error(`${PREFIX} event exceeded maxEventBytes ${maxEventBytes}`);
-            }
             for (;;) {
               const lf = buffer.indexOf("\n");
               const cr = buffer.indexOf("\r");
@@ -228,6 +225,11 @@ export function subscribeSse<TData = unknown>(
               const line = buffer.slice(0, index);
               buffer = buffer.slice(index + width);
               handleLine(line);
+            }
+            // Only the incomplete remainder counts toward the current
+            // event; complete small events in one chunk never aggregate.
+            if (eventBytes + encoder.encode(buffer).length > maxEventBytes) {
+              throw new Error(`${PREFIX} event exceeded maxEventBytes ${maxEventBytes}`);
             }
           }
           buffer += decoder.decode();
