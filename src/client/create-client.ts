@@ -38,6 +38,9 @@ export type ClientHeadersProvider =
   | ClientDefaultHeaders
   | (() => ClientDefaultHeaders | Promise<ClientDefaultHeaders>);
 
+/** Fetch credentials mode (own type: the DOM lib name is not in scope). */
+export type ClientCredentials = "omit" | "same-origin" | "include";
+
 export type ClientConfig = {
   /** Origin (+ optional base path). Trailing slashes are normalized. */
   readonly baseUrl: string | URL;
@@ -52,7 +55,7 @@ export type ClientConfig = {
    * Default `credentials` mode (cookie-session apps use `"include"`).
    * A per-call platform `credentials` option wins.
    */
-  readonly credentials?: RequestCredentials | undefined;
+  readonly credentials?: ClientCredentials | undefined;
 };
 
 export type NormalizedBaseUrl = {
