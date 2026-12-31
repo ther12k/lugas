@@ -229,6 +229,44 @@ if (!res.ok) res.error?.code;  // undefined for a bare transport 413
 - The **platform generates the boundary**: the client never sets `content-type`, and a caller-supplied content type is a conflict (`LUGAS_CLIENT_008`).
 - Cancellation and every other platform option behave exactly as on JSON calls.
 
+## Passkey ceremonies in the browser
+
+The server passkey manager (see [cookies](./cookies.md#passkey-login-adr-0045))
+speaks JSON with base64url strings; `navigator.credentials.create/get`
+speaks `ArrayBuffer`s. Four helpers from `lugas/client` convert both
+directions, so the ceremony needs no hand-rolled base64url code:
+
+```ts
+import {
+  passkeyAuthenticationOptions,
+  passkeyAuthenticationResponse,
+  passkeyRegistrationOptions,
+  passkeyRegistrationResponse,
+} from "lugas/client";
+
+// optionsJson is the `options` object the server returned as JSON.
+const created = await navigator.credentials.create({
+  publicKey: passkeyRegistrationOptions(optionsJson),
+});
+const registration = passkeyRegistrationResponse(created); // POST to verify
+
+const asserted = await navigator.credentials.get({
+  publicKey: passkeyAuthenticationOptions(optionsJson),
+});
+const authentication = passkeyAuthenticationResponse(asserted); // POST to verify
+```
+
+Conversion is fail-closed (`LUGAS_PASSKEY_CLIENT_001`): malformed or
+non-canonical base64url, a challenge under 16 bytes, a user id over
+64 bytes, unknown option keys, and credential objects whose `id` does
+not match `rawId` all throw instead of producing a half-converted
+ceremony. Unknown keys are rejected rather than dropped, so a future
+server field (for example WebAuthn `extensions`) fails loudly until the
+helper learns it. Transports come from `response.getTransports()` when
+the browser provides it; a null `userHandle` is preserved as null.
+The helpers are browser-safe with no Bun APIs and no runtime import of
+the server passkey manager.
+
 ## Error classes
 
 The client's own failures are typed classes, distinct from HTTP failures:

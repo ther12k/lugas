@@ -55,6 +55,8 @@ Client-side codes `LUGAS_CLIENT_001`–`010` are defined in
 | LUGAS_COMPRESSION_001 | defineApp() | invalid compression configuration | pass compression: true or { encodings?: ["gzip","deflate"], minSize?, types? } |
 | LUGAS_ETAG_001 | defineApp() | invalid etag configuration | pass etag: true or { weak?: boolean } |
 | LUGAS_RATE_LIMIT_001 | rateLimit() | invalid rate-limit configuration | allowed keys: limit, windowMs, store, key, keyPrefix, message; limit/windowMs are positive integers and store implements get()/increment() |
+| LUGAS_PASSKEY_001 | createPasskeyManager() / verify | invalid passkey config or failed ceremony verification | check rpId/origins/challengeStore; challenges are single-use and bound server-side |
+| LUGAS_PASSKEY_CLIENT_001 | passkey client helpers | malformed options JSON or credential object | pass the server options JSON unchanged; convert the navigator.credentials result, not a hand-built object |
 | LUGAS_ORIGIN_001 | csrfGuard(), websocketOriginGuard() | invalid trusted origins configuration | pass `{ trustedOrigins: [...] }` with unique, exact serialized http/https origins |
 | LUGAS_TELEMETRY_001 | defineApp() | invalid telemetry configuration | allowed keys: onRequestStart, onRequestEnd; both are functions |
 | LUGAS_FORM_001 | form() | invalid form limits configuration | allowed keys: maxFields, maxFiles, maxFileSize; limits are positive integers |

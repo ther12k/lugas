@@ -59,7 +59,13 @@ Notes: schemas are Standard Schema (zod/valibot) on any of
 `params/query/headers/body`; transformed outputs (e.g.
 `z.coerce.number()`) arrive transformed on ctx. Guards run in
 `before` order. Typed client: `createClient`/`routeTree` from
-`lugas/client` (see llms.txt).
+`lugas/client` (see llms.txt). Passkey ceremonies: server
+`createPasskeyManager` options JSON converts with
+`passkeyRegistrationOptions`/`passkeyAuthenticationOptions` from
+`lugas/client` before `navigator.credentials.create/get`, and the
+credential converts back with
+`passkeyRegistrationResponse`/`passkeyAuthenticationResponse` for the
+verify call — never hand-roll base64url conversion.
 
 ### Inspect routes
 
