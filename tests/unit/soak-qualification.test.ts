@@ -662,6 +662,27 @@ describe("soak qualification verifier", () => {
       (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "windows"; },
       (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "banana-arch"; },
       (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "x86_64"; },
+      // Node-style identities Bun never ships, and unsupported
+      // platform/arch combinations, fail closed too.
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "aix"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "s390x"; },
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.soak.runtime.platform = "darwin";
+        r.soak.runtime.arch = "ia32";
+      },
+      // Outside the supported Bun range (>=1.4.0 <1.6.0).
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "1.3.14";
+        r.soak.runtime.bunVersion = "1.3.14";
+      },
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "1.6.0";
+        r.soak.runtime.bunVersion = "1.6.0";
+      },
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "9.9.9";
+        r.soak.runtime.bunVersion = "9.9.9";
+      },
     ]) {
       const record = smokeRecord();
       mutate(record);
@@ -685,6 +706,8 @@ describe("soak qualification verifier", () => {
       ["1.5.0", "linux", "arm64"],
       ["1.5.0-canary.1+abc123", "darwin", "arm64"],
       ["1.4.0", "win32", "x64"],
+      ["1.4.0", "freebsd", "arm64"],
+      ["1.5.0", "android", "arm64"],
     ] as const) {
       const record = smokeRecord();
       record.bunVersion = bunVersion;

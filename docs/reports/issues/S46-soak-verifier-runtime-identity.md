@@ -37,16 +37,23 @@ not evidence of any Bun run.
 
 - `scripts/verify-soak-qualification.ts`: `runtime.bunVersion` and the
   envelope `bunVersion` must be a semver string of the shape
-  `Bun.version` emits (canary prerelease/build suffixes allowed);
-  `runtime.platform`/`runtime.arch` must be values
-  `process.platform`/`process.arch` can emit. Failures reuse
+  `Bun.version` emits within the supported `>=1.4.0 <1.6.0` range
+  (canary prerelease/build suffixes allowed);
+  `runtime.platform`/`runtime.arch` must be a native target Bun
+  ships for that range (Linux/macOS/Windows/FreeBSD/experimental
+  Android on x64/arm64; FreeBSD since 1.3.14, Windows arm64 since
+  1.3.10, so the full matrix holds across 1.4/1.5). Node-style
+  identities Bun never emits (`aix`, `s390x`, `ia32`) and
+  unsupported combinations fail closed. Failures reuse
   `runtime-identity-missing` (measurement) and
   `bun-version-not-pinned` (tier). No tier duration, concurrency,
   p99 budget, RSS bound, drain bound, or load-average cutoff changes.
-- `tests/unit/soak-qualification.test.ts`: placeholder, `v`-prefixed
-  and truncated versions, and non-emittable platform/arch values
-  (`windows`, `x86_64`) each fail closed with the receipt recomputed;
-  stable and canary versions on linux/darwin/win32 still qualify.
+- `tests/unit/soak-qualification.test.ts`: placeholder, `v`-prefixed,
+  truncated and out-of-supported-range versions, and non-emittable
+  platform/arch values (`windows`, `x86_64`, `aix`, `s390x`,
+  darwin/ia32) each fail closed with the receipt recomputed; stable
+  and canary versions on linux/darwin/win32/freebsd/android still
+  qualify.
 - `docs/operational-baseline.md`: evidence-record paragraph states
   the runtime-identity binding.
 - `CHANGELOG.md`: Unreleased/Fixed entry.

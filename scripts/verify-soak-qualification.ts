@@ -140,25 +140,34 @@ function isSha(value: unknown): value is string {
 
 /**
  * `Bun.version` is a semver string (e.g. "1.5.0", canary builds carry a
- * prerelease/build suffix). Anything else — "banana", "v1.5.0", "1.5" —
- * is not a version the harness could have emitted, however consistently
- * the envelope repeats it.
+ * prerelease/build suffix), and Lugas supports stable Bun
+ * `>=1.4.0 <1.6.0` (CHANGELOG), so a qualification record pins a
+ * version in that range. Anything else — "banana", "v1.5.0", "1.5",
+ * or an unsupported release line — is not a version this protocol
+ * qualifies, however consistently the envelope repeats it.
  */
 function isBunVersion(value: unknown): value is string {
-  return typeof value === "string"
-    && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
-      .test(value);
+  if (typeof value !== "string") return false;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+    .exec(value);
+  return match !== null && match[1] === "1"
+    && (match[2] === "4" || match[2] === "5");
 }
 
-/** Values `process.platform` / `process.arch` can actually emit. */
-const RUNTIME_PLATFORMS = new Set([
-  "aix", "android", "cygwin", "darwin", "freebsd", "haiku", "linux",
-  "netbsd", "openbsd", "sunos", "win32",
-]);
-const RUNTIME_ARCHES = new Set([
-  "arm", "arm64", "ia32", "loong64", "mips", "mipsel", "ppc", "ppc64",
-  "riscv64", "s390", "s390x", "x64",
-]);
+/**
+ * Native targets Bun actually ships for the supported 1.4/1.5 lines:
+ * Linux, macOS and Windows on x64/arm64, FreeBSD x64/arm64 (since
+ * 1.3.14) and experimental Android x64/arm64. Node-style identities
+ * Bun never emits (`aix`, `s390x`, `ia32`, ...) and unsupported
+ * platform/arch combinations are not evidence of a Bun run.
+ */
+const RUNTIME_TARGETS: Record<string, ReadonlySet<string>> = {
+  linux: new Set(["x64", "arm64"]),
+  darwin: new Set(["x64", "arm64"]),
+  win32: new Set(["x64", "arm64"]),
+  freebsd: new Set(["x64", "arm64"]),
+  android: new Set(["x64", "arm64"]),
+};
 
 /** Exact key set, as already required for statuses/attemptsByPath. */
 function hasExactKeys(value: unknown, keys: readonly string[]): boolean {
@@ -251,8 +260,8 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   // "banana" consistently in the envelope and the soak object is not
   // evidence of any Bun run.
   if (!isBunVersion(runtime.bunVersion)
-    || typeof runtime.platform !== "string" || !RUNTIME_PLATFORMS.has(runtime.platform)
-    || typeof runtime.arch !== "string" || !RUNTIME_ARCHES.has(runtime.arch)) {
+    || typeof runtime.platform !== "string" || typeof runtime.arch !== "string"
+    || !(RUNTIME_TARGETS[runtime.platform]?.has(runtime.arch) ?? false)) {
     failures.push("runtime-identity-missing");
   }
   // Workload counters must be internally consistent, not just positive:
