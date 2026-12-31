@@ -83,4 +83,5 @@ export type {
   PasskeyCredentialDescriptor,
   PasskeyRegistrationResponse,
   PasskeyRequestOptions,
+  PasskeyTransport,
 } from "./passkey";

@@ -358,6 +358,7 @@
         "PasskeyCredentialDescriptor",
         "PasskeyRegistrationResponse",
         "PasskeyRequestOptions",
+        "PasskeyTransport",
         "RouteTree",
         "SseClientEvent",
         "SseSubscribeOptions",

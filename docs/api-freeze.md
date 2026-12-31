@@ -151,9 +151,9 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | Type-only | `ClientQueryInput`, `ClientQueryValue`, `ClientRequestErrorCode`, `ClientResult`, `ClientResultForOutcome`, `ClientSuccess` |
 | Type-only | `ClientWildcardValue`, `FormBodyInput`, `FormBodyValue`, `FormBodyValues`, `LugasClient`, `MethodBodyInput` |
 | Type-only | `MethodCallInput`, `MethodHeadersInput`, `MethodParamsInput`, `MethodPlatformInit`, `MethodQueryInput`, `NormalizedBaseUrl` |
-| Type-only | `PasskeyAuthenticationResponse`, `PasskeyCreationOptions`, `PasskeyCredentialDescriptor`, `PasskeyRegistrationResponse`, `PasskeyRequestOptions`, `RouteTree` |
-| Type-only | `SseClientEvent`, `SseSubscribeOptions`, `SseSubscription`, `StatusBranch`, `UploadOptions`, `UploadProgress` |
-| Type-only | `UploadResult`, `UploadTransport` |
+| Type-only | `PasskeyAuthenticationResponse`, `PasskeyCreationOptions`, `PasskeyCredentialDescriptor`, `PasskeyRegistrationResponse`, `PasskeyRequestOptions`, `PasskeyTransport` |
+| Type-only | `RouteTree`, `SseClientEvent`, `SseSubscribeOptions`, `SseSubscription`, `StatusBranch`, `UploadOptions` |
+| Type-only | `UploadProgress`, `UploadResult`, `UploadTransport` |
 
 ### `./client/bun`
 

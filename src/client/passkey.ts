@@ -33,69 +33,58 @@ import type {
   RegistrationResponse,
 } from "../core/passkey";
 
+/** Transports WebAuthn defines; unknown values fail closed. */
+export type PasskeyTransport =
+  | "usb"
+  | "nfc"
+  | "ble"
+  | "internal"
+  | "hybrid"
+  | "smart-card";
+
 export type PasskeyCredentialDescriptor = {
   readonly type: "public-key";
   readonly id: ArrayBuffer;
-  readonly transports?: readonly string[] | undefined;
+  readonly transports?: PasskeyTransport[];
 };
 
-/** Structurally a DOM `PublicKeyCredentialCreationOptions`. */
+/**
+ * Structurally a DOM `PublicKeyCredentialCreationOptions`: mutable
+ * arrays and optionals without explicit `undefined`, so the value
+ * passes to `navigator.credentials.create` under
+ * `exactOptionalPropertyTypes` with no cast and no DOM lib required
+ * here. Absent optionals are omitted, never set to `undefined`.
+ */
 export type PasskeyCreationOptions = {
   readonly challenge: ArrayBuffer;
-  readonly rp: { readonly id?: string | undefined; readonly name: string };
+  readonly rp: { readonly id?: string; readonly name: string };
   readonly user: {
     readonly id: ArrayBuffer;
     readonly name: string;
     readonly displayName: string;
   };
-  readonly pubKeyCredParams: readonly {
+  readonly pubKeyCredParams: {
     readonly type: "public-key";
     readonly alg: number;
   }[];
-  readonly timeout?: number | undefined;
-  readonly attestation?:
-    | "none"
-    | "indirect"
-    | "direct"
-    | "enterprise"
-    | undefined;
-  readonly authenticatorSelection?:
-    | {
-        readonly authenticatorAttachment?:
-          | "platform"
-          | "cross-platform"
-          | undefined;
-        readonly residentKey?:
-          | "discouraged"
-          | "preferred"
-          | "required"
-          | undefined;
-        readonly requireResidentKey?: boolean | undefined;
-        readonly userVerification?:
-          | "discouraged"
-          | "preferred"
-          | "required"
-          | undefined;
-      }
-    | undefined;
-  readonly excludeCredentials?:
-    | readonly PasskeyCredentialDescriptor[]
-    | undefined;
+  readonly timeout?: number;
+  readonly attestation?: "none" | "indirect" | "direct" | "enterprise";
+  readonly authenticatorSelection?: {
+    readonly authenticatorAttachment?: "platform" | "cross-platform";
+    readonly residentKey?: "discouraged" | "preferred" | "required";
+    readonly requireResidentKey?: boolean;
+    readonly userVerification?: "discouraged" | "preferred" | "required";
+  };
+  readonly excludeCredentials?: PasskeyCredentialDescriptor[];
 };
 
 /** Structurally a DOM `PublicKeyCredentialRequestOptions`. */
 export type PasskeyRequestOptions = {
   readonly challenge: ArrayBuffer;
-  readonly rpId?: string | undefined;
-  readonly timeout?: number | undefined;
-  readonly userVerification?:
-    | "discouraged"
-    | "preferred"
-    | "required"
-    | undefined;
-  readonly allowCredentials?:
-    | readonly PasskeyCredentialDescriptor[]
-    | undefined;
+  readonly rpId?: string;
+  readonly timeout?: number;
+  readonly userVerification?: "discouraged" | "preferred" | "required";
+  readonly allowCredentials?: PasskeyCredentialDescriptor[];
 };
 
 /** Wire JSON `verifyRegistration` accepts; POST it as-is. */
@@ -193,26 +182,45 @@ function optionalEnum<T extends string>(
 }
 function optionalTimeout(value: unknown): number | undefined {
   if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    fail("timeout must be a positive integer number of milliseconds");
+  if (typeof value !== "number" || !Number.isSafeInteger(value)
+    || value <= 0 || value > 0xffff_ffff) {
+    fail("timeout must be a positive unsigned 32-bit integer of milliseconds");
   }
   return value;
+}
+/** `{ [key]: value }`, or `{}` when absent: optionals are omitted,
+ * never present as explicit `undefined` (DOM assignability). */
+function optionalField<K extends string, V>(
+  key: K,
+  value: V | undefined,
+): { [P in K]?: V } {
+  return value === undefined ? {} : { [key]: value } as { [P in K]: V };
 }
 function challenge(value: unknown): ArrayBuffer {
   const bytes = base64UrlToBytes(value, "challenge");
   if (bytes.length < 16) fail("challenge must decode to at least 16 bytes");
   return toArrayBuffer(bytes);
 }
-function transports(value: unknown, field: string): readonly string[] {
+const TRANSPORTS: readonly PasskeyTransport[] = [
+  "usb",
+  "nfc",
+  "ble",
+  "internal",
+  "hybrid",
+  "smart-card",
+];
+function transports(value: unknown, field: string): PasskeyTransport[] {
   if (!Array.isArray(value)) fail(`${field} must be an array of strings`);
-  return value.map((entry, index) =>
-    nonEmptyString(entry, `${field}[${index}]`)
-  );
+  return value.map((entry, index) => {
+    const transport = optionalEnum(entry, TRANSPORTS, `${field}[${index}]`);
+    if (transport === undefined) fail(`${field}[${index}] is required`);
+    return transport;
+  });
 }
 function credentialDescriptors(
   value: unknown,
   field: string,
-): readonly PasskeyCredentialDescriptor[] | undefined {
+): PasskeyCredentialDescriptor[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) fail(`${field} must be an array`);
   return value.map((entry, index) => {
@@ -269,8 +277,9 @@ export function passkeyRegistrationOptions(
         fail(`options.pubKeyCredParams[${index}].type must be "public-key"`);
       }
       const alg = param["alg"];
-      if (typeof alg !== "number" || !Number.isSafeInteger(alg)) {
-        fail(`options.pubKeyCredParams[${index}].alg must be an integer`);
+      if (typeof alg !== "number" || !Number.isSafeInteger(alg)
+        || alg < -0x8000_0000 || alg > 0x7fff_ffff) {
+        fail(`options.pubKeyCredParams[${index}].alg must be a signed 32-bit integer`);
       }
       return { type: "public-key" as const, alg };
     });
@@ -292,25 +301,32 @@ export function passkeyRegistrationOptions(
         && typeof selection["requireResidentKey"] !== "boolean") {
         fail("options.authenticatorSelection.requireResidentKey must be a boolean");
       }
+      const attachment = optionalEnum(
+        selection["authenticatorAttachment"],
+        ["platform", "cross-platform"],
+        "options.authenticatorSelection.authenticatorAttachment",
+      );
+      const residentKey = optionalEnum(
+        selection["residentKey"],
+        USER_VERIFICATION,
+        "options.authenticatorSelection.residentKey",
+      );
+      const selectionUv = optionalEnum(
+        selection["userVerification"],
+        USER_VERIFICATION,
+        "options.authenticatorSelection.userVerification",
+      );
       authenticatorSelection = {
-        authenticatorAttachment: optionalEnum(
-          selection["authenticatorAttachment"],
-          ["platform", "cross-platform"],
-          "options.authenticatorSelection.authenticatorAttachment",
-        ),
-        residentKey: optionalEnum(
-          selection["residentKey"],
-          USER_VERIFICATION,
-          "options.authenticatorSelection.residentKey",
-        ),
-        requireResidentKey: selection["requireResidentKey"] as
-          | boolean
-          | undefined,
-        userVerification: optionalEnum(
-          selection["userVerification"],
-          USER_VERIFICATION,
-          "options.authenticatorSelection.userVerification",
-        ),
+        ...(attachment === undefined
+          ? {}
+          : { authenticatorAttachment: attachment }),
+        ...(residentKey === undefined ? {} : { residentKey }),
+        ...(selection["requireResidentKey"] === undefined
+          ? {}
+          : { requireResidentKey: selection["requireResidentKey"] as boolean }),
+        ...(selectionUv === undefined
+          ? {}
+          : { userVerification: selectionUv }),
       };
     }
     return {
@@ -327,17 +343,17 @@ export function passkeyRegistrationOptions(
         displayName: nonEmptyString(user["displayName"], "options.user.displayName"),
       },
       pubKeyCredParams,
-      timeout: optionalTimeout(input["timeout"]),
-      attestation: optionalEnum(
+      ...optionalField("timeout", optionalTimeout(input["timeout"])),
+      ...optionalField("attestation", optionalEnum(
         input["attestation"],
         ["none", "indirect", "direct", "enterprise"],
         "options.attestation",
-      ),
-      authenticatorSelection,
-      excludeCredentials: credentialDescriptors(
+      )),
+      ...optionalField("authenticatorSelection", authenticatorSelection),
+      ...optionalField("excludeCredentials", credentialDescriptors(
         input["excludeCredentials"],
         "options.excludeCredentials",
-      ),
+      )),
     };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith(PREFIX)) throw error;
@@ -364,16 +380,16 @@ export function passkeyAuthenticationOptions(
       ...(input["rpId"] === undefined
         ? {}
         : { rpId: nonEmptyString(input["rpId"], "options.rpId") }),
-      timeout: optionalTimeout(input["timeout"]),
-      userVerification: optionalEnum(
+      ...optionalField("timeout", optionalTimeout(input["timeout"])),
+      ...optionalField("userVerification", optionalEnum(
         input["userVerification"],
         USER_VERIFICATION,
         "options.userVerification",
-      ),
-      allowCredentials: credentialDescriptors(
+      )),
+      ...optionalField("allowCredentials", credentialDescriptors(
         input["allowCredentials"],
         "options.allowCredentials",
-      ),
+      )),
     };
   } catch (error) {
     if (error instanceof Error && error.message.startsWith(PREFIX)) throw error;
@@ -425,7 +441,7 @@ export function passkeyRegistrationResponse(
 ): PasskeyRegistrationResponse {
   return wrapCredential(() => {
     const { id, response } = credentialParts(credential);
-    let credentialTransports: readonly string[] | undefined;
+    let credentialTransports: PasskeyTransport[] | undefined;
     if (typeof response["getTransports"] === "function") {
       credentialTransports = transports(
         (response["getTransports"] as () => unknown).call(response),

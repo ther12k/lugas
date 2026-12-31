@@ -235,6 +235,17 @@ describe("passkey client conversion", () => {
       { ...valid, attestation: "full" },
       { ...valid, authenticatorSelection: { userVerification: "sometimes" } },
       { ...valid, excludeCredentials: [{ type: "public-key", id: "***" }] },
+      { ...valid, timeout: 0x1_0000_0000 },
+      { ...valid, pubKeyCredParams: [{ type: "public-key", alg: 0x8000_0000 }] },
+      { ...valid, pubKeyCredParams: [{ type: "public-key", alg: -0x8000_0001 }] },
+      {
+        ...valid,
+        excludeCredentials: [{
+          type: "public-key",
+          id: bytesToBase64Url(new Uint8Array([1])),
+          transports: ["carrier-pigeon"],
+        }],
+      },
     ];
     for (const input of malformed) {
       expect(() => passkeyRegistrationOptions(input))
@@ -246,6 +257,19 @@ describe("passkey client conversion", () => {
       .toThrow("LUGAS_PASSKEY_CLIENT_001");
     expect(passkeyAuthenticationOptions({ challenge }).challenge.byteLength)
       .toBe(32);
+    // IDL boundaries accepted; absent optionals omitted, not undefined.
+    const minimal = passkeyRegistrationOptions({
+      ...valid,
+      timeout: 0xffff_ffff,
+      pubKeyCredParams: [
+        { type: "public-key", alg: -0x8000_0000 },
+        { type: "public-key", alg: 0x7fff_ffff },
+      ],
+    });
+    expect(minimal.timeout).toBe(0xffff_ffff);
+    expect("attestation" in minimal).toBe(false);
+    expect("excludeCredentials" in minimal).toBe(false);
+    expect("authenticatorSelection" in minimal).toBe(false);
   });
 
   test("malformed credentials fail closed", () => {
@@ -270,6 +294,10 @@ describe("passkey client conversion", () => {
       {
         ...good,
         response: { ...good.response, getTransports: () => [42] },
+      },
+      {
+        ...good,
+        response: { ...good.response, getTransports: () => ["carrier-pigeon"] },
       },
       {
         ...good,
