@@ -231,6 +231,21 @@ describe("passkey client conversion", () => {
     expect(wire.id).toBe(bytesToBase64Url(new Uint8Array([1, 2, 3])));
     expect(wire.response.clientDataJSON)
       .toBe(bytesToBase64Url(new Uint8Array([4])));
+    // A spoofed toStringTag on an array-like is not a buffer.
+    const spoofed = {
+      [Symbol.toStringTag]: "ArrayBuffer",
+      length: 3,
+      0: 1,
+      1: 2,
+      2: 3,
+    };
+    expect(() => passkeyRegistrationResponse({
+      rawId: spoofed,
+      response: {
+        clientDataJSON: buffer(new Uint8Array([4])),
+        attestationObject: buffer(new Uint8Array([5])),
+      },
+    })).toThrow("LUGAS_PASSKEY_CLIENT_001");
   });
 
   test("malformed options fail closed", () => {

@@ -406,14 +406,34 @@ export function passkeyAuthenticationOptions(
 }
 
 // --- credential -> wire JSON ------------------------------------------------
+const arrayBufferByteLength = Object.getOwnPropertyDescriptor(
+  ArrayBuffer.prototype,
+  "byteLength",
+)?.get;
+const sharedArrayBufferByteLength = typeof SharedArrayBuffer === "undefined"
+  ? undefined
+  : Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "byteLength")
+    ?.get;
+/** Intrinsic brand check: cross-realm buffers (credential created in an
+ * iframe) fail `instanceof`, and a `Symbol.toStringTag` can be spoofed
+ * on a plain array-like, but the byteLength getter only succeeds on a
+ * real buffer internal slot. */
+function isBuffer(value: unknown): value is ArrayBuffer {
+  for (const getter of [arrayBufferByteLength, sharedArrayBufferByteLength]) {
+    if (getter === undefined) continue;
+    try {
+      getter.call(value);
+      return true;
+    } catch {
+      // Not this buffer brand; try the next.
+    }
+  }
+  return false;
+}
 function bufferBytes(value: unknown, field: string): Uint8Array {
   let bytes: Uint8Array;
-  // Cross-realm buffers (credential created in an iframe) fail
-  // `instanceof ArrayBuffer`; the toString tag does not.
-  const tag = Object.prototype.toString.call(value);
-  if (value instanceof ArrayBuffer || tag === "[object ArrayBuffer]"
-    || tag === "[object SharedArrayBuffer]") {
-    bytes = new Uint8Array(value as ArrayBuffer);
+  if (isBuffer(value)) {
+    bytes = new Uint8Array(value);
   } else if (ArrayBuffer.isView(value)) {
     bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   } else {
