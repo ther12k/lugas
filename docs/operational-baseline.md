@@ -176,7 +176,11 @@ than qualifying) and workload
 counter consistency (samples, attempted, expected, statuses and per-path
 counts must agree, and the per-path counts must equal the harness's
 deterministic ten-request dispatch cycle for the attempted total — the
-mix is not a proportion the record may choose), latency histogram shape
+mix is not a proportion the record may choose), the exact harness key
+shape (the soak object and its nested runtime, config, requests,
+latency, RSS, shutdown, shutdown-outcome and thresholds objects carry
+exactly the keys the harness emits; an extra key is not unmodified
+stdout, however consistent the known fields are), latency histogram shape
 (the emitted method, 0.25 ms bucket width and 1,000 ms overflow
 threshold are fixed; overflow samples exist exactly when the max
 reaches the overflow bucket, a percentile whose nearest rank lands in

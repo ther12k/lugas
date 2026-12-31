@@ -583,6 +583,62 @@ describe("soak qualification verifier", () => {
     expect(verifySoakQualification(exact).qualified).toBe(true);
   });
 
+  test("exact harness key shape: extra keys are not unmodified stdout", () => {
+    // scripts/soak-baseline.ts emits a fixed schemaVersion-1 shape;
+    // a smuggled verdict/waiver/note key at any level must fail
+    // closed even when every known field is consistent and the
+    // receipt digest is recomputed over the mutated stdout.
+    for (const mutate of [
+      (s: Record<string, unknown>) => { s.qualified = true; },
+      (s: Record<string, unknown>) => {
+        (s.runtime as Record<string, unknown>).bunVersionNote = "forged";
+      },
+      (s: Record<string, unknown>) => {
+        (s.config as Record<string, unknown>).extraWorkload = "skipped";
+      },
+      (s: Record<string, unknown>) => {
+        (s.requests as Record<string, unknown>).retries = 999;
+      },
+      (s: Record<string, unknown>) => {
+        (s.latency as Record<string, unknown>).p999Ms = 9999;
+      },
+      (s: Record<string, unknown>) => {
+        (s.rss as Record<string, unknown>).peakNote = "ignore";
+      },
+      (s: Record<string, unknown>) => {
+        (s.shutdown as Record<string, unknown>).forced = true;
+      },
+      (s: Record<string, unknown>) => {
+        const shutdown = s.shutdown as Record<string, unknown>;
+        (shutdown.outcome as Record<string, unknown>).forced = true;
+      },
+      (s: Record<string, unknown>) => {
+        (s.thresholds as Record<string, unknown>).waivedBy = "operator";
+      },
+      // A missing nested key is shape drift too.
+      (s: Record<string, unknown>) => {
+        delete (s.latency as Record<string, unknown>).samples;
+      },
+    ]) {
+      const record = baselineRecord();
+      mutate(record.soak as unknown as Record<string, unknown>);
+      record.runReceipt = runReceipt(record.soak);
+      record.verdicts = { measurement: "fail", tier: "not-qualified" };
+      expect(verifySoakQualification(record).measurement.failures)
+        .toContain("soak-shape-inconsistent");
+      expect(verifySoakQualification(record).qualified).toBe(false);
+    }
+    // The genuine shape still qualifies (full chain test above), and
+    // a null shutdown outcome stays a drain failure, not shape drift.
+    const nullOutcome = baselineRecord();
+    (nullOutcome.soak.shutdown as { outcome: unknown }).outcome = null;
+    nullOutcome.runReceipt = runReceipt(nullOutcome.soak);
+    nullOutcome.verdicts = { measurement: "fail", tier: "not-qualified" };
+    const verdict = verifySoakQualification(nullOutcome);
+    expect(verdict.measurement.failures).toContain("shutdown-drain");
+    expect(verdict.measurement.failures).not.toContain("soak-shape-inconsistent");
+  });
+
   test("rejects malformed records and wrong tier parameters", () => {
     expect(verifySoakQualification(null).qualified).toBe(false);
     expect(verifySoakQualification({ tier: "baseline" }).tier).toBeNull();
