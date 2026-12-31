@@ -108,7 +108,7 @@ type MemberMayDrop<T, K extends keyof T> = Pick<T, K> extends Required<Pick<T, K
   : true;
 type MemberHasValue<V> = [WireValue<JsonifyRaw<V>>] extends [never] ? false : true;
 
-type DropFlags<T> = { [K in keyof T]-?: { readonly may: MemberMayDrop<T, K>; readonly has: MemberHasValue<T[K]> } };
+type DropFlags<T> = { [K in keyof T]-?: K extends symbol ? never : { readonly may: MemberMayDrop<T, K>; readonly has: MemberHasValue<T[K]> } };
 
 /**
  * Object position (M6R9–M6R12): members that never drop stay required; members

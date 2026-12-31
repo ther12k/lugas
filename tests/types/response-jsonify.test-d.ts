@@ -165,6 +165,46 @@ async function checkMetadataResponse() {
   }
 }
 
+// Inherited Object names must use their declared modifiers, even for unknown.
+type InheritedNames = { title: string; constructor?: unknown; toString?: unknown; valueOf?: unknown; hasOwnProperty?: unknown; __proto__?: unknown; prototype?: unknown; length?: unknown; name?: unknown };
+type _inheritedOptional = Expect<Equal<Jsonify<InheritedNames>, InheritedNames>>;
+type RequiredNames = { constructor: unknown; toString: unknown; valueOf: unknown; hasOwnProperty: unknown; __proto__: unknown; prototype: unknown; length: unknown; name: unknown };
+type _inheritedRequired = Expect<Equal<Jsonify<RequiredNames>, RequiredNames>>;
+type RequiredKey<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T];
+type _requiredKeyControl = Expect<Equal<RequiredKey<Jsonify<InheritedNames>>, "title">>;
+type _requiredUnknownIndex = Expect<Equal<Jsonify<Record<string, unknown>>, Record<string, unknown>>>;
+type _requiredUnknownNumberIndex = Expect<Equal<Jsonify<Record<number, unknown>>, Record<number, unknown>>>;
+type _requiredUnknownPatternIndex = Expect<Equal<Jsonify<Record<`data-${string}`, unknown>>, Record<`data-${string}`, unknown>>>;
+type _requiredUnknownPropertyKeyIndex = Expect<Equal<Jsonify<Record<PropertyKey, unknown>>, Record<string | number, unknown>>>;
+type _requiredUndefined = Expect<Equal<Jsonify<{ value: string | undefined }>, { value?: string }>>;
+type _optionalFunction = Expect<Equal<Jsonify<{ value?: () => void }>, {}>>;
+
+const inheritedNote = { title: "Note" } as InheritedNames;
+const inheritedApp = defineApp({ routes: { "/inherited": { GET: route({ handler: () => json(200, inheritedNote) }) } } });
+const inheritedClient = createClient<AppContract<typeof inheritedApp>>({ baseUrl: "https://example.com" });
+async function checkInheritedResponse() {
+  const result = await inheritedClient.get("/inherited");
+  if (result.ok) {
+    type _clientInherited = Expect<Equal<typeof result.data, InheritedNames>>;
+    type _clientRequired = Expect<Equal<RequiredKey<typeof result.data>, "title">>;
+  }
+}
+
+const parent = Symbol("parent");
+interface RecursiveSymbolNote { title: string; externalId?: string; [parent]?: RecursiveSymbolNote }
+const recursiveSymbolNote: RecursiveSymbolNote = { title: "Note" };
+recursiveSymbolNote[parent] = recursiveSymbolNote;
+const recursiveSymbolApp = defineApp({ routes: { "/recursive-symbol": { GET: route({ handler: () => json(200, recursiveSymbolNote) }) } } });
+const recursiveSymbolClient = createClient<AppContract<typeof recursiveSymbolApp>>({ baseUrl: "https://example.com" });
+async function checkRecursiveSymbolResponse() {
+  const result = await recursiveSymbolClient.get("/recursive-symbol");
+  if (result.ok) {
+    type _clientRecursive = Expect<Equal<typeof result.data, { title: string; externalId?: string }>>;
+    type _clientNoSymbol = Expect<Equal<Extract<keyof typeof result.data, symbol>, never>>;
+  }
+}
+type _recursiveSymbol = Expect<Equal<Jsonify<RecursiveSymbolNote>, { title: string; externalId?: string }>>;
+
 const optionalHidden = Symbol("optional");
 const requiredHidden = Symbol("required");
 interface SymbolNote {
