@@ -30,7 +30,7 @@ export type ServerWebSocketLike = Bun.ServerWebSocket<unknown>;
 type WebSocketLimit = "idleTimeout" | "maxPayloadLength" | "backpressureLimit" | "closeOnBackpressureLimit" | "sendPings";
 type BunHandler = Bun.WebSocketHandler<unknown>;
 
-export type WebSocketServeOptions = Pick<BunHandler, WebSocketLimit> & {
+export type WebSocketServeOptions = Partial<Pick<BunHandler, WebSocketLimit>> & {
   [Key in Exclude<keyof BunHandler, WebSocketLimit>]?: never;
 };
 
