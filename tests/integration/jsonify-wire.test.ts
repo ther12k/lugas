@@ -89,6 +89,33 @@ const maybeDropHook: { toJSON(): string | undefined } = {
 type API = AppContract<typeof app>;
 
 describe("Jsonify wire probes", () => {
+  test("inherited-name optionals and recursive symbol back-references stay off the wire", async () => {
+    const parent = Symbol("parent");
+    interface Note {
+      title: string;
+      externalId?: string;
+      constructor?: unknown;
+      toString?: unknown;
+      [parent]?: Note;
+    }
+    const note: Note = { title: "Note" };
+    note[parent] = note;
+    const localApp = defineApp({ routes: { "/note": { GET: route({ handler: () => json(200, note) }) } } });
+    const server = createTestServer(localApp, { port: 0 });
+    const client = createClient<AppContract<typeof localApp>>({ baseUrl: server.url });
+    try {
+      const result = await client.get("/note");
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.data).toEqual({ title: "Note" });
+        expect(Object.hasOwn(result.data, "constructor")).toBe(false);
+        expect(Object.hasOwn(result.data, "toString")).toBe(false);
+        expect(Object.getOwnPropertySymbols(result.data)).toEqual([]);
+      }
+    } finally {
+      await server.stop();
+    }
+  });
   test("non-finite numbers decode as null; the brand carries number | null", async () => {
     const server = createTestServer(app, { port: 0 });
     const client = createClient<API>({ baseUrl: server.url });

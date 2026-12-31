@@ -95,17 +95,20 @@ type JsonifyProperty<V> = WireValue<JsonifyRaw<V>>;
 type JsonifyNumber<N extends number> = number extends N ? N | null : N;
 
 /**
- * Per-member outcome flags, read from the raw post-hook result (sentinels
- * preserved): `may` — a drop outcome is possible (key optional); `has` — a
- * serializable value is possible (key contributes a wire value). A
- * union-returning hook (`toJSON(): string | undefined`) yields
- * `string | JsonDrops`, so both flags hold and the key becomes optional
- * (M6R12).
+ * Per-member outcome flags: `may` — the declared key is optional or a raw
+ * post-hook outcome can drop; `has` — a serializable value is possible.
+ * Declared optionality is checked independently because `unknown` absorbs
+ * `undefined`. Open index signatures, including template patterns, are not
+ * declared optional keys and retain their existing value-based classification.
+ * A union-returning hook (`toJSON(): string | undefined`) yields
+ * `string | JsonDrops`, so both flags hold (M6R12).
  */
-type MemberMayDrop<V> = HasDrop<JsonifyRaw<V>>;
+type MemberMayDrop<T, K extends keyof T> = Pick<T, K> extends Required<Pick<T, K>>
+  ? HasDrop<JsonifyRaw<T[K]>>
+  : true;
 type MemberHasValue<V> = [WireValue<JsonifyRaw<V>>] extends [never] ? false : true;
 
-type DropFlags<T> = { [K in keyof T]: { readonly may: MemberMayDrop<T[K]>; readonly has: MemberHasValue<T[K]> } };
+type DropFlags<T> = { [K in keyof T]-?: K extends symbol ? never : { readonly may: MemberMayDrop<T, K>; readonly has: MemberHasValue<T[K]> } };
 
 /**
  * Object position (M6R9–M6R12): members that never drop stay required; members
@@ -113,7 +116,8 @@ type DropFlags<T> = { [K in keyof T]: { readonly may: MemberMayDrop<T[K]>; reado
  * that always drop are removed entirely; members whose serialization throws
  * stay required with `never`. Key decisions come from the pre-evaluated flag
  * object; the two complementary keysets are flattened into one object type
- * so the brand stays identity-comparable with plain object literals.
+ * so the brand stays identity-comparable with plain object literals. Symbol
+ * keys are excluded because JSON object serialization ignores them.
  * (Non-homomorphic mapping: `readonly` modifiers on bodies are not carried
  * into the brand — wire payloads are freshly decoded.)
  */
@@ -121,8 +125,8 @@ type JsonifyObject<T extends object> = Simplify<
   { [K in RequiredKeys<T>]: JsonifyProperty<T[K]> } & { [K in OptionalKeys<T>]?: JsonifyProperty<T[K]> }
 >;
 
-type RequiredKeys<T> = { [K in keyof DropFlags<T>]: DropFlags<T>[K]["may"] extends false ? K : never }[keyof T];
-type OptionalKeys<T> = { [K in keyof DropFlags<T>]: DropFlags<T>[K]["may"] extends true ? (DropFlags<T>[K]["has"] extends true ? K : never) : never }[keyof T];
+type RequiredKeys<T> = Exclude<{ [K in keyof DropFlags<T>]: DropFlags<T>[K]["may"] extends false ? K : never }[keyof T], symbol>;
+type OptionalKeys<T> = Exclude<{ [K in keyof DropFlags<T>]: DropFlags<T>[K]["may"] extends true ? (DropFlags<T>[K]["has"] extends true ? K : never) : never }[keyof T], symbol>;
 
 /** Single homomorphic pass that flattens intersections without losing modifiers or index signatures. */
 type Simplify<T> = { [K in keyof T]: T[K] };
