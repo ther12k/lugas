@@ -17,6 +17,7 @@ async function loadBrowserSubmission() {
   if (!entry) throw new Error("Missing browser bundle");
   const bundle = new SourceTextModule(await entry.text(), {
     context: createContext({
+      crypto: globalThis.crypto,
       URL, URLSearchParams, Request, Response, Headers, FormData, Blob, ReadableStream,
       AbortController, AbortSignal, TextEncoder, TextDecoder, console, setTimeout, clearTimeout,
     }),

@@ -110,6 +110,11 @@ test("browser checks run the bundled client without loading the source under Bun
   expect(result.exitCode, result.stderr.toString()).toBe(0);
 });
 
+test("browser checks allow Web Crypto request IDs", () => {
+  const result = checkBrowserProbe('new Headers({ "x-request-id": crypto.randomUUID() });');
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+});
+
 test("browser checks reject a Bun.version dependency during the request", () => {
   const result = checkBrowserProbe("void Bun.version;");
   expect(result.exitCode).not.toBe(0);
