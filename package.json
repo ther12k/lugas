@@ -21,6 +21,7 @@
         "types": "./src/client/index.ts",
         "default": "./src/client/index.ts"
       },
+      "browser": "./src/client/index.ts",
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js",
       "default": "./dist/client/index.js"

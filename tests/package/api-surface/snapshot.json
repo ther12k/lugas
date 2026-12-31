@@ -46,6 +46,10 @@
             "./src/client/index.ts"
           ],
           [
+            "browser",
+            "./src/client/index.ts"
+          ],
+          [
             "types",
             "./dist/client/index.d.ts"
           ],

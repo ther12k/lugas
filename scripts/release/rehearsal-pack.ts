@@ -1,6 +1,31 @@
 import { closeSync, lstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
+export type StagedPkg = {
+  name: string;
+  version: string;
+  exports: { "./client": { browser?: string } };
+  private?: boolean;
+  scripts: Record<string, string>;
+  publishConfig?: { access: string };
+  bin?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+
+export function readReleaseManifest(path: string, version: string): StagedPkg {
+  const pkg = JSON.parse(readFileSync(path, "utf8")) as StagedPkg;
+  pkg.version = version;
+  delete pkg.exports["./client"].browser;
+  delete pkg.scripts["release:package:rehearse"];
+  delete pkg.private;
+  pkg.publishConfig = { access: "public" };
+  pkg.bin = { lugas: "./dist/cli/main.js" };
+  return pkg;
+}
+
 export function captureRehearsalCommand(argv: string[], cwd: string, stage: string) {
   // Node children (including npm) can exit successfully with empty Bun pipes.
   // Give each stream a regular file so output survives and stderr stays separate.

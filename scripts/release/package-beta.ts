@@ -39,7 +39,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "./candidate-version";
 import { SUPPORTED_BUN_RANGE } from "../../src/internal/bun-version";
-import { captureRehearsalCommand, packRehearsalTarball } from "./rehearsal-pack";
+import { captureRehearsalCommand, packRehearsalTarball, readReleaseManifest, type StagedPkg } from "./rehearsal-pack";
 import {
   ATTESTED_PACKET_MARKERS,
   decideRehearsalOutDir,
@@ -184,25 +184,7 @@ async function rehearseCandidate(
   check("staged from committed git tree (git archive)", staged.code === 0, staged.code === 0 ? "tracked files only" : staged.stderr.slice(0, 200));
   if (staged.code !== 0) return false;
   const pkgJsonPath = join(stagePkg, "package.json");
-  type StagedPkg = {
-    name: string;
-    version: string;
-    private?: boolean;
-    scripts: Record<string, string>;
-    devDependencies?: Record<string, string>;
-    dependencies?: Record<string, string>;
-    optionalDependencies?: Record<string, string>;
-    peerDependencies?: Record<string, string>;
-  };
-  const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf8")) as StagedPkg;
-  pkg.version = BETA_VERSION;
-  delete pkg.scripts["release:package:rehearse"]; // rehearsal tooling is not shipped
-  // Publishability metadata (#278): the candidate must not carry private,
-  // must declare public access explicitly, and ships the CLI binary that the
-  // rehearsal then executes from the installed tarball.
-  delete pkg.private;
-  (pkg as StagedPkg & { publishConfig?: { access?: string } }).publishConfig = { access: "public" };
-  (pkg as StagedPkg & { bin?: Record<string, string> }).bin = { lugas: "./dist/cli/main.js" };
+  const pkg = readReleaseManifest(pkgJsonPath, BETA_VERSION);
   // Consumer-facing metadata the npm page needs and the repo copy does not
   // carry: engines declares the Bun support range (owner decision, CF-3,
   // 2026-09-12) as machine-readable metadata — advisory declaration, not a
@@ -404,6 +386,15 @@ console.log("SERVER-CONSUMER-OK format=" + app.manifest.format + " fw=" + app.ma
     "installed resolution: non-Bun tooling (Node require) → dist fallback",
     resolveNode.code === 0 && resolveNode.stdout.trim().endsWith("dist/index.js"),
     resolveNode.stdout.trim() || resolveNode.stderr.slice(0, 200),
+  );
+  const resolveBrowser = run(
+    ["node", "--conditions=browser", "--input-type=module", "-e", 'console.log(import.meta.resolve("lugas/client"))'],
+    serverConsumer,
+  );
+  check(
+    "installed resolution: browser ESM keeps the compiled client, not the git source fallback",
+    resolveBrowser.code === 0 && resolveBrowser.stdout.trim().endsWith("/dist/client/index.js"),
+    resolveBrowser.stdout.trim() || resolveBrowser.stderr.slice(0, 200),
   );
   const compiledRun = run(["bun", "--conditions=lugas-dist", "run", "app.ts"], serverConsumer);
   check(

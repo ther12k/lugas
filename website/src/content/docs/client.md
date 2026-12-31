@@ -295,6 +295,21 @@ fields and any other keys are passed through to the native
 malformed values there surface as native errors, not Lugas
 diagnostics.
 
+## Bundling a git dependency
+
+For a [git pin](/lugas/getting-started/#git-dependency-unreleased-main) containing
+the #607 fix, use the same `import { createClient } from "lugas/client"` as
+above. Run `vite build` with Vite 8's default client settings. Vite selects
+the `browser` export and transpiles `src/client/index.ts` from the dependency.
+No alias, `bun` resolver condition or install-time build is needed. Keep
+server contracts as `import type` and `lugas/client/bun` out of browser code.
+
+For `tsc`, use the [Bun condition](/lugas/getting-started/#type-checking).
+That setting affects type checking, not Vite's resolver. A bundler that
+doesn't select `browser` or can't transpile TypeScript dependencies should
+use a release package for compiled JavaScript. Git pins do not include the
+standalone `lugas/client/browser` asset.
+
 ## Running in the browser without a bundler
 
 The package ships a prebuilt browser ESM artifact under `lugas/client/browser` (`build/lugas-client.esm.js`). The `.ts` sources remain the only type source of truth. Three arrangements are documented in [getting started](/lugas/getting-started/#using-the-client-without-a-build-step): same-origin asset serving, an import map, or your existing bundler.
