@@ -70,3 +70,18 @@ export type { SseClientEvent, SseSubscribeOptions, SseSubscription } from "./sse
 
 export { uploadFile } from "./upload";
 export type { UploadOptions, UploadProgress, UploadResult, UploadTransport } from "./upload";
+
+export {
+  passkeyAuthenticationOptions,
+  passkeyAuthenticationResponse,
+  passkeyRegistrationOptions,
+  passkeyRegistrationResponse,
+} from "./passkey";
+export type {
+  PasskeyAuthenticationResponse,
+  PasskeyCreationOptions,
+  PasskeyCredentialDescriptor,
+  PasskeyRegistrationResponse,
+  PasskeyRequestOptions,
+  PasskeyTransport,
+} from "./passkey";

@@ -194,6 +194,11 @@ const passkeys = createPasskeyManager({
 const { options, challenge } = await passkeys.registrationOptions({
   userId, userName,
 });
-// browser: navigator.credentials.create({ publicKey: decodeOptions(options) })
+// browser (lugas/client): convert options JSON to ArrayBuffers, then the
+// credential back to the wire JSON verifyRegistration accepts:
+//   const created = await navigator.credentials.create({
+//     publicKey: passkeyRegistrationOptions(options),
+//   });
+//   const response = passkeyRegistrationResponse(created);
 // server: const credential = await passkeys.verifyRegistration({ response, expectedChallenge: challenge });
 ```

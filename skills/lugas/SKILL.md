@@ -59,7 +59,9 @@ Notes: schemas are Standard Schema (zod/valibot) on any of
 `params/query/headers/body`; transformed outputs (e.g.
 `z.coerce.number()`) arrive transformed on ctx. Guards run in
 `before` order. Typed client: `createClient`/`routeTree` from
-`lugas/client` (see llms.txt).
+`lugas/client` (see llms.txt). Passkeys: convert server
+options/credential with the `passkey*` helpers from `lugas/client`;
+never hand-roll base64url.
 
 ### Inspect routes
 

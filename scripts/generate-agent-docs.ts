@@ -137,6 +137,15 @@ keys with different types (compile-time never).
 - Logging: \`defineApp({ logging })\` sink contract, x-request-id, access log. docs/logging.md.
 - OpenAPI: \`defineApp({ openapi })\` generated OpenAPI 3.1 at /openapi.json + opt-in Scalar UI. docs/openapi.md.
 - Drizzle: \`drizzleService({ db })\` from lugas/drizzle. docs/drizzle.md.
+- Passkeys: \`createPasskeyManager({ rpId, rpName, origins, challengeStore })\`
+  verifies WebAuthn registration/authentication (ES256/EdDSA/RS256,
+  single-use server-bound challenges, counter clone detection;
+  LUGAS_PASSKEY_001). Browser conversion helpers
+  \`passkeyRegistrationOptions\`/\`passkeyAuthenticationOptions\` (server
+  options JSON base64url -> navigator.credentials ArrayBuffers) and
+  \`passkeyRegistrationResponse\`/\`passkeyAuthenticationResponse\`
+  (credential -> verify wire JSON) ship in lugas/client, fail-closed
+  LUGAS_PASSKEY_CLIENT_001. docs/cookies.md, docs/client.md.
 
 ## Responses
 
@@ -238,6 +247,8 @@ git worktree remove .worktrees/<ISSUE-ID>
 | LUGAS_TELEMETRY_001 | defineApp | telemetry config |
 | LUGAS_COMPRESSION_001 / LUGAS_ETAG_001 | defineApp | compression / etag config |
 | LUGAS_RATE_LIMIT_001 | rateLimit() | config validation |
+| LUGAS_PASSKEY_001 | createPasskeyManager | config / ceremony verification |
+| LUGAS_PASSKEY_CLIENT_001 | passkey client helpers | malformed options JSON / credential |
 
 ## Prohibited patterns
 
@@ -315,7 +326,9 @@ Notes: schemas are Standard Schema (zod/valibot) on any of
 \`params/query/headers/body\`; transformed outputs (e.g.
 \`z.coerce.number()\`) arrive transformed on ctx. Guards run in
 \`before\` order. Typed client: \`createClient\`/\`routeTree\` from
-\`lugas/client\` (see llms.txt).
+\`lugas/client\` (see llms.txt). Passkeys: convert server
+options/credential with the \`passkey*\` helpers from \`lugas/client\`;
+never hand-roll base64url.
 
 ### Inspect routes
 
