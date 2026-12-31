@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { cpus, hostname, loadavg, release, totalmem } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { profiles, type Profile } from "./probe";
@@ -62,9 +62,14 @@ export async function measureBundle(profile: Profile) {
   return { profile, ...first };
 }
 
-function canonicalRoot(directory: string) {
-  const path = realpathSync(directory);
-  return process.platform === "win32" ? resolve(path).replace(/^[a-z]:/, drive => drive.toUpperCase()) : path;
+function sameRoot(topLevel: string, checkout: string) {
+  if (!isAbsolute(topLevel)) return false;
+  if (realpathSync.native(topLevel) === realpathSync.native(checkout)) return true;
+  if (process.platform !== "win32") return false;
+  const rootInfo = statSync(topLevel, { bigint: true });
+  const checkoutInfo = statSync(checkout, { bigint: true });
+  return rootInfo.isDirectory() && checkoutInfo.isDirectory() && rootInfo.dev !== 0n && rootInfo.ino !== 0n &&
+    rootInfo.dev === checkoutInfo.dev && rootInfo.ino === checkoutInfo.ino;
 }
 
 export function cleanHead(checkout: string) {
@@ -72,8 +77,8 @@ export function cleanHead(checkout: string) {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, env, encoding: "utf8" });
   const revParse = (arg: string) => git("rev-parse", arg).replace(process.platform === "win32" ? /\r?\n$/ : /\n$/, "");
   const topLevel = revParse("--show-toplevel");
-  if (!isAbsolute(topLevel) || canonicalRoot(topLevel) !== canonicalRoot(checkout)) {
-    throw new Error("Footprint capture requires the repository root");
+  if (!sameRoot(topLevel, checkout)) {
+    throw new Error(`Footprint capture requires the repository root: ${JSON.stringify({ topLevel, checkout })}`);
   }
   const head = revParse("HEAD");
   if (!/^[0-9a-f]{40}$/.test(head) || git("status", "--porcelain", "--untracked-files=all")) {
