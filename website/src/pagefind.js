@@ -6,23 +6,24 @@ export function options(config) {
   return pagefind.options({ basePath: new URL(".", import.meta.url).href, ...config });
 }
 
-function separateTerms(text) {
-  return text.replace(/[^\p{L}\p{M}\p{N}\p{Pc}./:'’\u2010\u2011-]+/gu, " ");
+function fold(text) {
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 }
 
-function* compounds(text) {
-  const folded = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-  for (const token of folded.split(/\s+/)) {
-    const parts = token.match(/[\p{L}\p{N}]+|\p{Pc}+/gu);
-    if (parts) yield parts;
-  }
+function tokens(text) {
+  return text.match(/(?:[\p{L}\p{M}\p{N}\p{Pc}./:'’\u2010\u2011-]|(?<=\p{L})(?:\+\+|#)(?!\p{L}))+/gu) ?? [];
+}
+
+function parts(token) {
+  return token.match(/[\p{L}\p{N}+#]+(?:(?<=\p{N})[./:'’\u2010\u2011-]\p{N}+)*|\p{Pc}+/gu) ?? [];
 }
 
 function checkPrefixes(content, missing) {
-  for (const parts of compounds(separateTerms(content))) {
-    const compound = parts.join("");
+  for (const token of tokens(content)) {
+    const segments = parts(token);
+    const compound = segments.join("");
     let offset = 0;
-    for (const part of parts) {
+    for (const part of segments) {
       for (const word of missing) {
         if (compound.startsWith(word, offset)) missing.delete(word);
       }
@@ -32,25 +33,55 @@ function checkPrefixes(content, missing) {
   }
 }
 
-export async function search(term, options) {
-  if (!term || /^\s*".+"\s*$/.test(term)) return pagefind.search(term, options);
-  const query = separateTerms(term);
-  const matches = await pagefind.search(query, options);
+function containsLiteral(content, literal) {
+  if (literal.startsWith(".")) return content.includes(literal);
+  for (let index = content.indexOf(literal); index !== -1; index = content.indexOf(literal, index + 1)) {
+    if (!index || !/[\p{L}\p{N}]/u.test(content[index - 1])) return true;
+  }
+  return false;
+}
+
+async function verifiedSearch(terms, phrase, options) {
+  const matches = await pagefind.search(phrase ?? terms.join(" "), options);
   if (!matches.results.length) return matches;
 
-  const missing = new Set(Array.from(compounds(query), parts => parts.join("")));
-  const [first, ...others] = matches.results;
-  checkPrefixes((await first.data()).content, missing);
-  if (!missing.size) return matches;
+  const required = [];
+  const literals = [];
+  for (const token of terms.map(fold)) {
+    const word = parts(token).join("");
+    if (!word) continue;
+    if (token.startsWith(".") || /[[(]/u.test(token)) literals.push(token);
+    else required.push(word);
+  }
 
-  const candidateIds = new Set(matches.results.map(result => result.id));
-  for (const word of missing) {
-    const exact = await pagefind.search(`"${word}"`, options);
-    if (exact.results.some(result => candidateIds.has(result.id))) missing.delete(word);
+  const quoted = new Map();
+  for (const result of matches.results) {
+    const content = fold((await result.data()).content);
+    if (!literals.every(literal => containsLiteral(content, literal))) continue;
+    const missing = new Set(required);
+    if (missing.size) checkPrefixes(content, missing);
+    for (const word of missing) {
+      if (/[\p{N}.+#]/u.test(word)) break;
+      if (!quoted.has(word)) {
+        const exact = await pagefind.search(`"${word}"`, options);
+        quoted.set(word, new Set(exact.results.map(hit => hit.id)));
+      }
+      if (!quoted.get(word).has(result.id)) break;
+      missing.delete(word);
+    }
+    if (!missing.size) return matches;
   }
-  for (const result of others) {
-    if (!missing.size) break;
-    checkPrefixes((await result.data()).content, missing);
+  return null;
+}
+
+export async function search(term, options) {
+  if (!term) return pagefind.search(term, options);
+  const phrase = /^\s*".+"\s*$/.test(term) ? term : null;
+  if (/[\p{L}\p{N}\p{Pc}][[(]/u.test(term)) {
+    const codeSpan = /((?:[\p{L}\p{N}\p{Pc}.$]+(?:\([^()]*\)?|\[[^\]]*\]?))+[\p{L}\p{N}\p{Pc}.$]*)/gu;
+    const terms = term.split(codeSpan).flatMap((span, index) => index % 2 ? span : tokens(span));
+    const literal = await verifiedSearch(terms, phrase, options);
+    if (literal?.results.length) return literal;
   }
-  return missing.size ? pagefind.search("", options) : matches;
+  return await verifiedSearch(tokens(term), phrase, options) ?? pagefind.search("", options);
 }

@@ -71,6 +71,18 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['health.get', '/lugas/client/'],
         ['HEALTH_001', '/lugas/diagnostics/'],
         ['bun:sql', '/lugas/drizzle/'],
+        ['console.log(result.status)', '/lugas/getting-started/'],
+        ['db.users.find(ctx.params.id)', '/lugas/services/'],
+        ['authorization.slice(7)', '/lugas/guards/'],
+        ['"console.log(result.status)"', '/lugas/getting-started/'],
+        ['[db.users.find(ctx.params.id)]', '/lugas/services/'],
+        ['Bun console.log(result.status)', '/lugas/getting-started/'],
+        ['cookies["session"]', '/lugas/cookies/'],
+        ['routed appendQuery', '/lugas/api-reference/'],
+        ['Bun 1.4', '/lugas/compatibility/'],
+        ['Bun 1.5.0', '/lugas/compatibility/'],
+        ['"Bun 1.4.0"', '/lugas/compatibility/'],
+        ['404', '/lugas/responses/'],
       ]) {
         await search(term);
         compounds.push({
@@ -91,6 +103,10 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['Zod,ArkType', 'Zod ArkType'],
         ['Zod—ArkType', 'Zod ArkType'],
         ['Bun >=1.4.0', 'Bun 1.4.0'],
+        ['Bun 1.4.0++', 'Bun 1.4.0'],
+        ['Bun >=1.4.0 <1.6.0', 'Bun 1.4.0 1.6.0'],
+        ['[Zod] (ArkType)', 'Zod ArkType'],
+        ['Bun+console.log(result.status)', 'Bun console.log(result.status)'],
       ]) {
         await search(term);
         const expected = (await native.search(plain)).results;
@@ -109,6 +125,11 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       for (const term of [
         'achinereadable', 'rain', 'rocess.env', 'vent-stream', 'ealth.get', 'AI_API',
         'integer bun:sqlite', 'integer drizzle sqlite', 'drizzle integer sqlite',
+        'integer appendQuery', 'appendQuery integer', 'integer event-stream', 'event-stream integer',
+        '"integer" appendQuery', '[integer] event-stream',
+        'console.log(result.status) integer', 'authorization.slice(77)',
+        'C++', 'g++', 'C#', 'F#', '.NET', '.NET Core', 'C++17', '[C++]', '"g++"',
+        'Bun 14.0', 'Bun 15.0', '40.4', '"Bun 14.0"', 'Bun "15.0"', '"40.4"', '1.40', '140', '40-4',
       ]) {
         await search(term);
         misses.push({
@@ -118,7 +139,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         });
       }
       return JSON.stringify({ empty, matching, multiword, prefix, links, compounds, symbols, misses });
-    })()`);
+    })()`, 90_000);
     const { empty, matching, multiword, prefix, links, compounds, symbols, misses } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
