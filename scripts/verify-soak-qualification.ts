@@ -31,6 +31,9 @@ const MIB = 1_048_576;
 const RSS_END_BOUND = 128 * MIB;
 const RSS_PEAK_BOUND = 192 * MIB;
 const DRAIN_DEADLINE_MS = 10_000;
+const LATENCY_BUCKET_WIDTH_MS = 0.25;
+const LATENCY_OVERFLOW_MS = 1_000;
+const RSS_INTERVAL_MS = 1_000;
 /**
  * Explicit fail-closed qualification policy, shared with the harness
  * (`scripts/soak-baseline.ts` imports this bound so its reported
@@ -242,7 +245,46 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
     failures.push("throughput-inconsistent");
   }
 
+  // The histogram shape is harness-emitted evidence, not decoration:
+  // method, bucket width and overflow threshold are fixed constants,
+  // overflow samples exist exactly when the max reaches the overflow
+  // bucket (1,000 ms and up), a percentile whose nearest rank lands in
+  // overflow reports the exact max, and every other percentile is a
+  // 0.25 ms bucket upper bound (or the exact max when it caps the
+  // bound). A record claiming a small p99 while its own overflow
+  // count puts the p99 rank in overflow is not a harness record.
+  const overflow = latency.overflowSamples;
+  const percentileShapeOk = ([[0.5, latency.p50Ms], [0.95, latency.p95Ms],
+    [0.99, latency.p99Ms]] as const).every(([fraction, value]) => isNum(value)
+    && (value === latency.maxMs
+      || (value > 0 && value <= LATENCY_OVERFLOW_MS
+        && Number.isInteger(value / LATENCY_BUCKET_WIDTH_MS)))
+    && (!Number.isSafeInteger(overflow) || !Number.isSafeInteger(requests.attempted)
+      || (requests.attempted as number) - (overflow as number)
+        >= Math.ceil((requests.attempted as number) * fraction)
+      || value === latency.maxMs));
+  if (latency.method !== "nearest-rank-histogram-upper-bound"
+    || latency.bucketWidthMs !== LATENCY_BUCKET_WIDTH_MS
+    || latency.overflowAtMs !== LATENCY_OVERFLOW_MS
+    || !Number.isSafeInteger(overflow) || (overflow as number) < 0
+    || (Number.isSafeInteger(requests.attempted)
+      && (overflow as number) > (requests.attempted as number))
+    || (isNum(latency.maxMs)
+      && ((overflow as number) > 0) !== (latency.maxMs >= LATENCY_OVERFLOW_MS))
+    || !percentileShapeOk) {
+    failures.push("latency-shape-inconsistent");
+  }
+  // Remaining harness-emitted constants are bound too: RSS samples
+  // every second, the shutdown drain deadline is 10 s, and process
+  // uptime at evidence time covers at least the tier duration (the
+  // process started before the load window it measured).
   const rss = isObj(soak.rss) ? soak.rss : {};
+  const shutdownShape = isObj(soak.shutdown) ? soak.shutdown : {};
+  if (rss.intervalMs !== RSS_INTERVAL_MS
+    || shutdownShape.deadlineMs !== DRAIN_DEADLINE_MS
+    || !isNum(soak.uptimeSeconds) || soak.uptimeSeconds < spec.durationSeconds) {
+    failures.push("harness-shape-inconsistent");
+  }
   if (!isNum(rss.startBytes) || rss.startBytes <= 0 || !isNum(rss.endBytes) || rss.endBytes <= 0
     || !isNum(rss.peakBytes) || rss.peakBytes < Math.max(rss.startBytes, rss.endBytes)
     || rss.endBytes - rss.startBytes > RSS_END_BOUND
