@@ -58,6 +58,16 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
+- Soak qualification verifier now requires the exact harness key
+  shape: the embedded soak object and its nested runtime, config,
+  requests, latency, RSS, shutdown, shutdown-outcome and thresholds
+  objects must carry exactly the keys `scripts/soak-baseline.ts`
+  emits (`soak-shape-inconsistent`). An extra key — a smuggled
+  verdict, waiver or note the harness never wrote — no longer
+  qualifies as unmodified stdout, even with a recomputed receipt
+  digest. A null shutdown outcome remains a drain failure, not
+  shape drift. No threshold, tier duration, or load cutoff changes;
+  Baseline/RC remain unqualified pending a quiet window.
 - Soak qualification verifier now binds the harness-emitted
   measurement shape it previously ignored: latency method, 0.25 ms
   bucket width and 1,000 ms overflow threshold are fixed constants,

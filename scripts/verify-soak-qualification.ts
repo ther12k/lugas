@@ -138,6 +138,12 @@ function isSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
+/** Exact key set, as already required for statuses/attemptsByPath. */
+function hasExactKeys(value: unknown, keys: readonly string[]): boolean {
+  return isObj(value)
+    && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
+}
+
 /** Key-sorted JSON so parsed stdout can be compared to the embedded soak. */
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
@@ -156,6 +162,35 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   const failures: string[] = [];
   if (soak.schemaVersion !== 1 || soak.kind !== "lugas-soak-baseline") {
     failures.push("soak-record-kind");
+  }
+  // The embedded soak claims to be unmodified harness stdout
+  // (schemaVersion 1), so it carries exactly the keys
+  // scripts/soak-baseline.ts emits — top level and every nested
+  // object. An extra key (a smuggled verdict, waiver, or note the
+  // harness never wrote) is not harness evidence, however consistent
+  // the known fields are; a missing key is shape drift too. The one
+  // genuine non-object is shutdown.outcome: null when shutdown threw,
+  // which already fails the drain check below.
+  const soakShutdown = isObj(soak.shutdown) ? soak.shutdown : {};
+  if (!hasExactKeys(soak, ["schemaVersion", "kind", "startedAt", "runtime",
+      "config", "durationMs", "uptimeSeconds", "requests", "throughputRps",
+      "latency", "rss", "shutdown", "thresholds"])
+    || !hasExactKeys(soak.runtime, ["bunVersion", "platform", "arch"])
+    || !hasExactKeys(soak.config,
+      ["durationSeconds", "concurrency", "maxErrorRate", "p99BudgetMs"])
+    || !hasExactKeys(soak.requests, ["attempted", "expected", "errors",
+      "errorRate", "networkErrors", "unexpectedStatuses", "statuses",
+      "attemptsByPath"])
+    || !hasExactKeys(soak.latency, ["method", "samples", "bucketWidthMs",
+      "overflowAtMs", "overflowSamples", "p50Ms", "p95Ms", "p99Ms", "maxMs"])
+    || !hasExactKeys(soak.rss,
+      ["startBytes", "endBytes", "peakBytes", "intervalMs"])
+    || !hasExactKeys(soak.shutdown, ["deadlineMs", "durationMs", "outcome"])
+    || !(soakShutdown.outcome === null || hasExactKeys(soakShutdown.outcome,
+      ["connectionsClosed", "trackedWorkCompleted", "disposalCompleted",
+        "cooperated", "deadlineExpired", "disposalFailures"]))
+    || !hasExactKeys(soak.thresholds, ["passed", "failures"])) {
+    failures.push("soak-shape-inconsistent");
   }
   const config = isObj(soak.config) ? soak.config : {};
   if (config.durationSeconds !== spec.durationSeconds) failures.push("duration-mismatch");
