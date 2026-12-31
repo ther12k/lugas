@@ -168,15 +168,6 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
       });
     }
   }
-  // M9-003 (ADR-0028): one Bun websocket handler multiplexes every websocket
-  // route through the upgrade data key. An application-supplied `websocket`
-  // option would shadow the compiled routes, so the conflict fails closed.
-  if (wsHub !== null && options.websocket !== undefined) {
-    throw diagnostic("LUGAS_WS_002", "serve(): custom 'websocket' option conflicts with declared websocket() routes", {
-      hint: "websocket routes are served by Lugas; handle sockets in the route's message/open/close/drain handlers",
-      context: { routes: wsHub.routes.size },
-    });
-  }
   // M8-001 (ADR-0022): the CORS policy also covers the fetch fallback —
   // unmatched paths AND method-mismatched requests (including preflights on
   // paths without a declared OPTIONS entry) arrive here through Bun's own
@@ -211,15 +202,17 @@ export function serveApp(prepared: PreparedApp, options: SafeServeOptions = {}):
   const fetchHandler = prepared.cors !== undefined ? corsWrapFallback(prepared.cors, loggedFetch) : loggedFetch;
 
   // Validate the same snapshot Bun will receive, without reading accessors twice.
+  const { websocket, ...listenerOptions } = options;
+  const handler = wsHub === null ? websocket : wsHub.bunHandler(serverSockets, websocket);
   const bunOptions = {
-    ...options,
+    ...listenerOptions,
     // Production-safe across the supported Bun range: Bun 1.4 defaults to
     // development unless NODE_ENV=production, while Bun 1.5 defaults to
     // production. Only an explicit development:true opts back in.
     development: options.development ?? false,
     routes: listenerRoutes(prepared),
     fetch: fetchHandler,
-    ...(wsHub !== null ? { websocket: wsHub.bunHandler(serverSockets) } : {}),
+    ...(handler !== undefined ? { websocket: handler } : {}),
   };
   const { development, http1, http2, http3, tls } = bunOptions;
   for (const [key, value] of [["development", development], ["http1", http1], ["http2", http2], ["http3", http3]] as const) {

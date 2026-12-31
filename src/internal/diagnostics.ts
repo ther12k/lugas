@@ -33,7 +33,7 @@ export type DiagnosticCode =
   | "LUGAS_OPENAPI_001" | "LUGAS_OPENAPI_002"
   | "LUGAS_DRIZZLE_001" | "LUGAS_DRIZZLE_002"
   | "LUGAS_COOKIE_001" | "LUGAS_COOKIE_002"
-  | "LUGAS_WS_001" | "LUGAS_WS_002"
+  | "LUGAS_WS_001" | "LUGAS_WS_002" | "LUGAS_WS_003"
   | "LUGAS_FORM_001"
   | "LUGAS_TELEMETRY_001"
   | "LUGAS_COMPRESSION_001" | "LUGAS_ETAG_001"
@@ -107,7 +107,8 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_COOKIE_001", thrownBy: "cookie()", meaning: "invalid cookie name or value token", hint: "names are RFC 6265 tokens; values exclude whitespace, DQUOTE, comma, semicolon, and backslash — encode other characters" },
   { code: "LUGAS_COOKIE_002", thrownBy: "cookie()", meaning: "invalid cookie attributes or attribute combination", hint: "use documented attribute keys and values; check Path, Domain, age, expiry, Secure, and prefix requirements in docs/cookies.md" },
   { code: "LUGAS_WS_001", thrownBy: "websocket()", meaning: "invalid websocket configuration", hint: "allowed keys: before, params, query, headers, message, open, close, drain; message is required" },
-  { code: "LUGAS_WS_002", thrownBy: "serve()", meaning: "custom websocket option conflicts with declared websocket() routes", hint: "websocket routes are served by Lugas; remove the serve() websocket option" },
+  { code: "LUGAS_WS_002", thrownBy: "serve()", meaning: "unsupported websocket option or competing handler", hint: "set only listener limits here; declare event handlers on websocket() routes" },
+  { code: "LUGAS_WS_003", thrownBy: "serve()", meaning: "invalid websocket limit configuration", hint: "use integer byte limits, an integer idleTimeout in seconds, and boolean flags" },
   { code: "LUGAS_FORM_001", thrownBy: "form()", meaning: "invalid form limits configuration", hint: "allowed keys: maxFields, maxFiles, maxFileSize; limits are positive integers" },
   { code: "LUGAS_TELEMETRY_001", thrownBy: "defineApp()", meaning: "invalid telemetry configuration", hint: "allowed keys: onRequestStart, onRequestEnd; both are functions" },
   { code: "LUGAS_COMPRESSION_001", thrownBy: "defineApp()", meaning: "invalid compression configuration", hint: "pass compression: true or { encodings?: [\"gzip\",\"deflate\"], minSize?, types? }" },

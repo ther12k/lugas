@@ -294,7 +294,8 @@
         "TypedResponse",
         "WebSocketConfig",
         "WebSocketEventContext",
-        "WebSocketMessage"
+        "WebSocketMessage",
+        "WebSocketServeOptions"
       ]
     },
     "./client": {

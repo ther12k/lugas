@@ -114,6 +114,8 @@ keys with different types (compile-time never).
   (LUGAS_COOKIE_001/002). Host-only session recipe: docs/cookies.md.
 - WebSockets: \`websocket({ before?, params?, query?, headers?, message, open?, close?, drain? })\`
   route kind; guards short-circuit the upgrade; shutdown closes with 1001. docs/websockets.md.
+  Unreleased: \`app.serve({ websocket: { idleTimeout, maxPayloadLength } })\` sets listener limits
+  (\`WebSocketServeOptions\`); callbacks stay on routes.
 - Browser origin guards (Unreleased, not in published beta): \`csrfGuard({ trustedOrigins })\` checks unsafe requests and accepts a
   single absolute HTTP(S) \`Referer\` with an exact serialized origin only when \`Origin\` is
   absent. \`websocketOriginGuard({ trustedOrigins })\` always requires an exact \`Origin\` before
@@ -240,7 +242,7 @@ git worktree remove .worktrees/<ISSUE-ID>
 | LUGAS_OPENAPI_001–002 | defineApp | openapi config / path collisions |
 | LUGAS_DRIZZLE_001–002 | drizzleService() | instance shape / closable client |
 | LUGAS_COOKIE_001–002 | cookie() | name/value token / attribute combination |
-| LUGAS_WS_001–002 | websocket()/serve | config / serve-option conflict |
+| LUGAS_WS_001–003 | websocket()/serve | route config / option conflict / invalid limits |
 | LUGAS_HEADERS_001 | defineApp | secureHeaders config |
 | LUGAS_HEALTH_001–002 | defineApp | health config / path collision |
 | LUGAS_FORM_001 | form() | limits config |

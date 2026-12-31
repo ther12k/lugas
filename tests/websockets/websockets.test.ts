@@ -253,20 +253,84 @@ describe("socket lifecycle over a real server", () => {
   });
 });
 
-describe("serve-time conflict", () => {
-  test("LUGAS_WS_002 when serve() supplies its own websocket option", () => {
+describe("serve-time websocket options", () => {
+  test("Bun delivers the exact limit but closes before dispatching one extra byte", async () => {
+    const limit = 2 * 1024 * 1024;
+    const received: number[] = [];
+    const identify = guard({ name: "identify", handler: () => ({ user: "alice" }) });
     const app = defineApp({
       routes: {
         "/ws": {
-          GET: websocket({ message: () => {} }),
+          GET: websocket({
+            before: [identify],
+            message(socket, message, context) {
+              received.push(message.length);
+              socket.send(`${context.user}:${message.length}`);
+            },
+          }),
         },
       },
     });
+    const server = app.serve({ hostname: "127.0.0.1", port: 0, websocket: { idleTimeout: 120, maxPayloadLength: limit } });
     try {
-      app.serve({ port: 0, websocket: { message: () => {} } } as never);
-      expect.unreachable();
-    } catch (err) {
-      expect((err as { code?: string }).code).toBe("LUGAS_WS_002");
+      const socket = await connect(`ws://127.0.0.1:${server.port}/ws`);
+      const reply = nextMessage(socket);
+      socket.send(new Uint8Array(limit));
+      expect(await reply).toBe(`alice:${limit}`);
+
+      const closed = nextClose(socket);
+      socket.send(new Uint8Array(limit + 1));
+      expect([1006, 1009]).toContain((await closed).code);
+      expect(received).toEqual([limit]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("each listener gets its own validated limits or Bun defaults alongside the hub callbacks", () => {
+    const app = defineApp({ routes: { "/ws": { GET: websocket({ message: () => {} }) } } });
+    const intercepted = new Error("intercepted bind");
+    const bind = spyOn(Bun, "serve").mockImplementation(() => { throw intercepted; });
+    const callbacks = { open: expect.any(Function), message: expect.any(Function), close: expect.any(Function), drain: expect.any(Function) };
+    const limits = { idleTimeout: 37, maxPayloadLength: 0, backpressureLimit: 4096, closeOnBackpressureLimit: true, sendPings: false };
+    let reads = 0;
+    try {
+      expect(() => app.serve({ websocket: { ...limits, get idleTimeout() { return ++reads === 1 ? 37 : NaN; } } })).toThrow(intercepted);
+      expect(bind.mock.calls[0]?.[0].websocket).toEqual({ ...callbacks, ...limits });
+      expect(reads).toBe(1);
+      expect(() => app.serve()).toThrow(intercepted);
+      expect(bind.mock.calls[1]?.[0].websocket).toEqual(callbacks);
+      expect(() => app.serve({ websocket: { idleTimeout: 0, backpressureLimit: 0 } })).toThrow(intercepted);
+      expect(bind.mock.calls[2]?.[0].websocket).toEqual({ ...callbacks, idleTimeout: 0, backpressureLimit: 0 });
+    } finally {
+      bind.mockRestore();
+    }
+  });
+
+  test.each(["open", "message", "close", "drain", "ping", "pong", "error", "data", "maxPayloadLenght"])(
+    "LUGAS_WS_002 rejects competing or unsupported key %s even alongside limits",
+    (key) => {
+      const app = defineApp({ routes: { "/ws": { GET: websocket({ message: () => {} }) } } });
+      expect(() => app.serve({ port: 0, websocket: { idleTimeout: 120, [key]: () => {} } } as never))
+        .toThrow(expect.objectContaining({ code: "LUGAS_WS_002" }));
+    },
+  );
+
+  test("LUGAS_WS_003 rejects malformed options before bind", () => {
+    const app = defineApp({ routes: { "/ws": { GET: websocket({ message: () => {} }) } } });
+    const bind = spyOn(Bun, "serve").mockImplementation(() => { throw new Error("unexpected bind"); });
+    try {
+      for (const invalid of [
+        null, [], false, "limits", { idleTimeout: -1 }, { idleTimeout: 961 }, { idleTimeout: 1.5 },
+        { maxPayloadLength: "42" }, { maxPayloadLength: NaN }, { maxPayloadLength: Infinity },
+        { maxPayloadLength: -1 }, { maxPayloadLength: 2 ** 32 }, { backpressureLimit: 1.5 },
+        { sendPings: 0 }, { closeOnBackpressureLimit: "false" },
+      ]) {
+        expect(() => app.serve({ websocket: invalid } as never)).toThrow(expect.objectContaining({ code: "LUGAS_WS_003" }));
+      }
+      expect(bind).not.toHaveBeenCalled();
+    } finally {
+      bind.mockRestore();
     }
   });
 
