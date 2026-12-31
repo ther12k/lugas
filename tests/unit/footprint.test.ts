@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { cleanHead, measureBundle, measureProcess, parseProbe, readBundle, schedule } from "../../benchmarks/footprint/measure";
 import { profiles, type Profile } from "../../benchmarks/footprint/probe";
 
@@ -12,7 +13,7 @@ const success = { status: 0, signal: null, stdout: JSON.stringify(row), stderr: 
 test("Git overrides cannot substitute a clean foreign checkout or hide a dirty tree", () => {
   const temp = mkdtempSync(resolve(tmpdir(), "lugas-footprint-git-"));
   try {
-    const checkout = resolve(temp, "checkout");
+    const checkout = resolve(temp, "local checkout");
     const foreign = resolve(temp, "foreign");
     const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
     const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
@@ -21,14 +22,19 @@ test("Git overrides cannot substitute a clean foreign checkout or hide a dirty t
       git(repo, "init", "-q");
       git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", repo);
     }
-    const measure = resolve(import.meta.dir, "../../benchmarks/footprint/measure.ts");
+    const measure = pathToFileURL(resolve(import.meta.dir, "../../benchmarks/footprint/measure.ts")).href;
     const check = () => spawnSync(process.execPath, ["--no-env-file", "--no-install", "-e",
       `import { cleanHead } from ${JSON.stringify(measure)}; console.log(cleanHead(process.cwd()))`], {
       cwd: checkout, encoding: "utf8", env: { ...env, GIT_DIR: resolve(foreign, ".git"), GIT_WORK_TREE: foreign },
     });
     const clean = check();
-    expect(clean.status).toBe(0);
-    expect(clean.stdout.trim()).toBe(git(checkout, "rev-parse", "HEAD"));
+    expect(clean.status, clean.stderr).toBe(0);
+    const head = git(checkout, "rev-parse", "HEAD");
+    expect(clean.stdout.trim()).toBe(head);
+    if (process.platform === "win32") {
+      const gitStyle = checkout.replaceAll("\\", "/").replace(/^[A-Z]:/, drive => drive.toLowerCase());
+      expect(cleanHead(gitStyle)).toBe(head);
+    }
     const nested = resolve(checkout, "nested");
     mkdirSync(nested);
     expect(() => cleanHead(nested)).toThrow("repository root");

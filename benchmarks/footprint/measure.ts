@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { cpus, hostname, loadavg, release, totalmem } from "node:os";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { profiles, type Profile } from "./probe";
 
 const root = resolve(import.meta.dir, "../..");
@@ -62,13 +62,20 @@ export async function measureBundle(profile: Profile) {
   return { profile, ...first };
 }
 
+function canonicalRoot(directory: string) {
+  const path = realpathSync(directory);
+  return process.platform === "win32" ? resolve(path).replace(/^[a-z]:/, drive => drive.toUpperCase()) : path;
+}
+
 export function cleanHead(checkout: string) {
   const env = { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, env, encoding: "utf8" }).replace(/\n$/, "");
-  if (realpathSync(git("rev-parse", "--show-toplevel")) !== realpathSync(checkout)) {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, env, encoding: "utf8" });
+  const revParse = (arg: string) => git("rev-parse", arg).replace(process.platform === "win32" ? /\r?\n$/ : /\n$/, "");
+  const topLevel = revParse("--show-toplevel");
+  if (!isAbsolute(topLevel) || canonicalRoot(topLevel) !== canonicalRoot(checkout)) {
     throw new Error("Footprint capture requires the repository root");
   }
-  const head = git("rev-parse", "HEAD");
+  const head = revParse("HEAD");
   if (!/^[0-9a-f]{40}$/.test(head) || git("status", "--porcelain", "--untracked-files=all")) {
     throw new Error("Footprint capture requires a clean committed checkout");
   }
