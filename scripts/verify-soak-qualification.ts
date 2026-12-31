@@ -138,6 +138,40 @@ function isSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
+/**
+ * `Bun.version` is a semver string (e.g. "1.5.0", canary builds carry a
+ * prerelease/build suffix), and Lugas supports stable Bun
+ * `>=1.4.0 <1.6.0` (CHANGELOG), so a qualification record pins a
+ * version in that range. Anything else — "banana", "v1.5.0", "1.5",
+ * or an unsupported release line — is not a version this protocol
+ * qualifies, however consistently the envelope repeats it.
+ */
+function isBunVersion(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+    .exec(value);
+  return match !== null && match[1] === "1"
+    && (match[2] === "4" || match[2] === "5");
+}
+
+/**
+ * Native targets Bun actually ships for the supported 1.4/1.5 lines:
+ * Linux, macOS and Windows on x64/arm64, FreeBSD x64/arm64 (since
+ * 1.3.14) and experimental Android x64/arm64. Node-style identities
+ * Bun never emits (`aix`, `s390x`, `ia32`, ...) and unsupported
+ * platform/arch combinations are not evidence of a Bun run.
+ */
+// A Map, not a plain object: a malformed platform string such as
+// "__proto__" or "constructor" must miss the lookup and fail with a
+// structured verdict, never resolve through inherited properties.
+const RUNTIME_TARGETS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["linux", new Set(["x64", "arm64"])],
+  ["darwin", new Set(["x64", "arm64"])],
+  ["win32", new Set(["x64", "arm64"])],
+  ["freebsd", new Set(["x64", "arm64"])],
+  ["android", new Set(["x64", "arm64"])],
+]);
+
 /** Exact key set, as already required for statuses/attemptsByPath. */
 function hasExactKeys(value: unknown, keys: readonly string[]): boolean {
   return isObj(value)
@@ -223,8 +257,14 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   }
   if (parseTime(soak.startedAt) === null) failures.push("started-at-missing");
   const runtime = isObj(soak.runtime) ? soak.runtime : {};
-  if (!isNonEmptyString(runtime.bunVersion) || !isNonEmptyString(runtime.platform)
-    || !isNonEmptyString(runtime.arch)) {
+  // Runtime identity is harness-emitted (`Bun.version`,
+  // `process.platform`, `process.arch`), so bind the values those APIs
+  // can produce, not just non-empty strings: a record repeating
+  // "banana" consistently in the envelope and the soak object is not
+  // evidence of any Bun run.
+  if (!isBunVersion(runtime.bunVersion)
+    || typeof runtime.platform !== "string" || typeof runtime.arch !== "string"
+    || !(RUNTIME_TARGETS.get(runtime.platform)?.has(runtime.arch) ?? false)) {
     failures.push("runtime-identity-missing");
   }
   // Workload counters must be internally consistent, not just positive:
@@ -405,8 +445,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   }
 
   if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
-  if (!isNonEmptyString(record.bunVersion)) failures.push("bun-version-not-pinned");
-  if (isNonEmptyString(record.bunVersion) && runtime.bunVersion !== record.bunVersion) {
+  if (!isBunVersion(record.bunVersion)) failures.push("bun-version-not-pinned");
+  if (isBunVersion(record.bunVersion) && runtime.bunVersion !== record.bunVersion) {
     failures.push("bun-version-mismatch");
   }
   if (!isNonEmptyString(record.host)) failures.push("host-not-recorded");

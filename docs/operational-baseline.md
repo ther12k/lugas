@@ -180,7 +180,14 @@ mix is not a proportion the record may choose), the exact harness key
 shape (the soak object and its nested runtime, config, requests,
 latency, RSS, shutdown, shutdown-outcome and thresholds objects carry
 exactly the keys the harness emits; an extra key is not unmodified
-stdout, however consistent the known fields are), latency histogram shape
+stdout, however consistent the known fields are), runtime identity
+(the soak `runtime.bunVersion` and the envelope `bunVersion` must be a
+semver string of the shape `Bun.version` emits within the supported
+`>=1.4.0 <1.6.0` range, and `runtime.platform`/`runtime.arch` must be
+a native target Bun ships for that range (Linux/macOS/Windows/FreeBSD/
+experimental Android on x64/arm64) — a consistently repeated
+placeholder or a Node-style identity Bun never emits is not evidence
+of a Bun run), latency histogram shape
 (the emitted method, 0.25 ms bucket width and 1,000 ms overflow
 threshold are fixed; overflow samples exist exactly when the max
 reaches the overflow bucket, a percentile whose nearest rank lands in
