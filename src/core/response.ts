@@ -103,11 +103,9 @@ type JsonifyNumber<N extends number> = number extends N ? N | null : N;
  * A union-returning hook (`toJSON(): string | undefined`) yields
  * `string | JsonDrops`, so both flags hold (M6R12).
  */
-type MemberMayDrop<T, K extends keyof T> = {} extends Record<K, unknown>
+type MemberMayDrop<T, K extends keyof T> = Pick<T, K> extends Required<Pick<T, K>>
   ? HasDrop<JsonifyRaw<T[K]>>
-  : {} extends Pick<T, K>
-    ? true
-    : HasDrop<JsonifyRaw<T[K]>>;
+  : true;
 type MemberHasValue<V> = [WireValue<JsonifyRaw<V>>] extends [never] ? false : true;
 
 type DropFlags<T> = { [K in keyof T]-?: { readonly may: MemberMayDrop<T, K>; readonly has: MemberHasValue<T[K]> } };

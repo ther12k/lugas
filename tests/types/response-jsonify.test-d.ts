@@ -226,3 +226,77 @@ type _patternWithOptionalUnknown = Expect<
     { [key: `data-${string}`]: string; title: string; metadata?: unknown }
   >
 >;
+
+interface PrototypeNote {
+  title: string;
+  constructor?: unknown;
+  toString?: unknown;
+  propertyIsEnumerable?: unknown;
+}
+
+type _optionalConstructorUnknown = Expect<
+  Equal<Jsonify<{ title: string; constructor?: unknown }>, { title: string; constructor?: unknown }>
+>;
+type _optionalToStringUnknown = Expect<
+  Equal<Jsonify<{ title: string; toString?: unknown }>, { title: string; toString?: unknown }>
+>;
+type _optionalPropertyIsEnumerableUnknown = Expect<
+  Equal<Jsonify<{ title: string; propertyIsEnumerable?: unknown }>, { title: string; propertyIsEnumerable?: unknown }>
+>;
+type _optionalOtherPrototypeKeys = Expect<
+  Equal<
+    Jsonify<{ hasOwnProperty?: unknown; isPrototypeOf?: unknown; valueOf?: unknown; toLocaleString?: unknown }>,
+    { hasOwnProperty?: unknown; isPrototypeOf?: unknown; valueOf?: unknown; toLocaleString?: unknown }
+  >
+>;
+type _optionalPrototypeUnknown = Expect<Equal<Jsonify<PrototypeNote>, PrototypeNote>>;
+type _requiredPrototypeUnknown = Expect<
+  Equal<
+    Jsonify<{ title: string; constructor: unknown; toString: unknown; propertyIsEnumerable: unknown }>,
+    { title: string; constructor: unknown; toString: unknown; propertyIsEnumerable: unknown }
+  >
+>;
+type _optionalProtoUnknown = Expect<Equal<Jsonify<{ __proto__?: unknown }>, { __proto__?: unknown }>>;
+type _requiredProtoUnknown = Expect<Equal<Jsonify<{ __proto__: unknown }>, { __proto__: unknown }>>;
+type _readonlyOptionalConstructor = Expect<Equal<Jsonify<{ readonly constructor?: unknown }>, { constructor?: unknown }>>;
+type _optionalConstructorAny = Expect<Equal<Jsonify<{ constructor?: any }>, { constructor?: any }>>;
+type _optionalConstructorBigint = Expect<Equal<Jsonify<{ constructor?: bigint }>, {}>>;
+type _requiredConstructorBigint = Expect<Equal<Jsonify<{ constructor: bigint }>, { constructor: never }>>;
+type _optionalConstructorHook = Expect<Equal<Jsonify<{ constructor?: { toJSON(): unknown } }>, { constructor?: unknown }>>;
+type _optionalConstructorUndefined = Expect<Equal<Jsonify<{ constructor?: undefined }>, {}>>;
+type _requiredConstructorMayDrop = Expect<Equal<Jsonify<{ constructor: string | undefined }>, { constructor?: string }>>;
+type _prototypeAndPatternIndex = Expect<
+  Equal<
+    Jsonify<{ [key: `data-${string}`]: string; constructor?: unknown }>,
+    { [key: `data-${string}`]: string; constructor?: unknown }
+  >
+>;
+type _prototypeAndNumericIndex = Expect<
+  Equal<Jsonify<{ [key: number]: string; constructor?: unknown }>, { [key: number]: string; constructor?: unknown }>
+>;
+type _unknownStringIndex = Expect<Equal<Jsonify<Record<string, unknown>>, Record<string, unknown>>>;
+type _unknownNumericIndex = Expect<Equal<Jsonify<Record<number, unknown>>, Record<number, unknown>>>;
+type _unknownPatternIndex = Expect<Equal<Jsonify<Record<`data-${string}`, unknown>>, Record<`data-${string}`, unknown>>>;
+type _anyStringIndex = Expect<Equal<Jsonify<Record<string, any>>, Record<string, any>>>;
+type _anyNumericIndex = Expect<Equal<Jsonify<Record<number, any>>, Record<number, any>>>;
+type _anyPatternIndex = Expect<Equal<Jsonify<Record<`data-${string}`, any>>, Record<`data-${string}`, any>>>;
+
+const prototypeNote: PrototypeNote = { title: "Note" };
+const prototypeApp = defineApp({
+  routes: {
+    "/prototype": { GET: route({ handler: () => json(200, prototypeNote) }) },
+  },
+});
+const prototypeClient = createClient<AppContract<typeof prototypeApp>>({ baseUrl: "https://example.com" });
+
+async function checkPrototypeResponse() {
+  const result = await prototypeClient.get("/prototype");
+  if (result.ok) {
+    type _clientPrototypeNote = Expect<Equal<typeof result.data, PrototypeNote>>;
+    type _clientCannotRequireConstructor = Expect<Equal<typeof result.data extends { constructor: unknown } ? true : false, false>>;
+    type _clientCannotRequireToString = Expect<Equal<typeof result.data extends { toString: unknown } ? true : false, false>>;
+    type _clientCannotRequirePropertyIsEnumerable = Expect<
+      Equal<typeof result.data extends { propertyIsEnumerable: unknown } ? true : false, false>
+    >;
+  }
+}
