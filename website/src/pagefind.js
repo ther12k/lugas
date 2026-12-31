@@ -45,8 +45,10 @@ const closingDelimiter = { "(": ")", "[": "]", "{": "}" };
 const closingQuote = { '"': '"', "'": "'", "`": "`", "“": "”", "‘": "’" };
 
 function startsTypeArguments(text, index) {
-  return text[index] === "<" && /[\p{L}\p{N}\p{Pc}$]/u.test(text[index - 1] ?? "") &&
-    /[\p{L}\p{Pc}${\[('"“]/u.test(text[index + 1] ?? "");
+  if (text[index] !== "<") return false;
+  if (/^<[^<>=,]*[,>]/.test(text.slice(index))) return true;
+  return /[\p{L}\p{N}\p{Pc}$]/u.test(text[index - 1] ?? "") &&
+    /[\p{L}\p{Pc}${\[('"“‘`]/u.test(text[index + 1] ?? "");
 }
 
 function isGeneric(token) {
@@ -62,7 +64,7 @@ function expressionEnd(text, start) {
     if (quote) {
       if (char === "\\" && end + 1 < text.length) end++;
       else if (char === quote) quote = undefined;
-    } else if (stack.length && closingQuote[char]) quote = closingQuote[char];
+    } else if ((stack.length || end === start) && closingQuote[char]) quote = closingQuote[char];
     else if (closingDelimiter[char]) stack.push(closingDelimiter[char]);
     else if (startsTypeArguments(text, end)) stack.push(">");
     else if (char === stack.at(-1)) stack.pop();
@@ -73,19 +75,24 @@ function expressionEnd(text, start) {
   return end;
 }
 
-const packageSpec = /(?:@[\w.-]+\/[\w.-]+|(?<![\w.-])[\w.-]+(?=@))(?:@[~^<>=]*[\w.*+-]+)?/;
-const assignment = /\??[\w.-]+=(?![=>])[\w.%~+&=-]*/;
-const groupedNumber = /\d+(?:,\d+)+(?:\.\d+)?(?:-[\w-]+)?/;
-const expressionHead = /(?<identifier>[\p{L}\p{N}\p{Pc}.$]+)|\[(?=\s*["'“‘])|\{(?=\s*["“])/u;
-const spanPattern = [packageSpec, assignment, groupedNumber, expressionHead].map(pattern => pattern.source).join("|");
+const packageSpec = /(?:@[\w.-]+\/[\w./-]+|(?<![\w.-])[\w.-]+(?=@))(?:@[~^<>=]*[\w.*+/#|-]*)?/;
+const assignment = /\??[\w.-]+\s*=(?![=>])\s*[\w.%~+&=:/?#@*-]*(?:,\d+)*/;
+const plusSuffix = /(?:[\w.-]+\/[\w.*-]+|v?\d+(?:\.\d+)+(?:-[\w.-]+)?)\++[\w*-][\w.*+/-]*/;
+const groupedNumber = /\d+(?:,\d+)+(?:\.\d+)?(?:[-/][\w-]+)?/;
+const identifier = /(?<identifier>[\p{L}\p{N}\p{Pc}.$]+)(?:\s+(?=<[^<>,]*,[^<>]*>))?/u;
+const arrayHead = /\[(?=\s*(?:["'“‘`\[{]|(?:[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)\s*,))/;
+const objectHead = /\{(?=\s*(?:["'“‘]|[\w$]+\s*:))/;
+const spanPattern = [packageSpec, assignment, plusSuffix, groupedNumber, identifier, arrayHead, objectHead]
+  .map(pattern => pattern.source).join("|");
 
 function* structuredSpans(text) {
   const heads = new RegExp(spanPattern, "gu");
   for (let match; (match = heads.exec(text));) {
     const [head] = match;
     let end = heads.lastIndex;
+    const quotedValue = /[=@]\s*$/.test(head) && closingQuote[text[end]];
     if (head === "[" || head === "{") end = expressionEnd(text, match.index);
-    else if (text[end] === "[" || text[end] === "(" || startsTypeArguments(text, end) || text.startsWith("?.", end)) {
+    else if (quotedValue || text[end] === "[" || text[end] === "(" || startsTypeArguments(text, end) || text.startsWith("?.", end)) {
       end = expressionEnd(text, end);
     } else if (/\p{N}$/u.test(head) && text[end] === "–") {
       const range = /^–\p{N}+(?:[.,]\p{N}+)*/u.exec(text.slice(end));
@@ -105,7 +112,9 @@ function queryTerms(text) {
   const required = [];
   const literals = [];
   function addWords(fragment) {
-    for (const token of tokens(fragment)) {
+    for (const raw of tokens(fragment)) {
+      const token = raw.replace(/\.+$/, "");
+      if (!token) continue;
       terms.push(token);
       const normalized = fold(token);
       const word = parts(normalized).join("");

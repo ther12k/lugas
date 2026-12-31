@@ -119,6 +119,21 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['ReadonlyArray<"params" | "query" | "headers" | "body">', '/lugas/manifest-v1/', 'ReadonlyArray params query headers body'],
         ['Compression q=0', '/lugas/compression/'],
         ['NODE_ENV=production', '/lugas/compatibility/'],
+        ['Path=/', '/lugas/routing/'],
+        ['Cookies Path=/', '/lugas/cookies/'],
+        ['Cookies a="v"', '/lugas/cookies/'],
+        ['q=0', '/lugas/compression/'],
+        ['e.status < 500', '/lugas/telemetry/'],
+        ['db.$client.close.', '/lugas/diagnostics/', 'db.$client.close'],
+        ['.get.', '/lugas/client/', '.get'],
+        ['.post.', '/lugas/cors/', '.post'],
+        ['.json.', '/lugas/openapi/', '.json'],
+        ['.env.', '/lugas/production/', '.env'],
+        ['application/problem+json', '/lugas/getting-started/'],
+        ['application/*+json', '/lugas/compression/'],
+        ['image/svg+xml', '/lugas/compression/'],
+        ['[1, "ada"]', '/lugas/drizzle/'],
+        ['["gzip","deflate"]', '/lugas/diagnostics/'],
         ['page=2', '/lugas/validation/'],
         ['1,00 routes', '/lugas/client/'],
         ['lugas@beta', '/lugas/getting-started/'],
@@ -173,6 +188,8 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['?page=2.', '?page=2'],
         ['Compression q=0.', 'Compression q=0'],
         ['TypedResponse<S, B>.', 'TypedResponse<S, B>'],
+        ['db.$client.end.', 'db.$client.end'],
+        ['Drizzle [1, "ada"].', 'Drizzle [1, "ada"]'],
         ['200 {"status":"ok"}.', '200 {"status":"ok"}'],
         ['drizzle,sqlite', 'drizzle sqlite'],
       ]) {
@@ -212,6 +229,17 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         'lugas@*', 'bun add lugas@*', '@types/bun@1.5.*', '@types/bun@1.5.0+build',
         'typescript@7.*', 'typescript@7.0.2+build.1',
         '1,0000 routes', '1,000,00 routes', 'routes 1,0000', '1,000,0 routes',
+        'NODE_ENV="development"', 'Production NODE_ENV="development"', 'NODE_ENV="development" Production',
+        '?page="20"', 'q="1"', 'Path=/users', 'Cookies Path=/users', 'Path=/users Cookies',
+        'SameSite=“None”', 'Max-Age="1"', 'Path=/api/v1',
+        'TypedResponse<404, Error>', 'TypedResponse<200, string>', 'TypedResponse< B, S>',
+        'Responses TypedResponse< 404, Error>', 'Record< 404, string>', 'TypedResponse<200, Record<string, File>>',
+        '.NET.', 'db.$client.closed.', 'application/problem+html', 'application/problem+text',
+        'application/*+html', 'image/svg+json', 'Bun 1.4.0+build', '1.5.0+build.1 Bun',
+        '[200, 404]', '[404, 200]', '[200, 500]', '[200,404]', '[404,200]', '[200,500]',
+        'Responses [200, 404]', '[404,200] Responses', '[ 200 , 500 ]', '[1, "user"]',
+        'q = "1"', 'TypedResponse <404, Error>', '1.4.0++build', 'application/problem++json',
+        'lugas@beta/users', '@types/bun@"1.5.0"', '1,000/2', '{status:"error"}',
         'ino[entry.level](entry.fields, entry.message)', 'spans.get(holderFor(zzz))',
         'erver.lugasLifecycle.track(sendWelcomeEmail(userId), ctx.request)',
         'b.$client.close', 'db.$client.closed', 'LUGAS_CLIENT_001–999',
@@ -228,7 +256,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         });
       }
       return JSON.stringify({ empty, matching, multiword, prefix, links, compounds, symbols, misses });
-    })()`, 120_000);
+    })()`, 150_000);
     const { empty, matching, multiword, prefix, links, compounds, symbols, misses } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
@@ -265,4 +293,4 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     server.stop(true);
     await browser?.close();
   }
-}, 130_000);
+}, 160_000);
