@@ -36,6 +36,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         input.value = term;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         await waitFor(() => dialog.querySelector('.pagefind-ui__results') &&
+          !dialog.querySelector('.pagefind-ui__loading') &&
           dialog.querySelector('.pagefind-ui__message')?.innerText.endsWith('for ' + term));
       };
       await search('zzznonexistentquery123');
@@ -54,13 +55,46 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       await waitFor(() => dialog.querySelector('a[href="/lugas/routing/"]'));
       const prefix = dialog.innerText;
       const links = {};
-      for (const term of ['appendQuer', 'appendQuery', 'routing & handlers', 'cookies & auth', 'rou,', 'hand.', 'rou, hand.']) {
+      for (const term of [
+        'appendQuer', 'appendQuery', 'routing & handlers', 'cookies & auth', 'rou,', 'hand.', 'rou, hand.',
+        'unsubscr', 'routed',
+      ]) {
         await search(term);
         links[term] = Array.from(dialog.querySelectorAll('.pagefind-ui__result a'), link => link.getAttribute('href'));
       }
-      return JSON.stringify({ empty, matching, multiword, prefix, links });
+      const native = await import('/lugas/pagefind/pagefind-core.js');
+      const guarded = await import('/lugas/pagefind/pagefind.js');
+      const symbols = [];
+      for (const [term, plain] of [
+        ['Zod + ArkType', 'Zod ArkType'],
+        ['drizzle | sqlite', 'drizzle sqlite'],
+        ['Zod || Valibot', 'Zod Valibot'],
+      ]) {
+        await search(term);
+        const expected = (await native.search(plain)).results;
+        const actual = (await guarded.search(term)).results;
+        symbols.push({
+          expectedIds: expected.map(hit => hit.id),
+          ids: actual.map(hit => hit.id),
+          expectedLinks: await Promise.all(expected.map(async hit => (await hit.data()).url)),
+          links: Array.from(dialog.querySelectorAll('.pagefind-ui__result'), row => {
+            const link = row.querySelector('a');
+            return link?.checkVisibility() && link.getAttribute('href');
+          }),
+        });
+      }
+      const infixes = [];
+      for (const term of ['achinereadable', 'rain']) {
+        await search(term);
+        infixes.push({
+          term, text: dialog.innerText,
+          hits: (await guarded.search(term)).results.length,
+          rows: dialog.querySelectorAll('.pagefind-ui__result').length,
+        });
+      }
+      return JSON.stringify({ empty, matching, multiword, prefix, links, symbols, infixes });
     })()`);
-    const { empty, matching, multiword, prefix, links } = JSON.parse(result);
+    const { empty, matching, multiword, prefix, links, symbols, infixes } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
     expect(empty.live).toBe(true);
@@ -75,6 +109,18 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     expect(links["rou,"]).toContain("/lugas/routing/");
     expect(links["hand."]).toContain("/lugas/routing/");
     expect(links["rou, hand."]).toContain("/lugas/routing/");
+    expect(links["unsubscr"]).toContain("/lugas/sse/");
+    expect(links["routed"]).toContain("/lugas/routing/");
+    for (const query of symbols) {
+      expect(query.expectedIds.length).toBeGreaterThan(0);
+      expect(query.ids).toEqual(query.expectedIds);
+      expect(query.links).toEqual(query.expectedLinks);
+    }
+    for (const query of infixes) {
+      expect(query.hits).toBe(0);
+      expect(query.rows).toBe(0);
+      expect(query.text).toContain("No results for " + query.term);
+    }
   } finally {
     server.stop(true);
     await browser?.close();
