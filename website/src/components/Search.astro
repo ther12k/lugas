@@ -1,0 +1,9 @@
+---
+import Default from '@astrojs/starlight/components/Search.astro';
+---
+
+<Default {...Astro.props} />
+
+<script>
+  document.getElementById('starlight__search')?.setAttribute('aria-live', 'polite');
+</script>

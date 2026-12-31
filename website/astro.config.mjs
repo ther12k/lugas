@@ -1,5 +1,6 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import { copyFile, rename } from "node:fs/promises";
 
 export default defineConfig({
   site: "https://ther12k.github.io",
@@ -13,6 +14,7 @@ export default defineConfig({
         { icon: "github", label: "GitHub", href: "https://github.com/ther12k/lugas" },
       ],
       components: {
+        Search: "./src/components/Search.astro",
         // Header-right navigation: Docs / Examples / API links + the
         // default social icons (GitHub). See src/components/SocialIcons.astro.
         SocialIcons: "./src/components/SocialIcons.astro",
@@ -26,5 +28,15 @@ export default defineConfig({
         { label: "Project", items: ["roadmap"] },
       ],
     }),
+    {
+      name: "docs-search",
+      hooks: {
+        async "astro:build:done"({ dir }) {
+          const entry = new URL("pagefind/pagefind.js", dir);
+          await rename(entry, new URL("pagefind-core.js", entry));
+          await copyFile(new URL("./src/pagefind.js", import.meta.url), entry);
+        },
+      },
+    },
   ],
 });
