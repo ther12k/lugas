@@ -400,8 +400,12 @@ export function passkeyAuthenticationOptions(
 // --- credential -> wire JSON ------------------------------------------------
 function bufferBytes(value: unknown, field: string): Uint8Array {
   let bytes: Uint8Array;
-  if (value instanceof ArrayBuffer) {
-    bytes = new Uint8Array(value);
+  // Cross-realm buffers (credential created in an iframe) fail
+  // `instanceof ArrayBuffer`; the toString tag does not.
+  const tag = Object.prototype.toString.call(value);
+  if (value instanceof ArrayBuffer || tag === "[object ArrayBuffer]"
+    || tag === "[object SharedArrayBuffer]") {
+    bytes = new Uint8Array(value as ArrayBuffer);
   } else if (ArrayBuffer.isView(value)) {
     bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   } else {

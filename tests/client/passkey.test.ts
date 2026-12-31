@@ -206,6 +206,24 @@ describe("passkey client conversion", () => {
     expect(registration.response.transports).toBeUndefined();
   });
 
+  test("cross-realm ArrayBuffers convert (iframe credential)", async () => {
+    const vm = await import("node:vm");
+    const foreign = vm.runInNewContext(
+      "new Uint8Array([1, 2, 3]).buffer",
+    ) as ArrayBuffer;
+    expect(foreign instanceof ArrayBuffer).toBe(false);
+    const wire = passkeyRegistrationResponse({
+      rawId: foreign,
+      response: {
+        clientDataJSON: vm.runInNewContext("new Uint8Array([4]).buffer"),
+        attestationObject: buffer(new Uint8Array([5])),
+      },
+    });
+    expect(wire.id).toBe(bytesToBase64Url(new Uint8Array([1, 2, 3])));
+    expect(wire.response.clientDataJSON)
+      .toBe(bytesToBase64Url(new Uint8Array([4])));
+  });
+
   test("malformed options fail closed", () => {
     const challenge = bytesToBase64Url(new Uint8Array(32).fill(1));
     const valid = {
