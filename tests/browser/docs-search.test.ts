@@ -7,6 +7,10 @@ import { CdpBrowser } from "./cdp";
 const dist = join(ROOT, "website/dist");
 const siteBuilt = existsSync(join(dist, "pagefind/pagefind.js"));
 
+if (!siteBuilt && process.env.LUGAS_REQUIRE_BROWSER === "1") {
+  throw new Error("LUGAS_REQUIRE_BROWSER=1 but the docs site build is missing website/dist/pagefind/pagefind.js. Build it with: (cd website && bun install --frozen-lockfile && bun run build)");
+}
+
 test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and recovers on a matching query", async () => {
   const server = Bun.serve({
     hostname: "127.0.0.1",
