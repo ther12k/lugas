@@ -52,7 +52,9 @@ build Lugas for either of these setups:
 
 - **Bun and TypeScript:** Bun selects `src/` via the `bun` export condition.
   Set `customConditions: ["bun"]` in the [tsconfig below](#type-checking)
-  so `tsc` also sees source instead of looking for missing declarations.
+  so `tsc` also sees source. Without it, TypeScript resolves the default
+  `types` export to the uncommitted `dist/` declarations and fails with
+  TS2307.
 - **Vite 8 browser builds:** On commits containing the #607 fix, import
   `createClient` from `lugas/client`. Vite's default `browser` condition
   selects `src/client/index.ts`. TypeScript's `customConditions` does not
