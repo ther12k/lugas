@@ -12,6 +12,7 @@ function soak(startedAt: string, durationSeconds: number, p99BudgetMs: number) {
     runtime: { bunVersion: "1.4.0", platform: "linux", arch: "x64" },
     config: { durationSeconds, concurrency: 8, maxErrorRate: 0, p99BudgetMs },
     durationMs: durationSeconds * 1000 + 5,
+    uptimeSeconds: durationSeconds + 3,
     throughputRps: 1000 * 1000 / (durationSeconds * 1000 + 5),
     requests: {
       attempted: 1000, expected: 1000, errors: 0, errorRate: 0,
@@ -19,9 +20,14 @@ function soak(startedAt: string, durationSeconds: number, p99BudgetMs: number) {
       statuses: { "200": 900, "404": 100 },
       attemptsByPath: { "/health": 200, "/ready": 200, "/json": 400, "/missing": 100, "/echo": 100 },
     },
-    latency: { samples: 1000, p50Ms: 0.25, p95Ms: 0.5, p99Ms: 0.5, maxMs: 1 },
-    rss: { startBytes: 100 * 1_048_576, endBytes: 110 * 1_048_576, peakBytes: 120 * 1_048_576 },
+    latency: {
+      method: "nearest-rank-histogram-upper-bound", samples: 1000,
+      bucketWidthMs: 0.25, overflowAtMs: 1000, overflowSamples: 0,
+      p50Ms: 0.25, p95Ms: 0.5, p99Ms: 0.5, maxMs: 1,
+    },
+    rss: { startBytes: 100 * 1_048_576, endBytes: 110 * 1_048_576, peakBytes: 120 * 1_048_576, intervalMs: 1000 },
     shutdown: {
+      deadlineMs: 10_000,
       durationMs: 10,
       outcome: {
         connectionsClosed: true, trackedWorkCompleted: true, disposalCompleted: true,
@@ -482,6 +488,99 @@ describe("soak qualification verifier", () => {
     diluted.verdicts = { measurement: "fail", tier: "not-qualified" };
     expect(verifySoakQualification(diluted).measurement.failures)
       .toContain("actual-duration-overrun");
+  });
+
+  test("latency histogram shape is bound to the harness emission", () => {
+    // Overflow samples exist exactly when the max reaches the
+    // 1,000 ms overflow bucket; a large overflow count beside a
+    // 1 ms max (and a small p99) is not a harness record.
+    const phantomOverflow = baselineRecord();
+    phantomOverflow.soak.latency.overflowSamples = 500;
+    phantomOverflow.runReceipt = runReceipt(phantomOverflow.soak);
+    phantomOverflow.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(phantomOverflow).measurement.failures)
+      .toContain("latency-shape-inconsistent");
+    expect(verifySoakQualification(phantomOverflow).qualified).toBe(false);
+
+    // 20 overflow samples in 1,000 put the p99 nearest rank (990)
+    // past the 980 non-overflow samples, so p99 must report the
+    // exact max; keeping p99 at 0.5 ms hides the overflow tail.
+    const hiddenTail = baselineRecord();
+    hiddenTail.soak.latency.overflowSamples = 20;
+    hiddenTail.soak.latency.maxMs = 1500;
+    hiddenTail.runReceipt = runReceipt(hiddenTail.soak);
+    hiddenTail.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(hiddenTail).measurement.failures)
+      .toContain("latency-shape-inconsistent");
+
+    // Method/bucket constants and bucket-upper-bound percentiles:
+    // 0.3 ms is neither a 0.25 ms bucket bound nor the exact max.
+    for (const mutate of [
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.latency.method = "exact"; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.latency.bucketWidthMs = 1; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.latency.overflowAtMs = 500; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.latency.overflowSamples = -1; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.latency.p50Ms = 0.3; },
+    ]) {
+      const record = baselineRecord();
+      mutate(record);
+      record.runReceipt = runReceipt(record.soak);
+      record.verdicts = { measurement: "fail", tier: "not-qualified" };
+      expect(verifySoakQualification(record).measurement.failures)
+        .toContain("latency-shape-inconsistent");
+    }
+
+    // Boundary: one sample exactly at the 1,000 ms overflow edge
+    // leaves the p99 rank in regular buckets, so a small p99 with
+    // overflowSamples 1 and maxMs 1000 is genuine shape.
+    const edge = baselineRecord();
+    edge.soak.latency.overflowSamples = 1;
+    edge.soak.latency.maxMs = 1000;
+    edge.runReceipt = runReceipt(edge.soak);
+    expect(verifySoakQualification(edge).qualified).toBe(true);
+  });
+
+  test("harness constants and process uptime are bound", () => {
+    for (const mutate of [
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.rss.intervalMs = 5000; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.shutdown.deadlineMs = 60_000; },
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.uptimeSeconds = 10; },
+      // Uptime binds the actual load + shutdown, not only the
+      // configured tier: the floor is the 600.005 s load window
+      // plus its 10 ms shutdown (600.015 s), already inside uptime
+      // together with startup/readiness.
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.uptimeSeconds = 600.009; },
+    ]) {
+      const record = baselineRecord();
+      mutate(record);
+      record.runReceipt = runReceipt(record.soak);
+      record.verdicts = { measurement: "fail", tier: "not-qualified" };
+      expect(verifySoakQualification(record).measurement.failures)
+        .toContain("harness-shape-inconsistent");
+      expect(verifySoakQualification(record).qualified).toBe(false);
+    }
+  });
+
+  test("uptime covers the actual overrun window plus shutdown", () => {
+    // A valid 62 s Smoke boundary window needs a process that lived
+    // through 62,000 ms load + 10 ms shutdown; 61 s uptime (above
+    // the 60 s tier, below the actual measurement) is impossible.
+    const impossible = smokeRecord();
+    impossible.soak.durationMs = 62_000;
+    impossible.soak.throughputRps = 1000 * 1000 / impossible.soak.durationMs;
+    impossible.soak.uptimeSeconds = 61;
+    impossible.runReceipt = runReceipt(impossible.soak);
+    impossible.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(impossible).measurement.failures)
+      .toContain("harness-shape-inconsistent");
+    expect(verifySoakQualification(impossible).qualified).toBe(false);
+
+    const exact = smokeRecord();
+    exact.soak.durationMs = 62_000;
+    exact.soak.throughputRps = 1000 * 1000 / exact.soak.durationMs;
+    exact.soak.uptimeSeconds = 62.01;
+    exact.runReceipt = runReceipt(exact.soak);
+    expect(verifySoakQualification(exact).qualified).toBe(true);
   });
 
   test("rejects malformed records and wrong tier parameters", () => {

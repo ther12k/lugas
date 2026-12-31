@@ -176,7 +176,14 @@ than qualifying) and workload
 counter consistency (samples, attempted, expected, statuses and per-path
 counts must agree, and the per-path counts must equal the harness's
 deterministic ten-request dispatch cycle for the attempted total — the
-mix is not a proportion the record may choose), tier
+mix is not a proportion the record may choose), latency histogram shape
+(the emitted method, 0.25 ms bucket width and 1,000 ms overflow
+threshold are fixed; overflow samples exist exactly when the max
+reaches the overflow bucket, a percentile whose nearest rank lands in
+overflow reports the exact max, and every other percentile is a bucket
+upper bound or the exact max), the harness constants (1 s RSS sampling,
+10 s drain deadline, process uptime covering the actual measured load
+window plus the recorded shutdown), tier
 concurrency/error/p99/RSS/drain bounds, all five
 paths, reservation coverage (the reservation itself recorded before the run
 started), a fresh pre-tier go/no-go recorded after the reservation and

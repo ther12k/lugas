@@ -58,6 +58,19 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
+- Soak qualification verifier now binds the harness-emitted
+  measurement shape it previously ignored: latency method, 0.25 ms
+  bucket width and 1,000 ms overflow threshold are fixed constants,
+  overflow samples exist exactly when the max reaches the overflow
+  bucket, a percentile whose nearest rank lands in overflow must
+  report the exact max, and other percentiles must be bucket upper
+  bounds or the exact max (`latency-shape-inconsistent`); RSS
+  sampling interval, shutdown drain deadline and process uptime
+  covering the actual load window plus shutdown are bound as well
+  (`harness-shape-inconsistent`). A record can no longer claim a
+  small p99 beside an overflow count that puts the p99 rank in the
+  overflow tail. No threshold, tier duration, or load cutoff changes;
+  Baseline/RC remain unqualified pending a quiet window.
 - Soak qualification now bounds the measured load window above as
   well as below, as an explicit fail-closed policy shared by the
   harness thresholds and the verifier: `durationMs` may exceed the
