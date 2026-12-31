@@ -11,6 +11,7 @@ import { json } from "../../src/core/response";
 import type { AppContract } from "../../src/core/contract";
 import { defineApp } from "../../src/core/app";
 import { route } from "../../src/core/route";
+import { createClient } from "../../src/client/create-client";
 import type { ClientOutcomes } from "../../src/client/types";
 
 type Expect<T extends true> = T;
@@ -106,3 +107,34 @@ const reportApp = defineApp({
 type ReportOutcomes = ClientOutcomes<AppContract<typeof reportApp>["/report"]["GET"]>;
 type ReportBody = Extract<ReportOutcomes, { status: 200 }>["body"];
 type _t19 = Expect<Equal<ReportBody, { at: string; name: string; note?: string }>>;
+
+interface Note {
+  title: string;
+  externalId?: string;
+}
+
+type _optionalNote = Expect<Equal<Jsonify<Note>, { title: string; externalId?: string }>>;
+type _optionalNumber = Expect<Equal<Jsonify<{ score?: number }>, { score?: number | null }>>;
+type _optionalObject = Expect<Equal<Jsonify<{ meta?: { at: Date } }>, { meta?: { at: string } }>>;
+type _optionalUndefinedOnly = Expect<Equal<Jsonify<{ title: string; absent?: undefined }>, { title: string }>>;
+type _explicitOptionalUndefined = Expect<Equal<Jsonify<{ id?: string | undefined }>, { id?: string }>>;
+type _nestedOptional = Expect<Equal<Jsonify<{ note: Note }>, { note: { title: string; externalId?: string } }>>;
+type _readonlyRequired = Expect<Equal<Jsonify<{ readonly title: string }>, { title: string }>>;
+type _readonlyOptional = Expect<Equal<Jsonify<{ readonly id?: string }>, { id?: string }>>;
+
+const note: Note = { title: "Note", externalId: "id-1" };
+const noteApp = defineApp({
+  routes: {
+    "/note": { GET: route({ handler: () => json(200, note) }) },
+  },
+});
+const noteClient = createClient<AppContract<typeof noteApp>>({ baseUrl: "https://example.com" });
+
+async function checkNoteResponse() {
+  const result = await noteClient.get("/note");
+  if (result.ok) {
+    const externalId = result.data.externalId;
+    type _clientNote = Expect<Equal<typeof result.data, { title: string; externalId?: string }>>;
+    type _clientExternalId = Expect<Equal<typeof externalId, string | undefined>>;
+  }
+}

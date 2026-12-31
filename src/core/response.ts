@@ -105,7 +105,7 @@ type JsonifyNumber<N extends number> = number extends N ? N | null : N;
 type MemberMayDrop<V> = HasDrop<JsonifyRaw<V>>;
 type MemberHasValue<V> = [WireValue<JsonifyRaw<V>>] extends [never] ? false : true;
 
-type DropFlags<T> = { [K in keyof T]: { readonly may: MemberMayDrop<T[K]>; readonly has: MemberHasValue<T[K]> } };
+type DropFlags<T> = { [K in keyof T]-?: { readonly may: MemberMayDrop<T[K]>; readonly has: MemberHasValue<T[K]> } };
 
 /**
  * Object position (M6R9–M6R12): members that never drop stay required; members
