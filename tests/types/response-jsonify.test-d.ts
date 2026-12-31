@@ -138,3 +138,91 @@ async function checkNoteResponse() {
     type _clientExternalId = Expect<Equal<typeof externalId, string | undefined>>;
   }
 }
+
+interface MetadataNote {
+  title: string;
+  metadata?: unknown;
+}
+
+type _optionalUnknown = Expect<Equal<Jsonify<MetadataNote>, { title: string; metadata?: unknown }>>;
+
+const metadataNote: MetadataNote = { title: "Note" };
+const metadataApp = defineApp({
+  routes: {
+    "/metadata": { GET: route({ handler: () => json(200, metadataNote) }) },
+  },
+});
+const metadataClient = createClient<AppContract<typeof metadataApp>>({ baseUrl: "https://example.com" });
+
+async function checkMetadataResponse() {
+  const result = await metadataClient.get("/metadata");
+  if (result.ok) {
+    type _clientMetadataNote = Expect<Equal<typeof result.data, { title: string; metadata?: unknown }>>;
+    type _clientMetadata = Expect<Equal<typeof result.data.metadata, unknown>>;
+    if (!("metadata" in result.data)) {
+      const title: string = result.data.title;
+    }
+  }
+}
+
+const optionalHidden = Symbol("optional");
+const requiredHidden = Symbol("required");
+interface SymbolNote {
+  title: string;
+  externalId?: string;
+  [optionalHidden]?: string;
+  [requiredHidden]: string;
+}
+
+const symbolNote: SymbolNote = {
+  title: "Note",
+  externalId: "id-1",
+  [optionalHidden]: "optional",
+  [requiredHidden]: "required",
+};
+type SymbolPayload = Jsonify<typeof symbolNote>;
+type _symbolPayload = Expect<Equal<SymbolPayload, { title: string; externalId?: string }>>;
+type _optionalSymbolAbsent = Expect<Equal<typeof optionalHidden extends keyof SymbolPayload ? true : false, false>>;
+type _requiredSymbolAbsent = Expect<Equal<typeof requiredHidden extends keyof SymbolPayload ? true : false, false>>;
+type _symbolIndexAbsent = Expect<Equal<Extract<keyof Jsonify<{ [key: symbol]: string; title: string }>, symbol>, never>>;
+type _throwingSymbolValue = Expect<Equal<Jsonify<{ [requiredHidden]: bigint; title: string }>, { title: string }>>;
+type _mixedIndexKeys = Expect<Equal<keyof Jsonify<Record<PropertyKey, string>>, string | number>>;
+type _patternAndSymbolIndexes = Expect<
+  Equal<Jsonify<{ [key: `data-${string}`]: number; [key: symbol]: string }>, Record<`data-${string}`, number | null>>
+>;
+
+const symbolApp = defineApp({
+  routes: {
+    "/symbols": { GET: route({ handler: () => json(200, symbolNote) }) },
+  },
+});
+const symbolClient = createClient<AppContract<typeof symbolApp>>({ baseUrl: "https://example.com" });
+
+async function checkSymbolResponse() {
+  const result = await symbolClient.get("/symbols");
+  if (result.ok) {
+    type _clientSymbolPayload = Expect<Equal<typeof result.data, { title: string; externalId?: string }>>;
+    type _clientSymbolKeys = Expect<Equal<Extract<keyof typeof result.data, symbol>, never>>;
+  }
+}
+
+type _optionalAny = Expect<Equal<Jsonify<{ value?: any }>, { value?: any }>>;
+type _optionalBigint = Expect<Equal<Jsonify<{ value?: bigint }>, {}>>;
+type _optionalHook = Expect<Equal<Jsonify<{ value?: { toJSON(): string | undefined } }>, { value?: string }>>;
+type _optionalUnknownHook = Expect<Equal<Jsonify<{ value?: { toJSON(): unknown } }>, { value?: unknown }>>;
+type _optionalThrowingHook = Expect<Equal<Jsonify<{ value?: { toJSON(): bigint } }>, {}>>;
+type _numericKeys = Expect<Equal<Jsonify<{ 12: string; 13?: number }>, { 12: string; 13?: number | null }>>;
+type _stringIndex = Expect<Equal<Jsonify<Record<string, string>>, Record<string, string>>>;
+type _numericIndex = Expect<Equal<Jsonify<Record<number, string>>, Record<number, string>>>;
+type _optionalStringIndex = Expect<Equal<Jsonify<Record<string, string | undefined>>, Record<string, string | undefined>>>;
+type _optionalNumericIndex = Expect<Equal<Jsonify<Record<number, string | undefined>>, Record<number, string | undefined>>>;
+type _patternIndex = Expect<Equal<Jsonify<Record<`data-${string}`, string>>, Record<`data-${string}`, string>>>;
+type _optionalPatternIndex = Expect<
+  Equal<Jsonify<Record<`data-${string}`, string | undefined>>, Record<`data-${string}`, string | undefined>>
+>;
+type _patternWithOptionalUnknown = Expect<
+  Equal<
+    Jsonify<{ [key: `data-${string}`]: string; title: string; metadata?: unknown }>,
+    { [key: `data-${string}`]: string; title: string; metadata?: unknown }
+  >
+>;
