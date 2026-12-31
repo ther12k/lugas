@@ -344,7 +344,7 @@ export function passkeyRegistrationOptions(
       },
       pubKeyCredParams,
       ...optionalField("timeout", optionalTimeout(input["timeout"])),
-      ...optionalField("attestation", optionalEnum(
+      ...optionalField("attestation", optionalEnum<"none" | "indirect" | "direct" | "enterprise">(
         input["attestation"],
         ["none", "indirect", "direct", "enterprise"],
         "options.attestation",
@@ -381,7 +381,7 @@ export function passkeyAuthenticationOptions(
         ? {}
         : { rpId: nonEmptyString(input["rpId"], "options.rpId") }),
       ...optionalField("timeout", optionalTimeout(input["timeout"])),
-      ...optionalField("userVerification", optionalEnum(
+      ...optionalField("userVerification", optionalEnum<"discouraged" | "preferred" | "required">(
         input["userVerification"],
         USER_VERIFICATION,
         "options.userVerification",
