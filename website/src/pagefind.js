@@ -41,44 +41,59 @@ function containsLiteral(content, literal) {
   return false;
 }
 
+const closingDelimiter = { "(": ")", "[": "]", "{": "}" };
+const closingQuote = { '"': '"', "'": "'", "`": "`", "“": "”", "‘": "’" };
+
+function startsTypeArguments(text, index) {
+  return text[index] === "<" && /[\p{L}\p{N}\p{Pc}$]/u.test(text[index - 1] ?? "") &&
+    /[\p{L}\p{Pc}${\[('"“]/u.test(text[index + 1] ?? "");
+}
+
+function isGeneric(token) {
+  return startsTypeArguments(token, token.indexOf("<"));
+}
+
 function expressionEnd(text, start) {
   let end = start;
-  let depth = 0;
+  const stack = [];
+  let quote;
   while (end < text.length) {
     const char = text[end];
-    if (char === "(" || char === "[") depth++;
-    else if (depth && (char === ")" || char === "]")) depth--;
-    else if (!depth && text.startsWith("?.", end)) end++;
-    else if (!depth && !/[\p{L}\p{N}\p{Pc}.$/]/u.test(char)) break;
+    if (quote) {
+      if (char === "\\" && end + 1 < text.length) end++;
+      else if (char === quote) quote = undefined;
+    } else if (stack.length && closingQuote[char]) quote = closingQuote[char];
+    else if (closingDelimiter[char]) stack.push(closingDelimiter[char]);
+    else if (startsTypeArguments(text, end)) stack.push(">");
+    else if (char === stack.at(-1)) stack.pop();
+    else if (!stack.length && text.startsWith("?.", end)) end++;
+    else if (!stack.length && !/[\p{L}\p{N}\p{Pc}.$/]/u.test(char)) break;
     end++;
   }
   return end;
 }
 
-const packageSpec = /(?<spec>(?:@[\w.-]+\/[\w.-]+|(?<![\w.-])[\w.-]+(?=@))(?:@[~^<>=]*[\w.-]+)?)/;
-const queryString = /\?[\w.-]+=[\w.%~+&=-]*/;
-const groupedNumber = /\d+(?:,\d{3})+(?:\.\d+)?(?:-[\w-]+)?/;
-const expressionHead = /(?<identifier>[\p{L}\p{N}\p{Pc}.$]+)|\[(?=\s*["'“‘])/u;
-const spanPattern = [packageSpec, queryString, groupedNumber, expressionHead].map(pattern => pattern.source).join("|");
+const packageSpec = /(?:@[\w.-]+\/[\w.-]+|(?<![\w.-])[\w.-]+(?=@))(?:@[~^<>=]*[\w.*+-]+)?/;
+const assignment = /\??[\w.-]+=(?![=>])[\w.%~+&=-]*/;
+const groupedNumber = /\d+(?:,\d+)+(?:\.\d+)?(?:-[\w-]+)?/;
+const expressionHead = /(?<identifier>[\p{L}\p{N}\p{Pc}.$]+)|\[(?=\s*["'“‘])|\{(?=\s*["“])/u;
+const spanPattern = [packageSpec, assignment, groupedNumber, expressionHead].map(pattern => pattern.source).join("|");
 
 function* structuredSpans(text) {
   const heads = new RegExp(spanPattern, "gu");
   for (let match; (match = heads.exec(text));) {
     const [head] = match;
     let end = heads.lastIndex;
-    if (match.groups.spec) {
-      yield { index: match.index, end, literal: head.replace(/\.+$/, "") };
-      continue;
-    }
-    if (head === "[") end = expressionEnd(text, match.index);
-    else if (text[end] === "[" || text[end] === "(" || text.startsWith("?.", end)) end = expressionEnd(text, end);
-    else if (/\p{N}$/u.test(head) && text[end] === "–") {
+    if (head === "[" || head === "{") end = expressionEnd(text, match.index);
+    else if (text[end] === "[" || text[end] === "(" || startsTypeArguments(text, end) || text.startsWith("?.", end)) {
+      end = expressionEnd(text, end);
+    } else if (/\p{N}$/u.test(head) && text[end] === "–") {
       const range = /^–\p{N}+(?:[.,]\p{N}+)*/u.exec(text.slice(end));
       if (!range) continue;
       end += range[0].length;
     } else if (match.groups.identifier && !/^\$./.test(head)) continue;
 
-    const literal = text.slice(match.index, end);
+    const literal = text.slice(match.index, end).replace(/\.+$/, "");
     if (/^\p{L}+\[\p{L}+\]$/u.test(literal)) continue;
     heads.lastIndex = end;
     yield { index: match.index, end, literal };
@@ -126,8 +141,17 @@ export async function search(term, options) {
     }
   }
   const matches = await pagefind.search(query, options);
-  if (!matches.results.length) return matches;
+  if (await hasWitness(matches, literals, required, options)) return matches;
 
+  if (!phrase && terms.some(isGeneric)) {
+    const split = terms.flatMap(token => isGeneric(token) ? tokens(token) : token).join(" ");
+    const fallback = await pagefind.search(split, options);
+    if (await hasWitness(fallback, literals, required, options)) return fallback;
+  }
+  return matches.results.length ? pagefind.search("", options) : matches;
+}
+
+async function hasWitness(matches, literals, required, options) {
   const quoted = new Map();
   for (const result of matches.results) {
     const content = fold((await result.data()).content);
@@ -143,7 +167,7 @@ export async function search(term, options) {
       if (!quoted.get(word).has(result.id)) break;
       missing.delete(word);
     }
-    if (!missing.size) return matches;
+    if (!missing.size) return true;
   }
-  return pagefind.search("", options);
+  return false;
 }

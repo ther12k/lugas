@@ -112,6 +112,16 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['bun add --exact lugas@0.1.0-beta.8', '/lugas/getting-started/'],
         ['?page=2', '/lugas/validation/'],
         ['Validation ?page=2', '/lugas/validation/'],
+        ['200 {"status":"ok"}', '/lugas/production/'],
+        ['503 {"status":"unavailable"}', '/lugas/production/'],
+        ['TypedResponse<S, B>', '/lugas/responses/'],
+        ['LUGAS_<FAMILY>', '/lugas/diagnostics/', 'LUGAS_ FAMILY'],
+        ['ReadonlyArray<"params" | "query" | "headers" | "body">', '/lugas/manifest-v1/', 'ReadonlyArray params query headers body'],
+        ['Compression q=0', '/lugas/compression/'],
+        ['NODE_ENV=production', '/lugas/compatibility/'],
+        ['page=2', '/lugas/validation/'],
+        ['1,00 routes', '/lugas/client/'],
+        ['lugas@beta', '/lugas/getting-started/'],
         ['"console.log(result.status)"', '/lugas/getting-started/'],
         ['[db.users.find(ctx.params.id)]', '/lugas/services/'],
         ['Bun console.log(result.status)', '/lugas/getting-started/'],
@@ -156,6 +166,14 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['bun add lugas@beta.', 'bun add lugas@beta'],
         ['typescript@7.0.2.', 'typescript@7.0.2'],
         ['@types/bun@1.5.0.', '@types/bun@1.5.0'],
+        ['authorization.slice(7).', 'authorization.slice(7)'],
+        ['console.log(result.status).', 'console.log(result.status)'],
+        ['cookies["session"].', 'cookies["session"]'],
+        ['client defineApp()/defineModule().', 'client defineApp()/defineModule()'],
+        ['?page=2.', '?page=2'],
+        ['Compression q=0.', 'Compression q=0'],
+        ['TypedResponse<S, B>.', 'TypedResponse<S, B>'],
+        ['200 {"status":"ok"}.', '200 {"status":"ok"}'],
         ['drizzle,sqlite', 'drizzle sqlite'],
       ]) {
         await search(term);
@@ -188,6 +206,12 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         '@types/bun@^7.0.2', '@types/bun@~7.0.2', 'bun add lugas@^7.0.2', 'bun add lugas@~7.0.2',
         '@types/bun@^1.5.0', 'typescript@~7.0.2',
         '?page=404', '?page=20', 'Validation ?page=20',
+        '404 {"status":"ok"}', '{"status":"ok"} 404', '200 {"ok":"status"}',
+        'TypedResponse<B, S>', 'Responses TypedResponse<B, S>', 'TypedResponse<B, S>.',
+        'page=20', 'page=404', 'q=1', 'NODE_ENV=development', 'Compression q=1', 'page=20.',
+        'lugas@*', 'bun add lugas@*', '@types/bun@1.5.*', '@types/bun@1.5.0+build',
+        'typescript@7.*', 'typescript@7.0.2+build.1',
+        '1,0000 routes', '1,000,00 routes', 'routes 1,0000', '1,000,0 routes',
         'ino[entry.level](entry.fields, entry.message)', 'spans.get(holderFor(zzz))',
         'erver.lugasLifecycle.track(sendWelcomeEmail(userId), ctx.request)',
         'b.$client.close', 'db.$client.closed', 'LUGAS_CLIENT_001–999',
@@ -204,7 +228,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         });
       }
       return JSON.stringify({ empty, matching, multiword, prefix, links, compounds, symbols, misses });
-    })()`, 90_000);
+    })()`, 120_000);
     const { empty, matching, multiword, prefix, links, compounds, symbols, misses } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
@@ -241,4 +265,4 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     server.stop(true);
     await browser?.close();
   }
-}, 100_000);
+}, 130_000);
