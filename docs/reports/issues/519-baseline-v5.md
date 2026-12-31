@@ -72,3 +72,14 @@ v4 verdicts and does not count retroactively.
       Remaining: two more distinct UTC days at the same commit
       `1710e380` (any new merge restarts the same-commit chain).
 - [ ] CRUD/streaming thresholds — still uncalibrated, not invented.
+
+
+## Counting session 2/3 — 2026-12-31 UTC
+
+`session-20261231-1` on measured commit `1710e3809d9f327392c63ce1164f0aefc93c3ca2`
+(Oracle arm64 Neoverse-N1 2 vCPU, Bun 1.4.0, protocol v4, clean worktree,
+load before 0.50): plain-static 24,224 / plain-json 18,350 / validated-post
+10,721 median rps, all tiers pass, 0 blocking / 0 alerts,
+`hostMatch=true`, `countsTowardRepeatability=true`. Repeatability now 2/3;
+one more session on a distinct UTC day at the same measured commit remains.
+No threshold changed. Publish/tag/dist-tag HOLD.
