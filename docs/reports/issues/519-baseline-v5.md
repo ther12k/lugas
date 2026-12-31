@@ -70,9 +70,9 @@ v4 verdicts and does not count retroactively.
       (2026-12-31) at measured commit `1710e380`, clean tree,
       hostMatch, all thresholded tiers pass, 0 blocking / 0 alerts;
       session-20261230-10 static 23,391 / json 18,513 / validated
-      10,180, all
+      10,180, all thresholded tiers
       pass, 0 blocking / 0 alert, `countsTowardRepeatability=true`.
-      Remaining: two more distinct UTC days at the same commit
+      Remaining: one more distinct UTC day at the same commit
       `1710e380` (any new merge restarts the same-commit chain).
 - [ ] CRUD/streaming thresholds — still uncalibrated, not invented.
 
