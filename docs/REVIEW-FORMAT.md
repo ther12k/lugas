@@ -10,6 +10,8 @@
 
 ## Verdict JSON contract (self-contained, dot/1 v2026-12-31)
 
+Each verdict comment must contain exactly one fenced JSON verdict block labeled `json`. Missing or duplicate verdict blocks make the comment INVALID, even if the duplicates are identical.
+
 Required fields, types strict (unknown fields allowed, missing/wrong type = INVALID, never infer PASS):
 
 | Field | Type | Rule |
@@ -25,7 +27,7 @@ Required fields, types strict (unknown fields allowed, missing/wrong type = INVA
 | audit | array of string | NON-EMPTY; anchors actually checked. PASS additionally requires at least one audit entry naming the exact-head CI evidence (run ID or CI check result at `head`) — empty audit or PASS without CI anchor = INVALID |
 | findings | array of object | each `{id,p,at,case,fix,test}` all strings, p in `P1\|P2\|P3`; empty array = no findings |
 
-Score: raw = 100-12*P1-6*P2-2*P3; cap = 84 if any P1 or ci != pass, else 89 if any P2, else 100; OVERALL = min(raw, cap); PASS iff OVERALL >= 95. First line `OVERALL <n>/100 PASS|HOLD` is the only `/100` in the comment.
+Score: `raw = 100-12*P1-6*P2-2*P3`; cap = 84 if any P1 or ci != pass, else 89 if any P2, else 100; OVERALL = min(raw, cap); PASS iff OVERALL >= 95. First line `OVERALL <n>/100 PASS|HOLD` is the only `/100` in the comment.
 
 Example (valid, PASS):
 ```json

@@ -11,12 +11,13 @@ labels: ["type:task"]
 
 ## Scope
 In:
-- 
+- Describe the changes this task covers.
+
 Out:
-- 
+- List related changes excluded from this task.
 
 ## Acceptance criteria
-- [ ] 
+- [ ] Specify an observable result that confirms the task is complete.
 - [ ] Regression test / evidence recorded
 
 ## Evidence
