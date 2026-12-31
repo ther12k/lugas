@@ -45,6 +45,10 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 
 ## Scope And Limits
 
+- #607 adds a `browser` condition only to `./client` in the git manifest.
+  Browser bundlers can load the committed TypeScript without `dist/`.
+  `lugas-dist` and `bun` retain precedence. Release staging removes this
+  condition so published browser imports still select compiled JavaScript.
 - #606 adds the root type `WebSocketServeOptions` for `serve({ websocket })`.
   The previously untyped option now accepts listener limits, not event callbacks.
   No runtime export, package condition, or subpath changes.
@@ -84,6 +88,7 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | `./client` | `lugas-dist` | `./dist/client/index.js` |
 | `./client` | `bun[types]` | `./src/client/index.ts` |
 | `./client` | `bun[default]` | `./src/client/index.ts` |
+| `./client` | `browser` | `./src/client/index.ts` |
 | `./client` | `types` | `./dist/client/index.d.ts` |
 | `./client` | `import` | `./dist/client/index.js` |
 | `./client` | `default` | `./dist/client/index.js` |

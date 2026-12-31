@@ -26,6 +26,7 @@ import { join, resolve } from "node:path";
 // #447 (2026-11-27): the literal "0.1.0-beta.1" drifted from the candidate
 // identity; stage from the single source of truth like the rehearsal does.
 import { CANDIDATE_VERSION as BETA_VERSION } from "../../../scripts/release/candidate-version";
+import { readReleaseManifest } from "../../../scripts/release/rehearsal-pack";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 // M7-005: the staged tarball carries the prebuilt browser artifact, mirroring
@@ -59,18 +60,7 @@ async function stageTarball(): Promise<Staged | null> {
     },
   });
   const pkgPath = join(stagePkg, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-    version: string;
-    private?: boolean;
-    scripts: Record<string, string>;
-  } & Record<string, unknown>;
-  // Mirror the canonical rehearsal staging transformation (#278/#283):
-  // candidate version, shippable metadata, and the CLI bin mapping.
-  pkg.version = BETA_VERSION;
-  delete pkg.scripts["release:package:rehearse"];
-  delete pkg.private;
-  pkg.publishConfig = { access: "public" };
-  pkg.bin = { lugas: "./dist/cli/main.js" };
+  const pkg = readReleaseManifest(pkgPath, BETA_VERSION);
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
   const { buildDist } = await import("../../../scripts/release/build-dist");

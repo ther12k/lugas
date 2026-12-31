@@ -43,6 +43,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "../../../scripts/release/candidate-version";
+import { readReleaseManifest } from "../../../scripts/release/rehearsal-pack";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 
@@ -85,16 +86,7 @@ async function stageReleaseTarball(): Promise<Staged | null> {
     },
   });
   const pkgPath = join(stagePkg, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-    version: string;
-    private?: string | boolean;
-    scripts: Record<string, string>;
-  } & Record<string, unknown>;
-  pkg.version = CANDIDATE_VERSION;
-  delete pkg.scripts["release:package:rehearse"];
-  delete pkg.private;
-  pkg.publishConfig = { access: "public" };
-  pkg.bin = { lugas: "./dist/cli/main.js" };
+  const pkg = readReleaseManifest(pkgPath, CANDIDATE_VERSION);
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
   const { buildDist } = await import("../../../scripts/release/build-dist");

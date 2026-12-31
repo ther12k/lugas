@@ -24,6 +24,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CANDIDATE_VERSION } from "../../../scripts/release/candidate-version";
+import { readReleaseManifest } from "../../../scripts/release/rehearsal-pack";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 
@@ -55,16 +56,7 @@ async function stageTarball(): Promise<Staged | null> {
     },
   });
   const pkgPath = join(stagePkg, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-    version: string;
-    private?: string | boolean;
-    scripts: Record<string, string>;
-  } & Record<string, unknown>;
-  pkg.version = CANDIDATE_VERSION;
-  delete pkg.scripts["release:package:rehearse"];
-  delete pkg.private;
-  pkg.publishConfig = { access: "public" };
-  pkg.bin = { lugas: "./dist/cli/main.js" };
+  const pkg = readReleaseManifest(pkgPath, CANDIDATE_VERSION);
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
   const { buildDist } = await import("../../../scripts/release/build-dist");
@@ -185,6 +177,12 @@ console.log("DIST-OK fw=" + app.manifest.frameworkVersion);`,
         dir,
       );
       expect(clientDist.out.endsWith("dist/client/index.js")).toBe(true);
+      const browser = run(
+        'node --conditions=browser --input-type=module -e \'console.log(import.meta.resolve("lugas/client"))\'',
+        dir,
+      );
+      expect(browser.code).toBe(0);
+      expect(browser.out.endsWith("/dist/client/index.js")).toBe(true);
       // Node does not implement the "bun" condition: require.resolve must
       // select the dist fallback (tooling compatibility, not Node runtime
       // support — the server core remains Bun-only).

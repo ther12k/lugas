@@ -46,14 +46,20 @@ Use [Bun](https://bun.sh) **1.5.0**, the primary runtime for `main`. The stable 
 
 ### Git dependency (unreleased main)
 
-Pinning Lugas from git (`github:ther12k/lugas#<sha>`) works without a
-build step: the `bun` export condition resolves both runtime and types
-from `src/`, since `dist/` is not committed. TypeScript only follows
-that condition when `customConditions: ["bun"]` is set (included in the
-tsconfig recipe below); without it, `tsc` looks for the published
-`dist/` declarations and fails with TS2307. No `paths` workaround is
-needed. `lugas/client/browser` is the exception: it ships only as a
-built bundle, so git consumers should import `lugas/client` instead.
+Pin a commit with `github:ther12k/lugas#<sha>`. Git installs contain
+`src/`, not the release package's `dist/` or `build/`. You don't need to
+build Lugas for either of these setups:
+
+- **Bun and TypeScript:** Bun selects `src/` via the `bun` export condition.
+  Set `customConditions: ["bun"]` in the [tsconfig below](#type-checking)
+  so `tsc` also sees source instead of looking for missing declarations.
+- **Vite 8 browser builds:** On commits containing the #607 fix, import
+  `createClient` from `lugas/client`. Vite's default `browser` condition
+  selects `src/client/index.ts`. TypeScript's `customConditions` does not
+  configure Vite. If an older pin fails to resolve the import, update the
+  pin or use a release package. See the [client guide](./client.md#bundling-a-git-dependency).
+
+`lugas/client/browser` is a prebuilt asset available only in release packages.
 
 ## Type checking
 
@@ -308,7 +314,7 @@ The release package ships a prebuilt, browser-executable ESM artifact of the cli
    </script>
    ```
 
-3. **Bundler**: keep importing `lugas/client` — the direct `.ts` sources remain shipped and bundle as before; nothing changes for bundler-based consumers.
+3. **Bundler**: import `lugas/client` directly. Vite browser builds use compiled JavaScript from a release package or TypeScript from a [compatible git pin](#git-dependency-unreleased-main).
 
 Plain-JavaScript pages need no TypeScript configuration and no bundler. Editors and frontends that want static checking can use `checkJs` with their own `tsconfig.json` against the installed package — no declarations fork ships with the artifact. The artifact lane is same-origin only; it makes no CORS claim.
 

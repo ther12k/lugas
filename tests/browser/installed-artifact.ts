@@ -8,9 +8,10 @@
  * stage-two page must load.
  */
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readReleaseManifest } from "../../scripts/release/rehearsal-pack";
 import { ROOT } from "./browser-env";
 
 const BETA_VERSION = "0.1.0-beta.1";
@@ -48,16 +49,7 @@ export async function installArtifactPackage(): Promise<InstalledArtifact> {
     },
   });
   const pkgPath = join(stagePkg, "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-    version: string;
-    private?: boolean;
-    scripts: Record<string, string>;
-  } & Record<string, unknown>;
-  pkg.version = BETA_VERSION;
-  delete pkg.scripts["release:package:rehearse"];
-  delete pkg.private;
-  pkg.publishConfig = { access: "public" };
-  pkg.bin = { lugas: "./dist/cli/main.js" };
+  const pkg = readReleaseManifest(pkgPath, BETA_VERSION);
   writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
   const { buildDist } = await import("../../scripts/release/build-dist");
