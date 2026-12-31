@@ -1,6 +1,7 @@
 name: Bug report
 description: Report a defect in Lugas
 labels: [bug]
+title: "[bug] "
 body:
   - type: markdown
     attributes:
@@ -44,3 +45,14 @@ body:
     attributes:
       label: Additional context
       description: Workarounds found, related issues, or suspected cause.
+  - type: textarea
+    id: dot1-metadata
+    attributes:
+      label: dot/1 metadata (keep as-is)
+      description: Machine-readable registration block, see docs/REVIEW-FORMAT.md
+      value: |
+        ```json
+        {"format":"dot/1","kind":"issue","project":"lugas","stack":"typescript-bun","type":"bug","refs":[]}
+        ```
+    validations:
+      required: true

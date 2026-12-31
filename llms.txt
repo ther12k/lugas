@@ -87,6 +87,7 @@ See docs/diagnostics.md.
 
 ## Documentation
 
+- docs/REVIEW-FORMAT.md
 - docs/agent-workflow.md
 - docs/ai-agents.md
 - docs/api-freeze.md
