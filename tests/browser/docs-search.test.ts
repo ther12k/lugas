@@ -61,14 +61,18 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       await search('rou');
       await waitFor(() => dialog.querySelector('a[href="/lugas/routing/"]'));
       const prefix = dialog.innerText;
+      await search('HEALTH_001');
+      const connectorHits = dialog.querySelectorAll('.pagefind-ui__result').length;
+      await search('140');
+      const numericMessage = dialog.querySelector('.pagefind-ui__message').innerText;
       const native = await import('/lugas/pagefind/pagefind-core.js');
       const guarded = await import('/lugas/pagefind/pagefind.js');
       const version = 'Bun 1.4.0';
       const nativeIds = (await native.search(version)).results.map(hit => hit.id);
       const guardedIds = (await guarded.search(version)).results.map(hit => hit.id);
-      return JSON.stringify({ empty, matching, multiword, prefix, nativeIds, guardedIds });
+      return JSON.stringify({ empty, matching, multiword, prefix, connectorHits, numericMessage, nativeIds, guardedIds });
     })()`);
-    const { empty, matching, multiword, prefix, nativeIds, guardedIds } = JSON.parse(result);
+    const { empty, matching, multiword, prefix, connectorHits, numericMessage, nativeIds, guardedIds } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
     expect(empty.live).toBe(true);
@@ -77,6 +81,8 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     expect(multiword.text).toContain("No results for qxywuwoewqa guards");
     expect(multiword.hits).toBe(0);
     expect(prefix).toContain("Routing and handlers");
+    expect(connectorHits).toBeGreaterThan(0);
+    expect(numericMessage).toBe("No results for 140");
     expect(nativeIds.length).toBeGreaterThan(0);
     expect(guardedIds).toEqual(nativeIds);
   } finally {

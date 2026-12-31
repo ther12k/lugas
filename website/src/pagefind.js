@@ -14,8 +14,12 @@ function fold(text) {
 
 function checkPrefixes(content, missing) {
   for (const [segment] of content.matchAll(/[\p{L}\p{N}\p{Pc}]+/gu)) {
+    const boundaries = Array.from(segment.matchAll(/\p{Pc}/gu),
+      connector => connector.index + connector[0].length);
     for (const word of missing) {
-      if (segment.startsWith(word)) missing.delete(word);
+      if (segment.startsWith(word) || boundaries.some(offset => segment.startsWith(word, offset))) {
+        missing.delete(word);
+      }
     }
     if (!missing.size) return;
   }
@@ -36,6 +40,7 @@ export async function search(term, options) {
     const missing = new Set(words);
     checkPrefixes(fold((await result.data()).content), missing);
     for (const word of missing) {
+      if (!/^\p{L}+$/u.test(word)) break;
       if (!quoted.has(word)) {
         const exact = await pagefind.search(`"${word}"`, options);
         quoted.set(word, new Set(exact.results.map(hit => hit.id)));
