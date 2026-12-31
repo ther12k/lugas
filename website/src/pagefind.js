@@ -11,7 +11,7 @@ function fold(text) {
 }
 
 function tokens(text) {
-  return text.match(/(?:[\p{L}\p{M}\p{N}\p{Pc}./:'’\u2010\u2011-]|(?<=\p{L})(?:\+\+|#)(?!\p{L}))+/gu) ?? [];
+  return text.match(/(?:(?<![\p{L}\p{N}\p{Pc}])\p{L}(?:\+\+|#)|[\p{L}\p{M}\p{N}\p{Pc}/:'’\u2010\u2011-]|\.\$?|(?<=\p{L})(?:\+\+|#)(?!\p{L}))+/gu) ?? [];
 }
 
 function parts(token) {
@@ -41,6 +41,28 @@ function containsLiteral(content, literal) {
   return false;
 }
 
+function compoundTerms(text) {
+  const terms = [];
+  let offset = 0;
+  for (const { 0: head, index } of text.matchAll(/[\p{L}\p{N}\p{Pc}.$]+/gu)) {
+    if (index < offset) continue;
+    let end = index + head.length;
+    if (!/^(?:[[(]|–\p{N})/u.test(text.slice(end, end + 2))) continue;
+    terms.push(...tokens(text.slice(offset, index)));
+    let depth = 0;
+    while (end < text.length) {
+      const char = text[end];
+      if (char === "(" || char === "[") depth++;
+      else if (depth && (char === ")" || char === "]")) depth--;
+      else if (!depth && !/[\p{L}\p{N}\p{Pc}.$–]/u.test(char)) break;
+      end++;
+    }
+    terms.push(text.slice(index, end));
+    offset = end;
+  }
+  return terms.concat(tokens(text.slice(offset)));
+}
+
 async function verifiedSearch(terms, phrase, options) {
   const matches = await pagefind.search(phrase ?? terms.join(" "), options);
   if (!matches.results.length) return matches;
@@ -50,7 +72,7 @@ async function verifiedSearch(terms, phrase, options) {
   for (const token of terms.map(fold)) {
     const word = parts(token).join("");
     if (!word) continue;
-    if (token.startsWith(".") || /[[(]/u.test(token)) literals.push(token);
+    if (token.startsWith(".") || /[$[(–]/u.test(token)) literals.push(token);
     else required.push(word);
   }
 
@@ -77,11 +99,18 @@ async function verifiedSearch(terms, phrase, options) {
 export async function search(term, options) {
   if (!term) return pagefind.search(term, options);
   const phrase = /^\s*".+"\s*$/.test(term) ? term : null;
-  if (/[\p{L}\p{N}\p{Pc}][[(]/u.test(term)) {
-    const codeSpan = /((?:[\p{L}\p{N}\p{Pc}.$]+(?:\([^()]*\)?|\[[^\]]*\]?))+[\p{L}\p{N}\p{Pc}.$]*)/gu;
-    const terms = term.split(codeSpan).flatMap((span, index) => index % 2 ? span : tokens(span));
-    const literal = await verifiedSearch(terms, phrase, options);
-    if (literal?.results.length) return literal;
+  const literal = fold(phrase ? term.trim().slice(1, -1) : term.trim());
+  const structured = /[\p{L}\p{N}\p{Pc}](?:[[(]|–\p{N})/u.test(literal);
+  const compound = !/\s/u.test(literal) && /[\p{L}\p{N}][^\p{L}\p{N}\p{Pc}]/u.test(literal);
+  if (structured || compound) {
+    const native = await pagefind.search(term, options);
+    for (const result of native.results) {
+      if (containsLiteral(fold((await result.data()).content), literal)) return native;
+    }
+  }
+  if (structured) {
+    const matches = await verifiedSearch(compoundTerms(term), phrase, options);
+    if (matches?.results.length) return matches;
   }
   return await verifiedSearch(tokens(term), phrase, options) ?? pagefind.search("", options);
 }
