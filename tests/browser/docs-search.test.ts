@@ -86,6 +86,16 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['LUGAS_RESPONSE_001–005', '/lugas/wire-honest-types/'],
         ['LUGAS_CORS_001–004', '/lugas/roadmap/'],
         ['1–63', '/lugas/cookies/'],
+        ['"1–63"', '/lugas/cookies/'],
+        ['40–200', '/lugas/compression/'],
+        ['invalid compression configuration. pass compression: true or { encodings?: ["gzip","deflate"]', '/lugas/diagnostics/'],
+        ['encodings?: ["gzip","deflate"]', '/lugas/diagnostics/'],
+        ['encodings?: [“gzip”,“deflate”]', '/lugas/diagnostics/'],
+        ['Cookies ["session"]', '/lugas/cookies/'],
+        ['Lugas authorization?.startsWith("Bearer ")', '/lugas/guards/'],
+        ['telemetry span?.end(Date.now())', '/lugas/telemetry/'],
+        ['bun add lugas@beta', '/lugas/drizzle/'],
+        ['typescript@7.0.2 @types/bun@1.5.0', '/lugas/getting-started/'],
         ['"console.log(result.status)"', '/lugas/getting-started/'],
         ['[db.users.find(ctx.params.id)]', '/lugas/services/'],
         ['Bun console.log(result.status)', '/lugas/getting-started/'],
@@ -98,6 +108,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       ]) {
         await search(term);
         compounds.push({
+          term,
           expectedIds: (await native.search(term)).results.map(hit => hit.id),
           ids: (await guarded.search(term)).results.map(hit => hit.id),
           visible: !!dialog.querySelector('a[href="' + href + '"]')?.checkVisibility(),
@@ -122,6 +133,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['[Zod] (ArkType)', 'Zod ArkType'],
         ['Bun+console.log(result.status)', 'Bun console.log(result.status)'],
         ['Bun+pino[entry.level](entry.fields, entry.message)', 'Bun pino[entry.level](entry.fields, entry.message)'],
+        ['Lugas+authorization?.startsWith("Bearer ")', 'Lugas authorization?.startsWith("Bearer ")'],
       ]) {
         await search(term);
         const expected = (await native.search(plain)).results;
@@ -143,6 +155,9 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         'integer appendQuery', 'appendQuery integer', 'integer event-stream', 'event-stream integer',
         '"integer" appendQuery', '[integer] event-stream',
         'console.log(result.status) integer', 'authorization.slice(77)',
+        '"1–40"', '"40–4"', '1–40', '40–4', 'LUGAS_CORS_001–007', 'authorization.slice(401)',
+        'encodings?: ["deflate","gzip"]', 'Bun authorization?.startsWith("Bearer ")',
+        'telemetry span?.end(Date.getTime())', 'bun add lugas@7.0.2', 'typescript@1.5.0 @types/bun@7.0.2',
         'ino[entry.level](entry.fields, entry.message)', 'spans.get(holderFor(zzz))',
         'erver.lugasLifecycle.track(sendWelcomeEmail(userId), ctx.request)',
         'b.$client.close', 'db.$client.closed', 'LUGAS_CLIENT_001–999',
@@ -178,9 +193,9 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     expect(links["unsubscr"]).toContain("/lugas/sse/");
     expect(links["routed"]).toContain("/lugas/routing/");
     for (const query of compounds) {
-      expect(query.expectedIds.length).toBeGreaterThan(0);
-      expect(query.ids).toEqual(query.expectedIds);
-      expect(query.visible).toBe(true);
+      expect(query.expectedIds.length, query.term).toBeGreaterThan(0);
+      expect(query.ids, query.term).toEqual(query.expectedIds);
+      expect(query.visible, query.term).toBe(true);
     }
     for (const query of symbols) {
       expect(query.expectedIds.length).toBeGreaterThan(0);
@@ -188,9 +203,9 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       expect(query.links).toEqual(query.expectedLinks);
     }
     for (const query of misses) {
-      expect(query.hits).toBe(0);
-      expect(query.rows).toBe(0);
-      expect(query.text).toContain("No results for " + query.term);
+      expect(query.hits, query.term).toBe(0);
+      expect(query.rows, query.term).toBe(0);
+      expect(query.text, query.term).toContain("No results for " + query.term);
     }
   } finally {
     server.stop(true);

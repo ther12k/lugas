@@ -7,7 +7,7 @@ export function options(config) {
 }
 
 function fold(text) {
-  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
 }
 
 function tokens(text) {
@@ -34,47 +34,89 @@ function checkPrefixes(content, missing) {
 }
 
 function containsLiteral(content, literal) {
-  if (literal.startsWith(".")) return content.includes(literal);
+  if (literal.startsWith(".") || literal.startsWith("[")) return content.includes(literal);
   for (let index = content.indexOf(literal); index !== -1; index = content.indexOf(literal, index + 1)) {
     if (!index || !/[\p{L}\p{N}]/u.test(content[index - 1])) return true;
   }
   return false;
 }
 
-function compoundTerms(text) {
-  const terms = [];
-  let offset = 0;
-  for (const { 0: head, index } of text.matchAll(/[\p{L}\p{N}\p{Pc}.$]+/gu)) {
-    if (index < offset) continue;
-    let end = index + head.length;
-    if (!/^(?:[[(]|–\p{N})/u.test(text.slice(end, end + 2))) continue;
-    terms.push(...tokens(text.slice(offset, index)));
-    let depth = 0;
-    while (end < text.length) {
-      const char = text[end];
-      if (char === "(" || char === "[") depth++;
-      else if (depth && (char === ")" || char === "]")) depth--;
-      else if (!depth && !/[\p{L}\p{N}\p{Pc}.$–]/u.test(char)) break;
-      end++;
-    }
-    terms.push(text.slice(index, end));
-    offset = end;
+function expressionEnd(text, start) {
+  let end = start;
+  let depth = 0;
+  while (end < text.length) {
+    const char = text[end];
+    if (char === "(" || char === "[") depth++;
+    else if (depth && (char === ")" || char === "]")) depth--;
+    else if (!depth && text.startsWith("?.", end)) end++;
+    else if (!depth && !/[\p{L}\p{N}\p{Pc}.$]/u.test(char)) break;
+    end++;
   }
-  return terms.concat(tokens(text.slice(offset)));
+  return end;
 }
 
-async function verifiedSearch(terms, phrase, options) {
-  const matches = await pagefind.search(phrase ?? terms.join(" "), options);
-  if (!matches.results.length) return matches;
+function* structuredSpans(text) {
+  const heads = /@[\w.-]+\/[\w.-]+(?:@[\w.-]+)?|(?<![\w.-])[\w.-]+@[\w.-]+|[\p{L}\p{N}\p{Pc}.$]+|\[(?=\s*["'“‘])/gu;
+  for (let match; (match = heads.exec(text));) {
+    const [head] = match;
+    let end = heads.lastIndex;
+    if (head === "[") end = expressionEnd(text, match.index);
+    else if (text[end] === "[" || text[end] === "(" || text.startsWith("?.", end)) end = expressionEnd(text, end);
+    else if (/\p{N}$/u.test(head) && text[end] === "–") {
+      const range = /^–\p{N}+(?:[.,]\p{N}+)*/u.exec(text.slice(end));
+      if (!range) continue;
+      end += range[0].length;
+    } else if (!head.includes("@")) continue;
 
+    const literal = text.slice(match.index, end);
+    if (/^\p{L}+\[\p{L}+\]$/u.test(literal)) continue;
+    heads.lastIndex = end;
+    yield { index: match.index, end, literal };
+  }
+}
+
+function queryTerms(text) {
+  const terms = [];
   const required = [];
   const literals = [];
-  for (const token of terms.map(fold)) {
-    const word = parts(token).join("");
-    if (!word) continue;
-    if (token.startsWith(".") || /[$[(–]/u.test(token)) literals.push(token);
-    else required.push(word);
+  function addWords(fragment) {
+    for (const token of tokens(fragment)) {
+      terms.push(token);
+      const normalized = fold(token);
+      const word = parts(normalized).join("");
+      if (!word) continue;
+      if (token.startsWith(".") || token.includes("$")) literals.push(normalized);
+      else required.push(word);
+    }
   }
+
+  let offset = 0;
+  for (const { index, end, literal } of structuredSpans(text)) {
+    addWords(text.slice(offset, index));
+    terms.push(literal.replace(/^\$/, ""));
+    literals.push(fold(literal));
+    offset = end;
+  }
+  addWords(text.slice(offset));
+  return { terms, required, literals };
+}
+
+export async function search(term, options) {
+  if (!term) return pagefind.search(term, options);
+  const phrase = /^\s*".+"\s*$/.test(term);
+  const text = phrase ? term.trim().slice(1, -1) : term.trim();
+  const { terms, required, literals } = queryTerms(text);
+  const query = phrase ? term : terms.join(" ");
+  const compound = !/\s/u.test(text) && /[\p{L}\p{N}][^\p{L}\p{N}\p{Pc}]/u.test(text);
+  if (query !== term && (literals.length || compound)) {
+    const native = await pagefind.search(term, options);
+    const literal = fold(text);
+    for (const result of native.results) {
+      if (containsLiteral(fold((await result.data()).content), literal)) return native;
+    }
+  }
+  const matches = await pagefind.search(query, options);
+  if (!matches.results.length) return matches;
 
   const quoted = new Map();
   for (const result of matches.results) {
@@ -93,24 +135,5 @@ async function verifiedSearch(terms, phrase, options) {
     }
     if (!missing.size) return matches;
   }
-  return null;
-}
-
-export async function search(term, options) {
-  if (!term) return pagefind.search(term, options);
-  const phrase = /^\s*".+"\s*$/.test(term) ? term : null;
-  const literal = fold(phrase ? term.trim().slice(1, -1) : term.trim());
-  const structured = /[\p{L}\p{N}\p{Pc}](?:[[(]|–\p{N})/u.test(literal);
-  const compound = !/\s/u.test(literal) && /[\p{L}\p{N}][^\p{L}\p{N}\p{Pc}]/u.test(literal);
-  if (structured || compound) {
-    const native = await pagefind.search(term, options);
-    for (const result of native.results) {
-      if (containsLiteral(fold((await result.data()).content), literal)) return native;
-    }
-  }
-  if (structured) {
-    const matches = await verifiedSearch(compoundTerms(term), phrase, options);
-    if (matches?.results.length) return matches;
-  }
-  return await verifiedSearch(tokens(term), phrase, options) ?? pagefind.search("", options);
+  return pagefind.search("", options);
 }
