@@ -27,6 +27,13 @@ export type WebSocketMessage = string | Uint8Array;
 /** Bun's native server-side socket, passed through unwrapped. */
 export type ServerWebSocketLike = Bun.ServerWebSocket<unknown>;
 
+type WebSocketLimit = "idleTimeout" | "maxPayloadLength" | "backpressureLimit" | "closeOnBackpressureLimit" | "sendPings";
+type BunHandler = Bun.WebSocketHandler<unknown>;
+
+export type WebSocketServeOptions = Pick<BunHandler, WebSocketLimit> & {
+  [Key in Exclude<keyof BunHandler, WebSocketLimit>]?: never;
+};
+
 /**
  * Event-handler context: the same shape route handlers receive (services,
  * validated slots, ordered guard enrichments) — derived from the descriptor,

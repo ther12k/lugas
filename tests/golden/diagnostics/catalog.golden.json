@@ -200,8 +200,14 @@
   {
     "code": "LUGAS_WS_002",
     "thrownBy": "serve()",
-    "meaning": "custom websocket option conflicts with declared websocket() routes",
-    "hint": "websocket routes are served by Lugas; remove the serve() websocket option"
+    "meaning": "unsupported websocket option or competing handler",
+    "hint": "set only listener limits here; declare event handlers on websocket() routes"
+  },
+  {
+    "code": "LUGAS_WS_003",
+    "thrownBy": "serve()",
+    "meaning": "invalid websocket limit configuration",
+    "hint": "use integer byte limits, an integer idleTimeout in seconds, and boolean flags"
   },
   {
     "code": "LUGAS_FORM_001",

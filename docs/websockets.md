@@ -46,6 +46,32 @@ The handler signature is `(ws, …, context)`:
 
 The `ctx` in every handler is the **same context type route handlers get** — services, validated `params`/`query`/`headers`, and guard enrichments, all derived from the descriptor at compile time. There is no `ctx.body` (the handshake carries no framework-parsed body).
 
+## Listener limits
+
+Set Bun's WebSocket limits on `app.serve()`, not on the route. One listener shares these settings across all its `websocket()` routes. Serving the same app again does not reuse them. Omit any field, or the whole `websocket` option, to keep Bun's defaults.
+
+```ts
+import type { WebSocketServeOptions } from "lugas";
+
+const limits: WebSocketServeOptions = {
+  idleTimeout: 120,
+  maxPayloadLength: 2 * 1024 * 1024,
+};
+const server = app.serve({ port: 3000, websocket: limits });
+```
+
+| Option | Accepted value | Effect |
+|---|---|---|
+| `maxPayloadLength` | Integer bytes, 0–4,294,967,295 | Maximum incoming message size. Zero permits only empty messages. |
+| `idleTimeout` | Integer seconds, 0–960 | Zero disables the idle timeout and automatic pings. Bun rounds 1–7 up to 8 seconds. |
+| `sendPings` | Boolean | Send automatic pings before idle expiry. Responsive clients can stay connected. |
+| `backpressureLimit` | Integer bytes, 0–4,294,967,295 | Outgoing buffer limit per connection. Zero disables the limit. |
+| `closeOnBackpressureLimit` | Boolean | Close the connection when it reaches the backpressure limit. |
+
+Bun closes the connection before `message` receives an oversized payload. Do not rely on one close code across Bun versions: a client can observe `1006` rather than `1009`. The HTTP `maxRequestBodySize` option does not limit WebSocket messages.
+
+Pass a plain options object with only the fields above. Lugas owns the single Bun handler, including upgrade data and shutdown tracking. Keep `open`, `message`, `close`, and `drain` on the route. Supplying callbacks (including `ping`, `pong`, or `error`) or other keys at serve time fails before bind.
+
 ## Guards decide the upgrade
 
 `before` guards run before the handshake. A guard returning a `Response` rejects the upgrade with that exact response — authentication and authorization are ordinary guards, identical to [routes](./routing.md):
@@ -105,7 +131,8 @@ bunx lugas routes ./app.ts
 | Code | Thrown by | Meaning |
 |---|---|---|
 | `LUGAS_WS_001` | `websocket()` | Invalid configuration (missing `message`, unknown keys, malformed guards) |
-| `LUGAS_WS_002` | `serve()` | A custom `websocket` option conflicts with declared websocket routes |
+| `LUGAS_WS_002` | `serve()` | Unsupported WebSocket option or competing callback on a listener with declared routes |
+| `LUGAS_WS_003` | `serve()` | Invalid WebSocket options object, limit, or flag |
 
 ## Where next
 

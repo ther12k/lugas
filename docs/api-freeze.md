@@ -10,7 +10,7 @@ tags:
 # S13 Public API Freeze
 
 Baseline: `e246bf4aaeec45e1f9aa8fe88088f8f4fef6a4ac` (S12, PR #536).
-This is the exact export-name and resolution inventory of that source tree,
+This is the export-name and resolution inventory since that baseline,
 not a claim about what is published. The [API reference](api-reference.md)
 describes usage; the [beta compatibility policy](beta-compatibility-policy.md)
 governs compatibility within its stated scope. This dossier neither extends
@@ -45,6 +45,9 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 
 ## Scope And Limits
 
+- #606 adds the root type `WebSocketServeOptions` for `serve({ websocket })`.
+  The previously untyped option now accepts listener limits, not event callbacks.
+  No runtime export, package condition, or subpath changes.
 - Package subpaths and conditions are listed in manifest order. `./client/browser`
   has only a `default` bundle target: no `types` condition or `bun` source
   entrypoint. The guard checks that mapping but does not build or import the
@@ -136,7 +139,7 @@ bun -e 'import { formatInventory } from "./tests/package/api-surface/surface"; c
 | Type-only | `ServiceBound`, `ServiceConfig`, `ServiceDescriptor`, `SessionConfig`, `SessionGuardResult`, `SessionManager` |
 | Type-only | `SessionRecord`, `SessionStore`, `ShutdownOptions`, `ShutdownOutcome`, `SpaConfig`, `SseConfig` |
 | Type-only | `SseEventInput`, `SseWriter`, `TelemetryConfig`, `TelemetryErrorClass`, `TelemetryRequestEnd`, `TelemetryRequestStart` |
-| Type-only | `TrustedOriginsConfig`, `TypedResponse`, `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage` |
+| Type-only | `TrustedOriginsConfig`, `TypedResponse`, `WebSocketConfig`, `WebSocketEventContext`, `WebSocketMessage`, `WebSocketServeOptions` |
 
 ### `./client`
 

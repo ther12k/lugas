@@ -22,8 +22,8 @@ See the [WebSocket guide](./websockets.md) and [runnable echo example](../exampl
 
 Check three things before moving an existing endpoint:
 
-- **Route ownership:** Move the existing `GET` path rather than registering it twice. Lugas dispatches all WebSocket routes through one Bun handler. Supplying your own `app.serve({ websocket: … })` alongside them fails with `LUGAS_WS_002`.
-- **Socket limits:** Lugas does not expose Bun's WebSocket `maxPayloadLength` or `idleTimeout` settings ([#606](https://github.com/ther12k/lugas/issues/606)). If you require custom limits, keep that endpoint on a separately configured listener.
+- **Route ownership:** Move the existing `GET` path rather than registering it twice. Lugas dispatches all WebSocket routes through one Bun handler. Keep callbacks on the route; competing callbacks in `serve()` fail with `LUGAS_WS_002`.
+- **Socket limits:** Use `app.serve({ websocket: { idleTimeout: 120, maxPayloadLength: 2 * 1024 * 1024 } })` for a 120-second idle timeout and 2 MiB incoming message limit. These [listener limits](./websockets.md#listener-limits) apply to all WebSocket routes on that server, not individual paths.
 - **Message codec:** The required `message` handler receives text (`string`) or binary (`Uint8Array`). Lugas has no built-in message codec. Decode and validate payloads in the handler, not in the handshake schemas.
 
 ## Other migration differences

@@ -67,6 +67,8 @@ guard short-circuits (401/403, 429).
 brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (`lugas/client`) + lugas client-tree generated descriptor (ADR-0041);
 bunFetchSession() (`lugas/client/bun`); passkey ceremony conversion
 helpers (`lugas/client`, fail-closed LUGAS_PASSKEY_CLIENT_001).
+WebSocket limits: `app.serve({ websocket: { idleTimeout, maxPayloadLength } })`
+per listener; keep callbacks on `websocket()` routes.
 
 ## Agent surfaces
 
@@ -81,7 +83,7 @@ Stable codes `LUGAS_CLIENT_001`–`LUGAS_CLIENT_010` for client errors,
 `LUGAS_APP_001`–`LUGAS_ROUTES_004` for startup/config errors,
 `LUGAS_RESPONSE_001`–`LUGAS_RESPONSE_005` for typed response helpers, plus
 per-feature codes (`LUGAS_CORS_001`–`004`, `LUGAS_COOKIE_001`–`002`,
-`LUGAS_WS_001`–`002`, `LUGAS_FORM_001`, `LUGAS_TELEMETRY_001`,
+`LUGAS_WS_001`–`003`, `LUGAS_FORM_001`, `LUGAS_TELEMETRY_001`,
 `LUGAS_COMPRESSION_001`, `LUGAS_ETAG_001`, `LUGAS_RATE_LIMIT_001`, ...).
 See docs/diagnostics.md.
 

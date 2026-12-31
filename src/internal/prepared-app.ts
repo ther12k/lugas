@@ -39,6 +39,7 @@ import { createWebSocketHub, noteUpgradeServer, performUpgrade, type WebSocketHu
 import type { PipelineContext } from "./compile-pipeline";
 import { problem } from "../core/response";
 import type { ModuleDescriptor } from "../core/types";
+import type { WebSocketServeOptions } from "../core/websocket";
 
 export type SafeServeOptions = {
   port?: number | string;
@@ -90,6 +91,7 @@ export type SafeServeOptions = {
    * are accepted. See `docs/body-limits.md`.
    */
   maxRequestBodySize?: number;
+  websocket?: WebSocketServeOptions;
   /**
    * Lifecycle shutdown options (ADR-0020): drain deadline (default 10s) and
    * opt-in SIGINT/SIGTERM handling. See `server.lugasLifecycle`.

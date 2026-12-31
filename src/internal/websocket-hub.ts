@@ -9,7 +9,9 @@
  * long-lived sockets, per the ADR-0020 deadline invariant).
  */
 import { problem } from "../core/response";
+import type { WebSocketServeOptions } from "../core/websocket";
 import type { PipelineContext } from "./compile-pipeline";
+import { diagnostic } from "./diagnostics";
 
 const ROUTE_KEY = "__lugasRoute";
 const CONTEXT_KEY = "__lugasContext";
@@ -34,10 +36,55 @@ export type WebSocketHub = {
   /** Open Lugas sockets, for shutdown close-1001. */
   readonly sockets: Set<Bun.ServerWebSocket<unknown>>;
   /** The single Bun `websocket` handler object dispatching per route. */
-  readonly bunHandler: (serverSockets?: Set<Bun.ServerWebSocket<unknown>>) => Bun.WebSocketHandler<WsData>;
+  readonly bunHandler: (serverSockets?: Set<Bun.ServerWebSocket<unknown>>, options?: WebSocketServeOptions) => Bun.WebSocketHandler<WsData>;
   /** Close every tracked socket; returns how many were open. */
   readonly closeAll: (code: number, reason: string) => number;
 };
+
+function socketLimits(input: unknown, routes: number): WebSocketServeOptions | undefined {
+  if (input === undefined) return;
+  const invalid = (key: string, expected: string) => diagnostic("LUGAS_WS_003", `serve(): '${key}' must be ${expected}`, {
+    hint: "omit the option to use Bun's default",
+    context: { key },
+  });
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw invalid("websocket", "an options object");
+  }
+  const prototype = Object.getPrototypeOf(input);
+  if (prototype !== Object.prototype && prototype !== null) throw invalid("websocket", "a plain options object");
+
+  const limits: WebSocketServeOptions = {};
+  for (const key of Reflect.ownKeys(input)) {
+    switch (key) {
+      case "idleTimeout":
+      case "maxPayloadLength":
+      case "backpressureLimit": {
+        const value = (input as Record<string, unknown>)[key];
+        if (value === undefined) break;
+        const max = key === "idleTimeout" ? 960 : 0xffff_ffff;
+        if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > max) {
+          throw invalid(`websocket.${key}`, `an integer from 0 to ${max}`);
+        }
+        limits[key] = value;
+        break;
+      }
+      case "closeOnBackpressureLimit":
+      case "sendPings": {
+        const value = (input as Record<string, unknown>)[key];
+        if (value === undefined) break;
+        if (typeof value !== "boolean") throw invalid(`websocket.${key}`, "a boolean");
+        limits[key] = value;
+        break;
+      }
+      default:
+        throw diagnostic("LUGAS_WS_002", `serve(): unsupported 'websocket.${String(key)}' with declared websocket() routes`, {
+          hint: "set only listener limits here; declare event handlers on websocket() routes",
+          context: { key: `websocket.${String(key)}`, routes },
+        });
+    }
+  }
+  return limits;
+}
 
 export function createWebSocketHub(): WebSocketHub {
   const routes = new Map<string, WsRouteEntry>();
@@ -50,7 +97,8 @@ export function createWebSocketHub(): WebSocketHub {
   // serverSockets (when given) is the calling server's own socket view: every
   // serve() of one prepared app shares this hub's route table, but graceful
   // close must reach only the stopping server's connections.
-  const bunHandler = (serverSockets?: Set<Bun.ServerWebSocket<unknown>>): Bun.WebSocketHandler<WsData> => ({
+  const bunHandler: WebSocketHub["bunHandler"] = (serverSockets, options) => ({
+    ...socketLimits(options, routes.size),
     message: (ws, message) => {
       const route = resolve(ws);
       return route?.message(ws, message as string | Uint8Array, ws.data[CONTEXT_KEY]);
