@@ -69,7 +69,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       const native = await import('/lugas/pagefind/pagefind-core.js');
       const guarded = await import('/lugas/pagefind/pagefind.js');
       const compounds = [];
-      for (const [term, href] of [
+      for (const [term, href, reference = term] of [
         ['process.env', '/lugas/ai-agents/'],
         ['event-stream', '/lugas/sse/'],
         ['health.get', '/lugas/client/'],
@@ -84,6 +84,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['json(404, { error: "no such route", path: new URL(request.url).pathname })', '/lugas/responses/'],
         ['span?.end(Date.now())', '/lugas/telemetry/'],
         ['db.$client.close', '/lugas/diagnostics/'],
+        ['$client', '/lugas/client/', 'client'],
         ['db.$client.end', '/lugas/drizzle/'],
         ['LUGAS_CLIENT_001–010', '/lugas/diagnostics/'],
         ['Bun LUGAS_CLIENT_001–010', '/lugas/diagnostics/'],
@@ -100,6 +101,17 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['telemetry span?.end(Date.now())', '/lugas/telemetry/'],
         ['bun add lugas@beta', '/lugas/drizzle/'],
         ['typescript@7.0.2 @types/bun@1.5.0', '/lugas/getting-started/'],
+        ['client defineApp()/defineModule()', '/lugas/client/'],
+        ['defineApp()/defineModule() client', '/lugas/client/'],
+        ['defineApp()/defineModule() calls', '/lugas/client/'],
+        ['calls defineApp()/defineModule()', '/lugas/client/'],
+        ['route()/guard() factories', '/lugas/services/'],
+        ['1,000 routes', '/lugas/client/'],
+        ['routes 1,000', '/lugas/client/'],
+        ['@types/bun@1.5.0', '/lugas/getting-started/'],
+        ['bun add --exact lugas@0.1.0-beta.8', '/lugas/getting-started/'],
+        ['?page=2', '/lugas/validation/'],
+        ['Validation ?page=2', '/lugas/validation/'],
         ['"console.log(result.status)"', '/lugas/getting-started/'],
         ['[db.users.find(ctx.params.id)]', '/lugas/services/'],
         ['Bun console.log(result.status)', '/lugas/getting-started/'],
@@ -113,7 +125,7 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         await search(term);
         compounds.push({
           term,
-          expectedIds: (await native.search(term)).results.map(hit => hit.id),
+          expectedIds: (await native.search(reference)).results.map(hit => hit.id),
           ids: (await guarded.search(term)).results.map(hit => hit.id),
           visible: !!dialog.querySelector('a[href="' + href + '"]')?.checkVisibility(),
         });
@@ -138,11 +150,19 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         ['Bun+console.log(result.status)', 'Bun console.log(result.status)'],
         ['Bun+pino[entry.level](entry.fields, entry.message)', 'Bun pino[entry.level](entry.fields, entry.message)'],
         ['Lugas+authorization?.startsWith("Bearer ")', 'Lugas authorization?.startsWith("Bearer ")'],
+        ['$client.close()', 'client.close()'],
+        ['@scalar/api-reference.', '@scalar/api-reference'],
+        ['@opentelemetry/api.', '@opentelemetry/api'],
+        ['bun add lugas@beta.', 'bun add lugas@beta'],
+        ['typescript@7.0.2.', 'typescript@7.0.2'],
+        ['@types/bun@1.5.0.', '@types/bun@1.5.0'],
+        ['drizzle,sqlite', 'drizzle sqlite'],
       ]) {
         await search(term);
         const expected = (await native.search(plain)).results;
         const actual = (await guarded.search(term)).results;
         symbols.push({
+          term,
           expectedIds: expected.map(hit => hit.id),
           ids: actual.map(hit => hit.id),
           expectedLinks: await Promise.all(expected.map(async hit => (await hit.data()).url)),
@@ -162,6 +182,12 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
         '"1–40"', '"40–4"', '1–40', '40–4', 'LUGAS_CORS_001–007', 'authorization.slice(401)',
         'encodings?: ["deflate","gzip"]', 'Bun authorization?.startsWith("Bearer ")',
         'telemetry span?.end(Date.getTime())', 'bun add lugas@7.0.2', 'typescript@1.5.0 @types/bun@7.0.2',
+        'client defineModule()/defineApp()', 'defineApp()/defineModule() integer',
+        '$client.closed', '$client.request', '$schema', '$ref', 'Drizzle $client.closed',
+        '1,000,000 routes', '10,000 routes', 'routes 10,000',
+        '@types/bun@^7.0.2', '@types/bun@~7.0.2', 'bun add lugas@^7.0.2', 'bun add lugas@~7.0.2',
+        '@types/bun@^1.5.0', 'typescript@~7.0.2',
+        '?page=404', '?page=20', 'Validation ?page=20',
         'ino[entry.level](entry.fields, entry.message)', 'spans.get(holderFor(zzz))',
         'erver.lugasLifecycle.track(sendWelcomeEmail(userId), ctx.request)',
         'b.$client.close', 'db.$client.closed', 'LUGAS_CLIENT_001–999',
@@ -202,9 +228,9 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       expect(query.visible, query.term).toBe(true);
     }
     for (const query of symbols) {
-      expect(query.expectedIds.length).toBeGreaterThan(0);
-      expect(query.ids).toEqual(query.expectedIds);
-      expect(query.links).toEqual(query.expectedLinks);
+      expect(query.expectedIds.length, query.term).toBeGreaterThan(0);
+      expect(query.ids, query.term).toEqual(query.expectedIds);
+      expect(query.links, query.term).toEqual(query.expectedLinks);
     }
     for (const query of misses) {
       expect(query.hits, query.term).toBe(0);

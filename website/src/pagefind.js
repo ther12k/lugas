@@ -34,7 +34,7 @@ function checkPrefixes(content, missing) {
 }
 
 function containsLiteral(content, literal) {
-  if (literal.startsWith(".") || literal.startsWith("[")) return content.includes(literal);
+  if (/^[.\[?]/.test(literal)) return content.includes(literal);
   for (let index = content.indexOf(literal); index !== -1; index = content.indexOf(literal, index + 1)) {
     if (!index || !/[\p{L}\p{N}]/u.test(content[index - 1])) return true;
   }
@@ -49,24 +49,34 @@ function expressionEnd(text, start) {
     if (char === "(" || char === "[") depth++;
     else if (depth && (char === ")" || char === "]")) depth--;
     else if (!depth && text.startsWith("?.", end)) end++;
-    else if (!depth && !/[\p{L}\p{N}\p{Pc}.$]/u.test(char)) break;
+    else if (!depth && !/[\p{L}\p{N}\p{Pc}.$/]/u.test(char)) break;
     end++;
   }
   return end;
 }
 
+const packageSpec = /(?<spec>(?:@[\w.-]+\/[\w.-]+|(?<![\w.-])[\w.-]+(?=@))(?:@[~^<>=]*[\w.-]+)?)/;
+const queryString = /\?[\w.-]+=[\w.%~+&=-]*/;
+const groupedNumber = /\d+(?:,\d{3})+(?:\.\d+)?(?:-[\w-]+)?/;
+const expressionHead = /(?<identifier>[\p{L}\p{N}\p{Pc}.$]+)|\[(?=\s*["'“‘])/u;
+const spanPattern = [packageSpec, queryString, groupedNumber, expressionHead].map(pattern => pattern.source).join("|");
+
 function* structuredSpans(text) {
-  const heads = /@[\w.-]+\/[\w.-]+(?:@[\w.-]+)?|(?<![\w.-])[\w.-]+@[\w.-]+|[\p{L}\p{N}\p{Pc}.$]+|\[(?=\s*["'“‘])/gu;
+  const heads = new RegExp(spanPattern, "gu");
   for (let match; (match = heads.exec(text));) {
     const [head] = match;
     let end = heads.lastIndex;
+    if (match.groups.spec) {
+      yield { index: match.index, end, literal: head.replace(/\.+$/, "") };
+      continue;
+    }
     if (head === "[") end = expressionEnd(text, match.index);
     else if (text[end] === "[" || text[end] === "(" || text.startsWith("?.", end)) end = expressionEnd(text, end);
     else if (/\p{N}$/u.test(head) && text[end] === "–") {
       const range = /^–\p{N}+(?:[.,]\p{N}+)*/u.exec(text.slice(end));
       if (!range) continue;
       end += range[0].length;
-    } else if (!head.includes("@")) continue;
+    } else if (match.groups.identifier && !/^\$./.test(head)) continue;
 
     const literal = text.slice(match.index, end);
     if (/^\p{L}+\[\p{L}+\]$/u.test(literal)) continue;
