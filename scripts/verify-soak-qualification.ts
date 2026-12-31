@@ -31,6 +31,17 @@ const MIB = 1_048_576;
 const RSS_END_BOUND = 128 * MIB;
 const RSS_PEAK_BOUND = 192 * MIB;
 const DRAIN_DEADLINE_MS = 10_000;
+/**
+ * Harness request timeout (`REQUEST_TIMEOUT_MS` in
+ * scripts/soak-baseline.ts). Workers dispatch only before the tier
+ * deadline and every dispatched request settles or aborts within this
+ * window, so the measured load window cannot overrun the tier duration
+ * by more than the timeout. A longer `durationMs` is not the tier
+ * workload sustained for the tier duration; it dilutes the attempted
+ * total over a window the tier never ran (shutdown is recorded and
+ * bounded separately).
+ */
+const MAX_LOAD_OVERRUN_MS = 2_000;
 /** Process records sample at roughly the 30 s load cadence; allow one missed sample. */
 const MAX_PROCESS_GAP_SECONDS = 60;
 /**
@@ -162,6 +173,10 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   // load window plus settling must cover the whole tier duration.
   if (!isNum(soak.durationMs) || soak.durationMs < spec.durationSeconds * 1000) {
     failures.push("actual-duration-short");
+  }
+  if (isNum(soak.durationMs)
+    && soak.durationMs > spec.durationSeconds * 1000 + MAX_LOAD_OVERRUN_MS) {
+    failures.push("actual-duration-overrun");
   }
   if (parseTime(soak.startedAt) === null) failures.push("started-at-missing");
   const runtime = isObj(soak.runtime) ? soak.runtime : {};

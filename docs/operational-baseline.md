@@ -166,7 +166,10 @@ unmodified harness stdout object as `soak`, plus `tier`, pinned `gitSha`,
 qualification record as `previousTier.record`, and full-window
 `processRecords` with timestamped `samples` from the protocol above, plus
 the claimed `verdicts: { measurement, tier }` (both required). The verifier
-recomputes both verdicts fail-closed: actual elapsed duration and workload
+recomputes both verdicts fail-closed: actual elapsed duration (at
+least the tier duration and at most the harness 2 s request timeout
+beyond it, since workers dispatch only before the deadline — a longer
+window dilutes the workload instead of sustaining it) and workload
 counter consistency (samples, attempted, expected, statuses and per-path
 counts must agree, and the per-path counts must equal the harness's
 deterministic ten-request dispatch cycle for the attempted total — the
