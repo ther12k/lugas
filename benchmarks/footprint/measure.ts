@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { cpus, hostname, loadavg, release, totalmem } from "node:os";
 import { resolve } from "node:path";
 import { profiles, type Profile } from "./probe";
@@ -62,8 +62,12 @@ export async function measureBundle(profile: Profile) {
   return { profile, ...first };
 }
 
-function cleanHead() {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+export function cleanHead(checkout: string) {
+  const env = { PATH: process.env.PATH, LC_ALL: "C", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, env, encoding: "utf8" }).replace(/\n$/, "");
+  if (realpathSync(git("rev-parse", "--show-toplevel")) !== realpathSync(checkout)) {
+    throw new Error("Footprint capture requires the repository root");
+  }
   const head = git("rev-parse", "HEAD");
   if (!/^[0-9a-f]{40}$/.test(head) || git("status", "--porcelain", "--untracked-files=all")) {
     throw new Error("Footprint capture requires a clean committed checkout");
@@ -85,14 +89,14 @@ async function capture() {
   if (Bun.argv.length !== 2 || Bun.version !== "1.4.0" || !/^[0-9a-f]{40}$/.test(Bun.revision)) {
     throw new Error("Run with Bun 1.4.0 and no arguments");
   }
-  const commit = cleanHead();
+  const commit = cleanHead(root);
   const host = inventory();
   const started = new Date().toISOString();
   const loadBefore = loadavg();
   const samples = schedule().map(order => order.map(measureProcess));
   const bundles = [];
   for (const profile of profiles) bundles.push(await measureBundle(profile));
-  if (cleanHead() !== commit) throw new Error("Checkout changed during capture");
+  if (cleanHead(root) !== commit) throw new Error("Checkout changed during capture");
   return {
     protocol: "footprint-v1", commit, host, bun: Bun.version, revision: Bun.revision,
     started, finished: new Date().toISOString(), loadBefore, loadAfter: loadavg(),

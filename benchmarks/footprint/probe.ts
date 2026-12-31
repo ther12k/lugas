@@ -26,7 +26,7 @@ async function probe(profile: Profile) {
     if (routes.join(",") !== (combined ? "GET /,GET /openapi.json" : "GET /") ||
         Boolean(prepared.cors) !== policy || Boolean(prepared.secureHeaders) !== policy ||
         Boolean(prepared.compression) !== combined || Boolean(prepared.etag) !== combined ||
-        Boolean(prepared.logging) !== combined) {
+        (combined ? prepared.logging?.access !== true : prepared.logging !== undefined)) {
       throw new Error(`Unexpected compiled configuration for ${profile}`);
     }
   }

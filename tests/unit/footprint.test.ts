@@ -1,11 +1,65 @@
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { measureBundle, measureProcess, parseProbe, readBundle, schedule } from "../../benchmarks/footprint/measure";
+import { cleanHead, measureBundle, measureProcess, parseProbe, readBundle, schedule } from "../../benchmarks/footprint/measure";
 import { profiles, type Profile } from "../../benchmarks/footprint/probe";
 
 const row = { profile: "minimal", startupNs: 10, rssBytes: 20, bun: Bun.version, revision: Bun.revision };
 const success = { status: 0, signal: null, stdout: JSON.stringify(row), stderr: "" };
+
+test("Git overrides cannot substitute a clean foreign checkout or hide a dirty tree", () => {
+  const temp = mkdtempSync(resolve(tmpdir(), "lugas-footprint-git-"));
+  try {
+    const checkout = resolve(temp, "checkout");
+    const foreign = resolve(temp, "foreign");
+    const env = { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+    for (const repo of [checkout, foreign]) {
+      mkdirSync(repo);
+      git(repo, "init", "-q");
+      git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", repo);
+    }
+    const measure = resolve(import.meta.dir, "../../benchmarks/footprint/measure.ts");
+    const check = () => spawnSync(process.execPath, ["--no-env-file", "--no-install", "-e",
+      `import { cleanHead } from ${JSON.stringify(measure)}; console.log(cleanHead(process.cwd()))`], {
+      cwd: checkout, encoding: "utf8", env: { ...env, GIT_DIR: resolve(foreign, ".git"), GIT_WORK_TREE: foreign },
+    });
+    const clean = check();
+    expect(clean.status).toBe(0);
+    expect(clean.stdout.trim()).toBe(git(checkout, "rev-parse", "HEAD"));
+    const nested = resolve(checkout, "nested");
+    mkdirSync(nested);
+    expect(() => cleanHead(nested)).toThrow("repository root");
+    writeFileSync(resolve(checkout, "dirty"), "untracked");
+    const dirty = check();
+    expect(dirty.status).toBe(1);
+    expect(dirty.stdout).toBe("");
+    expect(dirty.stderr).toContain("clean committed checkout");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("combined probe rejects compiled logging with access disabled", () => {
+  const temp = mkdtempSync(resolve(tmpdir(), "lugas-footprint-probe-"));
+  try {
+    const fixture = resolve(temp, "benchmarks/footprint");
+    cpSync(resolve(import.meta.dir, "../../benchmarks/footprint"), fixture, { recursive: true });
+    symlinkSync(resolve(import.meta.dir, "../../src"), resolve(temp, "src"), "dir");
+    const combined = resolve(fixture, "entries/combined.ts");
+    writeFileSync(combined, readFileSync(combined, "utf8").replace("access: true", "access: false"));
+    const result = spawnSync(process.execPath, ["--no-env-file", "--no-install", resolve(fixture, "probe.ts"), "combined"], {
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Unexpected compiled configuration for combined");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
 
 test("footprint runs two complete rotations with every profile in every position", () => {
   expect(profiles).toEqual(["import", "minimal", "policy", "combined"]);
