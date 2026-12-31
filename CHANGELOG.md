@@ -58,14 +58,15 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
-- Soak qualification verifier now bounds the measured load window
-  above as well as below: `durationMs` may exceed the tier duration by
-  at most the harness 2 s request timeout
-  (`actual-duration-overrun`), because workers dispatch only before
-  the deadline and each request settles or aborts within that timeout.
-  A record spreading the same attempted total over a longer window no
-  longer qualifies by diluting throughput. No threshold, tier
-  duration, or load cutoff changes; Baseline/RC remain unqualified
+- Soak qualification now bounds the measured load window above as
+  well as below, as an explicit fail-closed policy shared by the
+  harness thresholds and the verifier: `durationMs` may exceed the
+  tier duration by at most the 2 s request timeout
+  (`actual-duration-overrun`). Workers dispatch only before the
+  deadline, so a longer window dilutes the attempted total instead of
+  sustaining the tier workload; a scheduling-delayed settlement past
+  the bound fails closed by design. No tier duration, p99/RSS/drain
+  bound, or load cutoff changes; Baseline/RC remain unqualified
   pending a quiet window.
 - Soak qualification verifier timestamps must be real calendar
   instants: impossible dates/times (February 30, month 13, day 00,

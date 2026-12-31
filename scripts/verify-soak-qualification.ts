@@ -32,16 +32,21 @@ const RSS_END_BOUND = 128 * MIB;
 const RSS_PEAK_BOUND = 192 * MIB;
 const DRAIN_DEADLINE_MS = 10_000;
 /**
- * Harness request timeout (`REQUEST_TIMEOUT_MS` in
- * scripts/soak-baseline.ts). Workers dispatch only before the tier
- * deadline and every dispatched request settles or aborts within this
- * window, so the measured load window cannot overrun the tier duration
- * by more than the timeout. A longer `durationMs` is not the tier
- * workload sustained for the tier duration; it dilutes the attempted
- * total over a window the tier never ran (shutdown is recorded and
- * bounded separately).
+ * Explicit fail-closed qualification policy, shared with the harness
+ * (`scripts/soak-baseline.ts` imports this bound so its reported
+ * thresholds classify overrun exactly as this verifier does).
+ * Workers dispatch only before the tier deadline and each request is
+ * aborted at the harness 2 s request timeout, so a load window ending
+ * within the timeout after the deadline is the expected genuine
+ * shape. The timeout is not a hard wall-clock bound — OS/JS
+ * scheduling can delay settlement or the `durationMs` measurement
+ * past it — so this is a policy bound, not a harness invariant: a
+ * scheduling-delayed genuine run over the bound fails closed by
+ * design, because its window is not clean tier evidence and the
+ * attempted total is diluted over it. Shutdown is recorded and
+ * bounded separately.
  */
-const MAX_LOAD_OVERRUN_MS = 2_000;
+export const MAX_LOAD_OVERRUN_MS = 2_000;
 /** Process records sample at roughly the 30 s load cadence; allow one missed sample. */
 const MAX_PROCESS_GAP_SECONDS = 60;
 /**

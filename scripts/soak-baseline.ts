@@ -1,4 +1,5 @@
 import { defineApp, json, route, type ShutdownOutcome } from "../src/index";
+import { MAX_LOAD_OVERRUN_MS } from "./verify-soak-qualification";
 
 const OPTIONS = {
   "--duration-seconds": { env: "SOAK_DURATION_SECONDS", min: 1, max: 3600, integer: true },
@@ -76,14 +77,22 @@ export function percentile(buckets: Float64Array, maxMs: number, fraction: numbe
 }
 
 export function evaluateThresholds(
-  config: Pick<SoakConfig, "maxErrorRate" | "p99BudgetMs">,
+  config: Pick<SoakConfig, "durationSeconds" | "maxErrorRate" | "p99BudgetMs">,
   observed: {
+    durationMs: number;
     errorRate: number | null;
     p99Ms: number | null;
     shutdown: { durationMs: number; outcome: ShutdownOutcome | null };
   },
 ): string[] {
   const failures: string[] = [];
+  // Same explicit overrun policy the qualification verifier applies
+  // (MAX_LOAD_OVERRUN_MS): the harness verdict must never report pass
+  // for a window the verifier would reject as diluted, including a
+  // scheduling-delayed settlement past the bound.
+  if (observed.durationMs > config.durationSeconds * 1000 + MAX_LOAD_OVERRUN_MS) {
+    failures.push("actual-duration-overrun");
+  }
   if (observed.errorRate === null || observed.p99Ms === null) failures.push("no-request-samples");
   if (observed.errorRate !== null && observed.errorRate > config.maxErrorRate) failures.push("error-rate");
   if (config.p99BudgetMs !== null && observed.p99Ms !== null && observed.p99Ms > config.p99BudgetMs) {
@@ -195,7 +204,7 @@ async function runSoak(config: SoakConfig) {
   const expected = attempted - errors;
   const errorRate = attempted === 0 ? null : errors / attempted;
   const p99Ms = percentile(buckets, maxMs, 0.99);
-  const failures = evaluateThresholds(config, { errorRate, p99Ms, shutdown });
+  const failures = evaluateThresholds(config, { durationMs, errorRate, p99Ms, shutdown });
   return {
     schemaVersion: 1,
     kind: "lugas-soak-baseline",
