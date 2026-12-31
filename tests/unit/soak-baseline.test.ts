@@ -56,8 +56,11 @@ test("thresholds accept equality and reject excess, missing samples and unclean 
     connectionsClosed: true, trackedWorkCompleted: true, disposalCompleted: true,
     cooperated: true, deadlineExpired: false, disposalFailures: [],
   };
-  const config = { maxErrorRate: 0.01, p99BudgetMs: 10 };
-  const observed = { errorRate: 0.01, p99Ms: 10, shutdown: { outcome, durationMs: 10_000 } };
+  const config = { durationSeconds: 60, maxErrorRate: 0.01, p99BudgetMs: 10 };
+  const observed = {
+    durationMs: 60_005, errorRate: 0.01, p99Ms: 10,
+    shutdown: { outcome, durationMs: 10_000 },
+  };
   expect(evaluateThresholds(config, observed)).toEqual([]);
   expect(evaluateThresholds({ ...config, p99BudgetMs: null }, { ...observed, p99Ms: 11 })).toEqual([]);
   expect(evaluateThresholds(config, { ...observed, errorRate: 0.011, p99Ms: 10.01 }))
@@ -70,6 +73,12 @@ test("thresholds accept equality and reject excess, missing samples and unclean 
   }
   expect(evaluateThresholds(config, { ...observed, shutdown: { outcome, durationMs: 10_001 } }))
     .toEqual(["shutdown-drain"]);
+  // Overrun policy shared with the qualification verifier: ending at
+  // tier + 2 s request timeout passes; past it (incl. scheduling-delayed
+  // settlement) the harness itself reports the overrun.
+  expect(evaluateThresholds(config, { ...observed, durationMs: 62_000 })).toEqual([]);
+  expect(evaluateThresholds(config, { ...observed, durationMs: 62_001 }))
+    .toEqual(["actual-duration-overrun"]);
 });
 
 const cli = [process.execPath, "run", `${import.meta.dir}/../../scripts/soak-baseline.ts`];

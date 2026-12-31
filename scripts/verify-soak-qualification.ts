@@ -31,6 +31,22 @@ const MIB = 1_048_576;
 const RSS_END_BOUND = 128 * MIB;
 const RSS_PEAK_BOUND = 192 * MIB;
 const DRAIN_DEADLINE_MS = 10_000;
+/**
+ * Explicit fail-closed qualification policy, shared with the harness
+ * (`scripts/soak-baseline.ts` imports this bound so its reported
+ * thresholds classify overrun exactly as this verifier does).
+ * Workers dispatch only before the tier deadline and each request is
+ * aborted at the harness 2 s request timeout, so a load window ending
+ * within the timeout after the deadline is the expected genuine
+ * shape. The timeout is not a hard wall-clock bound — OS/JS
+ * scheduling can delay settlement or the `durationMs` measurement
+ * past it — so this is a policy bound, not a harness invariant: a
+ * scheduling-delayed genuine run over the bound fails closed by
+ * design, because its window is not clean tier evidence and the
+ * attempted total is diluted over it. Shutdown is recorded and
+ * bounded separately.
+ */
+export const MAX_LOAD_OVERRUN_MS = 2_000;
 /** Process records sample at roughly the 30 s load cadence; allow one missed sample. */
 const MAX_PROCESS_GAP_SECONDS = 60;
 /**
@@ -162,6 +178,10 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   // load window plus settling must cover the whole tier duration.
   if (!isNum(soak.durationMs) || soak.durationMs < spec.durationSeconds * 1000) {
     failures.push("actual-duration-short");
+  }
+  if (isNum(soak.durationMs)
+    && soak.durationMs > spec.durationSeconds * 1000 + MAX_LOAD_OVERRUN_MS) {
+    failures.push("actual-duration-overrun");
   }
   if (parseTime(soak.startedAt) === null) failures.push("started-at-missing");
   const runtime = isObj(soak.runtime) ? soak.runtime : {};

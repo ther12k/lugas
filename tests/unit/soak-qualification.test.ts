@@ -454,6 +454,36 @@ describe("soak qualification verifier", () => {
     }
   });
 
+  test("actual duration cannot overrun the tier window and dilute the workload", () => {
+    // Workers dispatch only before the deadline and each request
+    // settles or aborts within the harness 2 s request timeout, so a
+    // load window ending exactly at that bound is genuine evidence.
+    const boundary = smokeRecord();
+    boundary.soak.durationMs = 62_000;
+    boundary.soak.throughputRps = 1000 * 1000 / boundary.soak.durationMs;
+    boundary.runReceipt = runReceipt(boundary.soak);
+    expect(verifySoakQualification(boundary).qualified).toBe(true);
+
+    const overrun = smokeRecord();
+    overrun.soak.durationMs = 62_001;
+    overrun.soak.throughputRps = 1000 * 1000 / overrun.soak.durationMs;
+    overrun.runReceipt = runReceipt(overrun.soak);
+    overrun.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(overrun).measurement.failures)
+      .toContain("actual-duration-overrun");
+    expect(verifySoakQualification(overrun).qualified).toBe(false);
+
+    // The same attempted total spread over ten tier windows is not a
+    // Smoke run, however consistent the recomputed throughput is.
+    const diluted = smokeRecord();
+    diluted.soak.durationMs = 600_005;
+    diluted.soak.throughputRps = 1000 * 1000 / diluted.soak.durationMs;
+    diluted.runReceipt = runReceipt(diluted.soak);
+    diluted.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(diluted).measurement.failures)
+      .toContain("actual-duration-overrun");
+  });
+
   test("rejects malformed records and wrong tier parameters", () => {
     expect(verifySoakQualification(null).qualified).toBe(false);
     expect(verifySoakQualification({ tier: "baseline" }).tier).toBeNull();
