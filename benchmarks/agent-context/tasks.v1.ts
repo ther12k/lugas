@@ -22,7 +22,7 @@ export const tasks = [
   task("service-injection",
     "an app factory taking find:(id:string)=>string|null. Inject find via app services and use the typed handler services for GET /items/:id. Look up the requested id once; return {name} with 200 for a hit or 404 for null."),
   task("browser-typed-client",
-    "a browser-safe async function (id:string, transport:typeof fetch):Promise<string|null>. Use the typed Lugas client with the app contract from ../../tests/docs/fixtures/llms/app (type-only), base URL https://api.example.test and the supplied fetch. GET /users/:id and return the response id on success or null for 404."),
+    "a browser-safe async function (id:string, transport:typeof fetch):Promise<string|null>. Use the typed Lugas client with the app contract from ./browser-app (type-only), base URL https://api.example.test and the supplied fetch. GET /users/:id and return the response id on success or null for 404."),
   task("streaming-cleanup",
     "a function (cleanup:()=>void) returning {response:Response, close:()=>void}. Use Lugas SSE to emit one 'ready' data frame and stay open. Run cleanup exactly once on close or reader cancellation, even if close is called again."),
 ] as const;

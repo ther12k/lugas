@@ -1,11 +1,33 @@
 import { expect, test } from "bun:test";
+import { createContext, SourceTextModule } from "node:vm";
+import type { AppContract } from "lugas";
+import type { ClientCallResult } from "lugas/client";
 import { createTestServer, type TestServer } from "lugas/testing";
+import type browserApp from "./browser-app";
 import { tasks } from "./tasks.v1";
 
 const task = tasks.find(({ id }) => id === Bun.env.BENCH_TASK);
 if (!task) throw new Error("Expected a v1 BENCH_TASK id");
 const submission = `${import.meta.dir}/submission.ts`;
-const { default: submit } = await import(submission);
+const submit = task.id === "browser-typed-client" ? await loadBrowserSubmission() : (await import(submission)).default;
+
+async function loadBrowserSubmission() {
+  const build = await Bun.build({ entrypoints: [submission], target: "browser" });
+  const entry = build.outputs.find((output) => output.kind === "entry-point");
+  if (!entry) throw new Error("Missing browser bundle");
+  const bundle = new SourceTextModule(await entry.text(), {
+    context: createContext({
+      URL, URLSearchParams, Request, Response, Headers, FormData, Blob, ReadableStream,
+      AbortController, AbortSignal, TextEncoder, TextDecoder, console, setTimeout, clearTimeout,
+    }),
+  });
+  await bundle.link((specifier) => { throw new Error(`Unexpected browser import: ${specifier}`); });
+  await bundle.evaluate();
+  if (!("default" in bundle.namespace) || typeof bundle.namespace.default !== "function") {
+    throw new Error("Expected a default-exported browser function");
+  }
+  return bundle.namespace.default;
+}
 
 function withApp(check: (server: TestServer) => Promise<void>, ...args: unknown[]) {
   return async () => {
@@ -69,7 +91,9 @@ switch (task.id) {
     }, (user: string) => recorded.push(user)));
     test("negative", withApp(async ({ fetch }) => {
       expect((await fetch("/publish", { method: "POST" })).status).toBe(401);
-      expect((await fetch("/publish", { method: "POST", headers: { authorization: "Bearer other" } })).status).toBe(401);
+      for (const authorization of ["Basic demo", "Bearer other"]) {
+        expect((await fetch("/publish", { method: "POST", headers: { authorization } })).status).toBe(401);
+      }
       expect(denied).toEqual([]);
     }, (user: string) => denied.push(user)));
     break;
@@ -85,9 +109,9 @@ switch (task.id) {
       }, (id: string) => { calls.push(id); return name; }));
     }
     break;
-  case "browser-typed-client":
-    await Bun.build({ entrypoints: [submission], target: "browser" });
-    for (const status of [200, 404]) {
+  case "browser-typed-client": {
+    type Result = ClientCallResult<AppContract<typeof browserApp>, "/users/:id", "GET">;
+    for (const status of [200, 404] satisfies Result["status"][]) {
       test(status === 200 ? "positive" : "negative", async () => {
         const requests: string[] = [];
         const result = await submit("a b", (input: string | Request | URL, init?: RequestInit) => {
@@ -100,6 +124,7 @@ switch (task.id) {
       });
     }
     break;
+  }
   case "streaming-cleanup":
     for (const cancel of [false, true]) {
       test(cancel ? "negative" : "positive", async () => {
