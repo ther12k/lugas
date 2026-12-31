@@ -1,0 +1,69 @@
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { browserAvailable, requireBrowser, ROOT } from "./browser-env";
+import { CdpBrowser } from "./cdp";
+
+const dist = join(ROOT, "website/dist");
+const siteBuilt = existsSync(join(dist, "pagefind/pagefind.js"));
+
+test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and recovers on a matching query", async () => {
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (!pathname.startsWith("/lugas/")) return new Response(null, { status: 404 });
+      return new Response(Bun.file(join(dist, pathname.slice("/lugas/".length) || "index.html")));
+    },
+  });
+  let browser: CdpBrowser | undefined;
+  try {
+    browser = await CdpBrowser.launch(requireBrowser());
+    const result = await browser.evaluateInNewPage(`${server.url}lugas/`, `(async () => {
+      const waitFor = async (check) => {
+        const deadline = Date.now() + 10000;
+        while (!check()) {
+          if (Date.now() > deadline) throw new Error(document.querySelector('dialog').innerText);
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+      };
+      document.querySelector('site-search [data-open-modal]').click();
+      const dialog = document.querySelector('site-search dialog');
+      await waitFor(() => dialog.open && dialog.querySelector('input'));
+      const input = dialog.querySelector('input');
+      const search = async (term) => {
+        input.value = term;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await waitFor(() => dialog.querySelector('.pagefind-ui__results') &&
+          dialog.querySelector('.pagefind-ui__message')?.innerText.endsWith('for ' + term));
+      };
+      await search('zzznonexistentquery123');
+      const message = dialog.querySelector('.pagefind-ui__message');
+      const empty = {
+        text: dialog.innerText,
+        live: !!message.closest('[aria-live="polite"], [role="status"]'),
+        hits: dialog.querySelectorAll('.pagefind-ui__result').length,
+      };
+      await search('routing');
+      await waitFor(() => dialog.querySelector('a[href="/lugas/routing/"]'));
+      const matching = dialog.innerText;
+      await search('qxywuwoewqa guards');
+      const multiword = dialog.innerText;
+      await search('rou');
+      await waitFor(() => dialog.querySelector('a[href="/lugas/routing/"]'));
+      return JSON.stringify({ empty, matching, multiword, prefix: dialog.innerText });
+    })()`);
+    const { empty, matching, multiword, prefix } = JSON.parse(result);
+    expect(empty.text).toContain("No results for zzznonexistentquery123");
+    expect(empty.hits).toBe(0);
+    expect(empty.live).toBe(true);
+    expect(matching).toContain("Routing and handlers");
+    expect(matching).not.toContain("No results");
+    expect(multiword).toContain("No results for qxywuwoewqa guards");
+    expect(prefix).toContain("Routing and handlers");
+  } finally {
+    server.stop(true);
+    await browser?.close();
+  }
+}, 100_000);
