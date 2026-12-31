@@ -33,14 +33,19 @@ import type {
   RegistrationResponse,
 } from "../core/passkey";
 
-/** Transports WebAuthn defines; unknown values fail closed. */
+/**
+ * Transports in TypeScript's DOM `AuthenticatorTransport` union.
+ * WebAuthn also defines "smart-card", which the DOM lib does not yet
+ * include: it is accepted on the wire response (where the server type
+ * is plain strings) but rejected in options descriptors, so the
+ * advertised browser type stays assignable to the real DOM signature.
+ */
 export type PasskeyTransport =
   | "usb"
   | "nfc"
   | "ble"
   | "internal"
-  | "hybrid"
-  | "smart-card";
+  | "hybrid";
 
 export type PasskeyCredentialDescriptor = {
   readonly type: "public-key";
@@ -207,12 +212,15 @@ const TRANSPORTS: readonly PasskeyTransport[] = [
   "ble",
   "internal",
   "hybrid",
-  "smart-card",
 ];
-function transports(value: unknown, field: string): PasskeyTransport[] {
+function transports<T extends string>(
+  value: unknown,
+  field: string,
+  allowed: readonly T[],
+): T[] {
   if (!Array.isArray(value)) fail(`${field} must be an array of strings`);
   return value.map((entry, index) => {
-    const transport = optionalEnum(entry, TRANSPORTS, `${field}[${index}]`);
+    const transport = optionalEnum(entry, allowed, `${field}[${index}]`);
     if (transport === undefined) fail(`${field}[${index}] is required`);
     return transport;
   });
@@ -235,7 +243,7 @@ function credentialDescriptors(
       id: toArrayBuffer(id),
       ...(descriptor["transports"] === undefined
         ? {}
-        : { transports: transports(descriptor["transports"], `${field}[${index}].transports`) }),
+        : { transports: transports(descriptor["transports"], `${field}[${index}].transports`, TRANSPORTS) }),
     };
   });
 }
@@ -445,16 +453,19 @@ export function passkeyRegistrationResponse(
 ): PasskeyRegistrationResponse {
   return wrapCredential(() => {
     const { id, response } = credentialParts(credential);
-    let credentialTransports: PasskeyTransport[] | undefined;
+    let credentialTransports: string[] | undefined;
+    const wireTransports = [...TRANSPORTS, "smart-card"] as const;
     if (typeof response["getTransports"] === "function") {
       credentialTransports = transports(
         (response["getTransports"] as () => unknown).call(response),
         "credential.response.getTransports()",
+        wireTransports,
       );
     } else if (response["transports"] !== undefined) {
       credentialTransports = transports(
         response["transports"],
         "credential.response.transports",
+        wireTransports,
       );
     }
     return {

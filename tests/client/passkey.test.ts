@@ -204,6 +204,15 @@ describe("passkey client conversion", () => {
       },
     });
     expect(registration.response.transports).toBeUndefined();
+    // smart-card is valid on the wire even though TS DOM omits it.
+    expect(passkeyRegistrationResponse({
+      rawId: buffer(new Uint8Array([1])),
+      response: {
+        clientDataJSON: buffer(new Uint8Array([2])),
+        attestationObject: buffer(new Uint8Array([3])),
+        getTransports: () => ["smart-card"],
+      },
+    }).response.transports).toEqual(["smart-card"]);
   });
 
   test("cross-realm ArrayBuffers convert (iframe credential)", async () => {
@@ -261,7 +270,7 @@ describe("passkey client conversion", () => {
         excludeCredentials: [{
           type: "public-key",
           id: bytesToBase64Url(new Uint8Array([1])),
-          transports: ["carrier-pigeon"],
+          transports: ["smart-card"],
         }],
       },
     ];
