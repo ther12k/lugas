@@ -58,6 +58,16 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Fixed
 
+- Soak qualification verifier now binds runtime identity values, not
+  just their presence: the soak `runtime.bunVersion` and the envelope
+  `bunVersion` must be a semver string of the shape `Bun.version`
+  emits (canary prerelease/build suffixes allowed), and
+  `runtime.platform`/`runtime.arch` must be values
+  `process.platform`/`process.arch` can emit
+  (`runtime-identity-missing` / `bun-version-not-pinned`). A record
+  repeating a placeholder version consistently no longer qualifies.
+  No threshold, tier duration, or load cutoff changes; Baseline/RC
+  remain unqualified pending a quiet window.
 - Soak qualification verifier now requires the exact harness key
   shape: the embedded soak object and its nested runtime, config,
   requests, latency, RSS, shutdown, shutdown-outcome and thresholds

@@ -639,6 +639,61 @@ describe("soak qualification verifier", () => {
     expect(verdict.measurement.failures).not.toContain("soak-shape-inconsistent");
   });
 
+  test("runtime identity binds Bun version format and platform/arch values", () => {
+    // Runtime identity is harness-emitted (Bun.version,
+    // process.platform, process.arch). Before this binding a Smoke
+    // record repeating "banana" consistently in the envelope and the
+    // soak object, with platform/arch "banana-os"/"banana-arch" and
+    // the receipt recomputed, verified qualified: true.
+    for (const mutate of [
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "banana";
+        r.soak.runtime.bunVersion = "banana";
+      },
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "v1.4.0";
+        r.soak.runtime.bunVersion = "v1.4.0";
+      },
+      (r: ReturnType<typeof smokeRecord>) => {
+        r.bunVersion = "1.4";
+        r.soak.runtime.bunVersion = "1.4";
+      },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "banana-os"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "windows"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "banana-arch"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "x86_64"; },
+    ]) {
+      const record = smokeRecord();
+      mutate(record);
+      record.runReceipt = runReceipt(record.soak);
+      record.verdicts = { measurement: "fail", tier: "not-qualified" };
+      expect(verifySoakQualification(record).qualified).toBe(false);
+    }
+    const banana = smokeRecord();
+    banana.bunVersion = "banana";
+    banana.soak.runtime.bunVersion = "banana";
+    banana.soak.runtime.platform = "banana-os";
+    banana.soak.runtime.arch = "banana-arch";
+    banana.runReceipt = runReceipt(banana.soak);
+    banana.verdicts = { measurement: "fail", tier: "not-qualified" };
+    const verdict = verifySoakQualification(banana);
+    expect(verdict.measurement.failures).toContain("runtime-identity-missing");
+    expect(verdict.tierVerdict.failures).toContain("bun-version-not-pinned");
+    // Genuine shapes still qualify: stable and canary Bun versions,
+    // and the platform/arch values process actually emits.
+    for (const [bunVersion, platform, arch] of [
+      ["1.5.0", "linux", "arm64"],
+      ["1.5.0-canary.1+abc123", "darwin", "arm64"],
+      ["1.4.0", "win32", "x64"],
+    ] as const) {
+      const record = smokeRecord();
+      record.bunVersion = bunVersion;
+      record.soak.runtime = { bunVersion, platform, arch };
+      record.runReceipt = runReceipt(record.soak);
+      expect(verifySoakQualification(record).qualified).toBe(true);
+    }
+  });
+
   test("rejects malformed records and wrong tier parameters", () => {
     expect(verifySoakQualification(null).qualified).toBe(false);
     expect(verifySoakQualification({ tier: "baseline" }).tier).toBeNull();

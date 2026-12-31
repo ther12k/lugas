@@ -138,6 +138,28 @@ function isSha(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{40}$/.test(value);
 }
 
+/**
+ * `Bun.version` is a semver string (e.g. "1.5.0", canary builds carry a
+ * prerelease/build suffix). Anything else — "banana", "v1.5.0", "1.5" —
+ * is not a version the harness could have emitted, however consistently
+ * the envelope repeats it.
+ */
+function isBunVersion(value: unknown): value is string {
+  return typeof value === "string"
+    && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+      .test(value);
+}
+
+/** Values `process.platform` / `process.arch` can actually emit. */
+const RUNTIME_PLATFORMS = new Set([
+  "aix", "android", "cygwin", "darwin", "freebsd", "haiku", "linux",
+  "netbsd", "openbsd", "sunos", "win32",
+]);
+const RUNTIME_ARCHES = new Set([
+  "arm", "arm64", "ia32", "loong64", "mips", "mipsel", "ppc", "ppc64",
+  "riscv64", "s390", "s390x", "x64",
+]);
+
 /** Exact key set, as already required for statuses/attemptsByPath. */
 function hasExactKeys(value: unknown, keys: readonly string[]): boolean {
   return isObj(value)
@@ -223,8 +245,14 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   }
   if (parseTime(soak.startedAt) === null) failures.push("started-at-missing");
   const runtime = isObj(soak.runtime) ? soak.runtime : {};
-  if (!isNonEmptyString(runtime.bunVersion) || !isNonEmptyString(runtime.platform)
-    || !isNonEmptyString(runtime.arch)) {
+  // Runtime identity is harness-emitted (`Bun.version`,
+  // `process.platform`, `process.arch`), so bind the values those APIs
+  // can produce, not just non-empty strings: a record repeating
+  // "banana" consistently in the envelope and the soak object is not
+  // evidence of any Bun run.
+  if (!isBunVersion(runtime.bunVersion)
+    || typeof runtime.platform !== "string" || !RUNTIME_PLATFORMS.has(runtime.platform)
+    || typeof runtime.arch !== "string" || !RUNTIME_ARCHES.has(runtime.arch)) {
     failures.push("runtime-identity-missing");
   }
   // Workload counters must be internally consistent, not just positive:
@@ -405,8 +433,8 @@ function tierFailures(tier: SoakTier, record: Obj): string[] {
   }
 
   if (!isSha(record.gitSha)) failures.push("git-sha-not-pinned");
-  if (!isNonEmptyString(record.bunVersion)) failures.push("bun-version-not-pinned");
-  if (isNonEmptyString(record.bunVersion) && runtime.bunVersion !== record.bunVersion) {
+  if (!isBunVersion(record.bunVersion)) failures.push("bun-version-not-pinned");
+  if (isBunVersion(record.bunVersion) && runtime.bunVersion !== record.bunVersion) {
     failures.push("bun-version-mismatch");
   }
   if (!isNonEmptyString(record.host)) failures.push("host-not-recorded");
