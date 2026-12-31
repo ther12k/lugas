@@ -1,6 +1,7 @@
 name: Feature proposal
 description: Propose a capability or integration for Lugas
 labels: [enhancement]
+title: "[task] "
 body:
   - type: textarea
     id: problem
@@ -39,3 +40,14 @@ body:
     attributes:
       label: Alternatives considered
       description: Existing workarounds or other frameworks' approaches.
+  - type: textarea
+    id: dot1-metadata
+    attributes:
+      label: dot/1 metadata (keep as-is)
+      description: Machine-readable registration block, see docs/REVIEW-FORMAT.md
+      value: |
+        ```json
+        {"format":"dot/1","kind":"issue","project":"lugas","stack":"typescript-bun","type":"task","refs":[]}
+        ```
+    validations:
+      required: true
