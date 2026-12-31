@@ -154,10 +154,7 @@ guard short-circuits (401/403, 429).
 
 brotli opt-in; csrfGuard/websocketOriginGuard; routeTree() (\`lugas/client\`) + lugas client-tree generated descriptor (ADR-0041);
 bunFetchSession() (\`lugas/client/bun\`); passkey ceremony conversion
-(passkeyRegistrationOptions/passkeyAuthenticationOptions +
-passkeyRegistrationResponse/passkeyAuthenticationResponse, \`lugas/client\`)
-between server options JSON (base64url) and navigator.credentials
-ArrayBuffers, fail-closed LUGAS_PASSKEY_CLIENT_001.
+helpers (\`lugas/client\`, fail-closed LUGAS_PASSKEY_CLIENT_001).
 
 ## Agent surfaces
 

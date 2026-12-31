@@ -13,11 +13,11 @@
  * const response = passkeyRegistrationResponse(credential);
  * ```
  *
- * Browser-safe: no Bun or Node APIs, and no runtime import outside
+ * Browser-safe: no Bun or Node APIs, and no runtime dependency outside
  * `src/client` — the base64url codec is duplicated here on purpose,
- * because importing `src/core/passkey` at runtime would pull the server
+ * because pulling `src/core/passkey` in at runtime would drag the server
  * manager (CBOR/COSE/WebCrypto verification) into the client bundle and
- * break the client-graph contract. Only its wire types are imported,
+ * break the client-graph contract. Only its wire types are referenced,
  * type-only, so the response shapes cannot drift from the server's.
  *
  * Fail-closed: malformed options JSON or credential objects throw

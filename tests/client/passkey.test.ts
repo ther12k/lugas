@@ -70,7 +70,7 @@ describe("passkey client conversion", () => {
       { name: "Ed25519" },
       true,
       ["sign", "verify"],
-    )) as CryptoKeyPair;
+    )) as unknown as CryptoKeyPair;
     const jwk = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     const cose = cbor(new Map<number, unknown>([
       [1, 1],
