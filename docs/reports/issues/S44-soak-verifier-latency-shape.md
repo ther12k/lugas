@@ -45,7 +45,10 @@ covers the load window the process measured.
   overflow-present exactly when `maxMs >= 1000`, percentile shape
   and overflow-rank reporting) and `harness-shape-inconsistent`
   (`rss.intervalMs` 1,000, `shutdown.deadlineMs` 10,000,
-  `uptimeSeconds` at least the tier duration). No tier duration,
+  `uptimeSeconds` covering the actual `durationMs` plus the
+  recorded shutdown duration; Dot R1 94/100 caught the first cut
+  binding uptime to configured tier seconds only, which a valid
+  62 s Smoke boundary window with 61 s uptime exposed). No tier duration,
   concurrency, p99 budget, RSS bound, drain bound, or load-average
   cutoff changes.
 - `tests/unit/soak-qualification.test.ts`: fixture now carries the

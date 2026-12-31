@@ -275,14 +275,20 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
     failures.push("latency-shape-inconsistent");
   }
   // Remaining harness-emitted constants are bound too: RSS samples
-  // every second, the shutdown drain deadline is 10 s, and process
-  // uptime at evidence time covers at least the tier duration (the
-  // process started before the load window it measured).
+  // every second and the shutdown drain deadline is 10 s. Process
+  // uptime is read after shutdown completes, so it covers startup,
+  // readiness, the actual measured load window and the recorded
+  // shutdown: binding it to durationMs + shutdown duration (not
+  // only the configured tier seconds) rejects a receipt whose
+  // process cannot have lived through its own measurement.
   const rss = isObj(soak.rss) ? soak.rss : {};
   const shutdownShape = isObj(soak.shutdown) ? soak.shutdown : {};
+  const shutdownDurationMs = isNum(shutdownShape.durationMs)
+    ? shutdownShape.durationMs : 0;
   if (rss.intervalMs !== RSS_INTERVAL_MS
     || shutdownShape.deadlineMs !== DRAIN_DEADLINE_MS
-    || !isNum(soak.uptimeSeconds) || soak.uptimeSeconds < spec.durationSeconds) {
+    || !isNum(soak.uptimeSeconds) || !isNum(soak.durationMs)
+    || soak.uptimeSeconds * 1000 < soak.durationMs + shutdownDurationMs) {
     failures.push("harness-shape-inconsistent");
   }
   if (!isNum(rss.startBytes) || rss.startBytes <= 0 || !isNum(rss.endBytes) || rss.endBytes <= 0

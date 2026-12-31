@@ -66,7 +66,7 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
   report the exact max, and other percentiles must be bucket upper
   bounds or the exact max (`latency-shape-inconsistent`); RSS
   sampling interval, shutdown drain deadline and process uptime
-  covering the tier duration are bound as well
+  covering the actual load window plus shutdown are bound as well
   (`harness-shape-inconsistent`). A record can no longer claim a
   small p99 beside an overflow count that puts the p99 rank in the
   overflow tail. No threshold, tier duration, or load cutoff changes;

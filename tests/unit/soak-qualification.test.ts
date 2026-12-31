@@ -12,7 +12,7 @@ function soak(startedAt: string, durationSeconds: number, p99BudgetMs: number) {
     runtime: { bunVersion: "1.4.0", platform: "linux", arch: "x64" },
     config: { durationSeconds, concurrency: 8, maxErrorRate: 0, p99BudgetMs },
     durationMs: durationSeconds * 1000 + 5,
-    uptimeSeconds: durationSeconds + 1,
+    uptimeSeconds: durationSeconds + 3,
     throughputRps: 1000 * 1000 / (durationSeconds * 1000 + 5),
     requests: {
       attempted: 1000, expected: 1000, errors: 0, errorRate: 0,
@@ -545,6 +545,11 @@ describe("soak qualification verifier", () => {
       (r: ReturnType<typeof baselineRecord>) => { r.soak.rss.intervalMs = 5000; },
       (r: ReturnType<typeof baselineRecord>) => { r.soak.shutdown.deadlineMs = 60_000; },
       (r: ReturnType<typeof baselineRecord>) => { r.soak.uptimeSeconds = 10; },
+      // Uptime binds the actual load + shutdown, not only the
+      // configured tier: the floor is the 600.005 s load window
+      // plus its 10 ms shutdown (600.015 s), already inside uptime
+      // together with startup/readiness.
+      (r: ReturnType<typeof baselineRecord>) => { r.soak.uptimeSeconds = 600.009; },
     ]) {
       const record = baselineRecord();
       mutate(record);
@@ -554,6 +559,28 @@ describe("soak qualification verifier", () => {
         .toContain("harness-shape-inconsistent");
       expect(verifySoakQualification(record).qualified).toBe(false);
     }
+  });
+
+  test("uptime covers the actual overrun window plus shutdown", () => {
+    // A valid 62 s Smoke boundary window needs a process that lived
+    // through 62,000 ms load + 10 ms shutdown; 61 s uptime (above
+    // the 60 s tier, below the actual measurement) is impossible.
+    const impossible = smokeRecord();
+    impossible.soak.durationMs = 62_000;
+    impossible.soak.throughputRps = 1000 * 1000 / impossible.soak.durationMs;
+    impossible.soak.uptimeSeconds = 61;
+    impossible.runReceipt = runReceipt(impossible.soak);
+    impossible.verdicts = { measurement: "fail", tier: "not-qualified" };
+    expect(verifySoakQualification(impossible).measurement.failures)
+      .toContain("harness-shape-inconsistent");
+    expect(verifySoakQualification(impossible).qualified).toBe(false);
+
+    const exact = smokeRecord();
+    exact.soak.durationMs = 62_000;
+    exact.soak.throughputRps = 1000 * 1000 / exact.soak.durationMs;
+    exact.soak.uptimeSeconds = 62.01;
+    exact.runReceipt = runReceipt(exact.soak);
+    expect(verifySoakQualification(exact).qualified).toBe(true);
   });
 
   test("rejects malformed records and wrong tier parameters", () => {
