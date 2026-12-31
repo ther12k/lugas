@@ -6,39 +6,51 @@ export function options(config) {
   return pagefind.options({ basePath: new URL(".", import.meta.url).href, ...config });
 }
 
-function fold(text) {
-  return text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+function separateTerms(text) {
+  return text.replace(/[^\p{L}\p{M}\p{N}\p{Pc}./:'’\u2010\u2011-]+/gu, " ");
 }
 
-function words(text) {
-  return text.replace(/[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}]/gu, "").split(/\s+/);
-}
-
-function candidateTokens(content) {
-  const text = fold(content);
-  return words(text).concat(text.split(/[^\p{L}\p{N}\p{Pc}]+/u));
-}
-
-async function hasMatchingToken(results, matchesToken) {
-  for (const result of results) {
-    const { content } = await result.data();
-    if (candidateTokens(content).some(matchesToken)) return true;
+function* compounds(text) {
+  const folded = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  for (const token of folded.split(/\s+/)) {
+    const parts = token.match(/[\p{L}\p{N}]+|\p{Pc}+/gu);
+    if (parts) yield parts;
   }
-  return false;
+}
+
+function checkPrefixes(content, missing) {
+  for (const parts of compounds(separateTerms(content))) {
+    const compound = parts.join("");
+    let offset = 0;
+    for (const part of parts) {
+      for (const word of missing) {
+        if (compound.startsWith(word, offset)) missing.delete(word);
+      }
+      if (!missing.size) return;
+      offset += part.length;
+    }
+  }
 }
 
 export async function search(term, options) {
-  const matches = await pagefind.search(term, options);
-  if (!matches.results.length || !term || /^\s*".+"\s*$/.test(term)) return matches;
+  if (!term || /^\s*".+"\s*$/.test(term)) return pagefind.search(term, options);
+  const query = separateTerms(term);
+  const matches = await pagefind.search(query, options);
+  if (!matches.results.length) return matches;
 
+  const missing = new Set(Array.from(compounds(query), parts => parts.join("")));
   const [first, ...others] = matches.results;
-  const firstTokens = candidateTokens((await first.data()).content);
-  for (const word of new Set(words(fold(term)))) {
-    if (!/[\p{L}\p{N}\p{Pc}]/u.test(word)) continue;
-    const matchesToken = token => token.startsWith(word);
-    if (firstTokens.some(matchesToken)) continue;
+  checkPrefixes((await first.data()).content, missing);
+  if (!missing.size) return matches;
+
+  const candidateIds = new Set(matches.results.map(result => result.id));
+  for (const word of missing) {
     const exact = await pagefind.search(`"${word}"`, options);
-    if (!exact.results.length && !(await hasMatchingToken(others, matchesToken))) return exact;
+    if (exact.results.some(result => candidateIds.has(result.id))) missing.delete(word);
   }
-  return matches;
+  for (const result of others) {
+    if (!missing.size) break;
+    checkPrefixes((await result.data()).content, missing);
+  }
+  return missing.size ? pagefind.search("", options) : matches;
 }
