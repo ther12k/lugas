@@ -52,9 +52,15 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       const multiword = dialog.innerText;
       await search('rou');
       await waitFor(() => dialog.querySelector('a[href="/lugas/routing/"]'));
-      return JSON.stringify({ empty, matching, multiword, prefix: dialog.innerText });
+      const prefix = dialog.innerText;
+      const links = {};
+      for (const term of ['appendQuer', 'appendQuery', 'routing & handlers', 'cookies & auth', 'rou,', 'hand.', 'rou, hand.']) {
+        await search(term);
+        links[term] = Array.from(dialog.querySelectorAll('.pagefind-ui__result a'), link => link.getAttribute('href'));
+      }
+      return JSON.stringify({ empty, matching, multiword, prefix, links });
     })()`);
-    const { empty, matching, multiword, prefix } = JSON.parse(result);
+    const { empty, matching, multiword, prefix, links } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
     expect(empty.live).toBe(true);
@@ -62,6 +68,13 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     expect(matching).not.toContain("No results");
     expect(multiword).toContain("No results for qxywuwoewqa guards");
     expect(prefix).toContain("Routing and handlers");
+    expect(links["appendQuer"]).toContain("/lugas/api-reference/");
+    expect(links["appendQuery"]).toContain("/lugas/api-reference/");
+    expect(links["routing & handlers"]).toContain("/lugas/routing/");
+    expect(links["cookies & auth"]).toContain("/lugas/cookies/");
+    expect(links["rou,"]).toContain("/lugas/routing/");
+    expect(links["hand."]).toContain("/lugas/routing/");
+    expect(links["rou, hand."]).toContain("/lugas/routing/");
   } finally {
     server.stop(true);
     await browser?.close();
