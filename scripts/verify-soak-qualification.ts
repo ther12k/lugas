@@ -161,13 +161,16 @@ function isBunVersion(value: unknown): value is string {
  * Bun never emits (`aix`, `s390x`, `ia32`, ...) and unsupported
  * platform/arch combinations are not evidence of a Bun run.
  */
-const RUNTIME_TARGETS: Record<string, ReadonlySet<string>> = {
-  linux: new Set(["x64", "arm64"]),
-  darwin: new Set(["x64", "arm64"]),
-  win32: new Set(["x64", "arm64"]),
-  freebsd: new Set(["x64", "arm64"]),
-  android: new Set(["x64", "arm64"]),
-};
+// A Map, not a plain object: a malformed platform string such as
+// "__proto__" or "constructor" must miss the lookup and fail with a
+// structured verdict, never resolve through inherited properties.
+const RUNTIME_TARGETS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["linux", new Set(["x64", "arm64"])],
+  ["darwin", new Set(["x64", "arm64"])],
+  ["win32", new Set(["x64", "arm64"])],
+  ["freebsd", new Set(["x64", "arm64"])],
+  ["android", new Set(["x64", "arm64"])],
+]);
 
 /** Exact key set, as already required for statuses/attemptsByPath. */
 function hasExactKeys(value: unknown, keys: readonly string[]): boolean {
@@ -261,7 +264,7 @@ function measurementFailures(tier: SoakTier, soak: unknown): string[] {
   // evidence of any Bun run.
   if (!isBunVersion(runtime.bunVersion)
     || typeof runtime.platform !== "string" || typeof runtime.arch !== "string"
-    || !(RUNTIME_TARGETS[runtime.platform]?.has(runtime.arch) ?? false)) {
+    || !(RUNTIME_TARGETS.get(runtime.platform)?.has(runtime.arch) ?? false)) {
     failures.push("runtime-identity-missing");
   }
   // Workload counters must be internally consistent, not just positive:

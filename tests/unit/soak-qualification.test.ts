@@ -665,6 +665,11 @@ describe("soak qualification verifier", () => {
       // Node-style identities Bun never ships, and unsupported
       // platform/arch combinations, fail closed too.
       (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "aix"; },
+      // Inherited-property names must miss the target lookup and
+      // return a structured verdict, never throw.
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "__proto__"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "constructor"; },
+      (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.platform = "toString"; },
       (r: ReturnType<typeof smokeRecord>) => { r.soak.runtime.arch = "s390x"; },
       (r: ReturnType<typeof smokeRecord>) => {
         r.soak.runtime.platform = "darwin";
