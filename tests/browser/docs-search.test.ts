@@ -63,16 +63,27 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
       const prefix = dialog.innerText;
       await search('HEALTH_001');
       const connectorHits = dialog.querySelectorAll('.pagefind-ui__result').length;
+      const numericHits = {};
+      for (const [term, page] of [
+        ['TypeScript 2307', 'getting-started'],
+        ['tsc 18003', 'getting-started'],
+        ['1000 routes', 'client'],
+      ]) {
+        await search(term);
+        numericHits[term] = !!dialog.querySelector('.pagefind-ui__result a[href="/lugas/' + page + '/"]');
+      }
       await search('140');
       const numericMessage = dialog.querySelector('.pagefind-ui__message').innerText;
+      await search('status 140');
+      const statusMessage = dialog.querySelector('.pagefind-ui__message').innerText;
       const native = await import('/lugas/pagefind/pagefind-core.js');
       const guarded = await import('/lugas/pagefind/pagefind.js');
       const version = 'Bun 1.4.0';
       const nativeIds = (await native.search(version)).results.map(hit => hit.id);
       const guardedIds = (await guarded.search(version)).results.map(hit => hit.id);
-      return JSON.stringify({ empty, matching, multiword, prefix, connectorHits, numericMessage, nativeIds, guardedIds });
+      return JSON.stringify({ empty, matching, multiword, prefix, connectorHits, numericHits, numericMessage, statusMessage, nativeIds, guardedIds });
     })()`);
-    const { empty, matching, multiword, prefix, connectorHits, numericMessage, nativeIds, guardedIds } = JSON.parse(result);
+    const { empty, matching, multiword, prefix, connectorHits, numericHits, numericMessage, statusMessage, nativeIds, guardedIds } = JSON.parse(result);
     expect(empty.text).toContain("No results for zzznonexistentquery123");
     expect(empty.hits).toBe(0);
     expect(empty.live).toBe(true);
@@ -82,7 +93,9 @@ test.skipIf(!browserAvailable || !siteBuilt)("docs search reports no matches and
     expect(multiword.hits).toBe(0);
     expect(prefix).toContain("Routing and handlers");
     expect(connectorHits).toBeGreaterThan(0);
+    expect(numericHits).toEqual({ "TypeScript 2307": true, "tsc 18003": true, "1000 routes": true });
     expect(numericMessage).toBe("No results for 140");
+    expect(statusMessage).toBe("No results for status 140");
     expect(nativeIds.length).toBeGreaterThan(0);
     expect(guardedIds).toEqual(nativeIds);
   } finally {

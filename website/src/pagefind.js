@@ -14,12 +14,20 @@ function fold(text) {
 
 function checkPrefixes(content, missing) {
   for (const [segment] of content.matchAll(/[\p{L}\p{N}\p{Pc}]+/gu)) {
-    const boundaries = Array.from(segment.matchAll(/\p{Pc}/gu),
-      connector => connector.index + connector[0].length);
+    const boundaries = Array.from(segment.matchAll(/\p{Pc}|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/gu),
+      boundary => boundary.index + boundary[0].length);
     for (const word of missing) {
       if (segment.startsWith(word) || boundaries.some(offset => segment.startsWith(word, offset))) {
         missing.delete(word);
       }
+    }
+    if (!missing.size) return;
+  }
+  for (const [grouped] of content.matchAll(/\p{Nd}+(?:,\p{Nd}+)+/gu)) {
+    if (!/^\p{Nd}{1,3}(?:,\p{Nd}{3})+$/u.test(grouped)) continue;
+    const segment = grouped.replaceAll(",", "");
+    for (const word of missing) {
+      if (segment.startsWith(word)) missing.delete(word);
     }
     if (!missing.size) return;
   }
