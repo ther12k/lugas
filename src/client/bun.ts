@@ -140,7 +140,7 @@ export function bunFetchSession(options: BunFetchSessionOptions = {}): BunFetchS
   const session = new (nativeCtor())(options);
   const close = () => session.close();
   return Object.freeze({
-    fetch: session.fetch as ClientFetch,
+    fetch: session.fetch,
     close,
     [Symbol.dispose]: close,
   });
