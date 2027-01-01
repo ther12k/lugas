@@ -23,7 +23,26 @@ import { buildRequestInit } from "./request";
 import type { ClientResult } from "./parse-response";
 import { parseResponse } from "./parse-response";
 
-export type ClientFetch = typeof fetch;
+/**
+ * Transport callable accepted by `createClient` / `subscribeSse`.
+ *
+ * Deliberately the call signature only, not `typeof fetch`: when Bun's
+ * types are in the graph (e.g. a shared server contract imported by a
+ * browser client), `typeof fetch` also requires Bun's `preconnect`
+ * property, so an ordinary browser-compatible wrapper
+ * `(input, init) => globalThis.fetch(input, init)` fails to compile
+ * even though the client only ever invokes the transport as a function
+ * (#620). Deriving the parameters/return from `typeof fetch` keeps the
+ * platform's exact input/init/response types — global `fetch` and Bun
+ * session fetch remain assignable — without promising extra properties
+ * an injected wrapper may not have. `LugasClient.fetch` therefore does
+ * not expose `preconnect`; call `fetch.preconnect` on the global fetch
+ * directly if needed.
+ */
+export type ClientFetch = (
+  input: Parameters<typeof fetch>[0],
+  init?: Parameters<typeof fetch>[1],
+) => ReturnType<typeof fetch>;
 
 /** Default headers applied to every request; `undefined` values are skipped. */
 export type ClientDefaultHeaders = Readonly<Record<string, string | undefined>>;
@@ -162,7 +181,7 @@ export function createClient<API = unknown>(config: ClientConfig): LugasClient<A
     throw new Error(`${DIAGNOSTIC_PREFIX} credentials must be "omit", "same-origin", or "include"`);
   }
   const transport: ClientFetch =
-    config.fetch ?? (globalThis.fetch.bind(globalThis) as ClientFetch);
+    config.fetch ?? globalThis.fetch.bind(globalThis);
   const resolveDefaults = (): ClientDefaultHeaders | Promise<ClientDefaultHeaders> => {
     const provider = config.headers;
     if (provider === undefined) return {};
