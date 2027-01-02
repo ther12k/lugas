@@ -125,6 +125,7 @@ export type RouteDescriptor<
     readonly query?: TQuery | undefined;
     readonly headers?: THeaders | undefined;
     readonly body?: TBody | undefined;
+    readonly idleTimeoutSeconds?: number | undefined;
   },
   "RouteDescriptor"
 >;

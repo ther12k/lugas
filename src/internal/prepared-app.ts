@@ -20,6 +20,7 @@
  * to routing/policy ownership, not service contents.
  */
 import { diagnostic, duplicateRoute } from "./diagnostics";
+import { validateIdleTimeoutSeconds } from "./route-validation";
 import { makeFact, descriptorFacts, type RouteFact } from "./route-fact";
 import { classifyRoute } from "./classify-route";
 import { compileAssets, type AssetsConfig } from "./assets";
@@ -44,6 +45,8 @@ import type { WebSocketServeOptions } from "../core/websocket";
 export type SafeServeOptions = {
   port?: number | string;
   hostname?: string;
+  /** Bun's listener-wide idle timeout in seconds; a route may override it per request. */
+  idleTimeout?: number;
   /**
    * Bun development error pages / HMR behavior. Lugas defaults this to
    * `false` in serveApp so supported Bun 1.4 listeners do not inherit a
@@ -237,7 +240,13 @@ export function prepareApp<TServices>(config: {
   const compileLugasHandler = (routeId: string, descriptor: unknown): (request: Request, server?: Bun.Server<unknown>) => Response | Promise<Response> => {
     const budget = (descriptor as { budget?: unknown }).budget;
     if (typeof budget === "number") budgetsCtx.routeBudgets.push(budget);
-    const inner = gateHandler(withErrorPolicy(compileRoute(routeId, descriptor as never, serviceSlots, budgetsCtx).handler, onError, routeId));
+    const gated = gateHandler(withErrorPolicy(compileRoute(routeId, descriptor as never, serviceSlots, budgetsCtx).handler, onError, routeId));
+    const timeout = (descriptor as { idleTimeoutSeconds?: unknown }).idleTimeoutSeconds;
+    validateIdleTimeoutSeconds(timeout);
+    const inner = (request: Request, server?: Bun.Server<unknown>): Response | Promise<Response> => {
+      if (timeout !== undefined && server) server.timeout(request, timeout as number);
+      return gated(request, server);
+    };
     // M9-007 (ADR-0033): etag evaluates before compression (validators are
     // encoding-independent; a 304 never pays the encode cost) — both inside
     // logging/telemetry so those observe final statuses.

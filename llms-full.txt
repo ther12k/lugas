@@ -89,6 +89,8 @@ export const enrich = guard({
 Guards run in declaration order. Later guards cannot silently shadow earlier
 keys with different types (compile-time never).
 
+Route idle policy: `idleTimeoutSeconds` (0–255); 0 disables.
+
 ## Feature surface (one-paragraph index; each has a docs page)
 
 - Cookies: `parseCookies(request)` returns a null-prototype dictionary, even when empty.

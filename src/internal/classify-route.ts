@@ -8,6 +8,7 @@
  * fails closed at startup rather than producing a Bun runtime surprise.
  */
 import type { RouteDescriptor } from "../core/types";
+import { validateIdleTimeoutSeconds } from "./route-validation";
 
 export type RouteEntry =
   | { kind: "lugas-descriptor"; descriptor: RouteDescriptor<never> }
@@ -36,6 +37,7 @@ export function classifyRoute(entry: unknown): RouteEntry {
     typeof record.handler === "function" &&
     Array.isArray(record.before)
   ) {
+    validateIdleTimeoutSeconds(record.idleTimeoutSeconds);
     return { kind: "lugas-descriptor", descriptor: entry as unknown as RouteDescriptor<never> };
   }
   // websocket() descriptors (M9-003, ADR-0028): the required `message`

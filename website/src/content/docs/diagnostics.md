@@ -57,10 +57,11 @@ Client-side codes `LUGAS_CLIENT_001`–`010` are defined in
 | LUGAS_MODULE_004 | defineModule() | 'routes' must be an object keyed by full path | use string paths like "/invoices/:id" |
 | LUGAS_MODULE_005 | defineModule() | duplicate method/path inside one module | each method+path declared once per module |
 | LUGAS_ROUTE_001 | route() | config must be an object | pass route({ handler }) |
-| LUGAS_ROUTE_002 | route() | unknown config key | allowed keys: handler, before, params, query, headers, body, budget, openapi |
+| LUGAS_ROUTE_002 | route() | unknown config key | allowed keys: handler, before, params, query, headers, body, budget, openapi, idleTimeoutSeconds |
 | LUGAS_ROUTE_003 | route() | 'handler' must be a function | handler receives validated context, returns Response |
 | LUGAS_ROUTE_004 | route() | 'before' must be an array | list guards in execution order |
 | LUGAS_ROUTE_005 | route() | 'before' entries must be guard() descriptors | create guards with guard({ name, handler }) |
+| LUGAS_ROUTE_006 | route() | 'idleTimeoutSeconds' must be an integer from 0 through 255 | use an integer number of seconds from 0 through 255; 0 disables the request idle timeout |
 | LUGAS_GUARD_001 | guard() | config must be an object | pass guard({ name, handler }) |
 | LUGAS_GUARD_002 | guard() | unknown config key | allowed keys: name, handler |
 | LUGAS_GUARD_003 | guard() | 'name' must be a non-empty string | guard names appear in manifests; use stable names |

@@ -57,8 +57,27 @@ Params arrive on `ctx.params` as strings (Bun's wire truth). Declaring a `params
 | `body` | Standard Schema | Declares a framework-parsed JSON body; enables the body budget. |
 | `budget` | `number` | Per-route body budget in bytes (requires `body`). |
 | `openapi` | `OpenApiRouteMetadata` | Documentation metadata (`summary`, `tags`, `responses`, …). |
+| `idleTimeoutSeconds` | integer `0`–`255` | Overrides the receiving listener's idle timeout for this request. `0` disables it; omitted leaves the listener default unchanged. Invalid values fail at route creation with `LUGAS_ROUTE_006`. |
 
-Passing a non-object, a missing/invalid `handler`, or malformed `before` entries raises `LUGAS_ROUTE_001` through `LUGAS_ROUTE_005` respectively — all before the server starts.
+Passing a non-object, a missing/invalid `handler`, malformed `before` entries, or an invalid `idleTimeoutSeconds` raises `LUGAS_ROUTE_001` through `LUGAS_ROUTE_006` respectively — all before the server starts.
+
+### Request-local idle timeout
+
+```ts
+import { json, route, sse } from "lugas";
+
+route({
+  idleTimeoutSeconds: 30,
+  handler: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20_000));
+    return json(200, { ready: true });
+  },
+});
+
+route({ idleTimeoutSeconds: 0, handler: () => sse({ start: () => {} }) });
+```
+
+The compiled pipeline applies this policy once at entry through the **receiving listener** (`server.timeout(request, seconds)`), before validation, guards, body reading, or the handler. Thus the same app can be served by multiple listeners without capturing the wrong server, and a slow upload/guard/handler or quiet SSE response is covered. For a no-listener test, call the prepared handler directly (`app.prepared.bunRoutes[path][method](request)`); without a Bun server there is no socket, so this option is inert. A forwarding `fetch()` creates a separate outbound request with its own idle timer; this route setting does not control that timer. With HTTP/2, Bun's idle timeout is connection-level: the most permissive open request determines the connection timeout.
 
 ## Modules
 

@@ -6,6 +6,8 @@ All notable changes to Lugas are documented here. The project is pre-1.0 and the
 
 ### Added
 
+- Added route-local `idleTimeoutSeconds` (0–255), applied by the receiving listener before the compiled request pipeline; documented listener-scoped behavior and forwarding/HTTP/2 caveats.
+
 - Agent-docs freshness gate fixed: `generate-agent-docs.ts --check` now
   read-compares without writing and exits 1 on stale/missing docs.
   `llms.txt`/`llms-full.txt`/README now list brotli opt-in, `routeTree()`,
