@@ -22,6 +22,14 @@ describe("route idleTimeoutSeconds", () => {
     }
   });
 
+  test("rejects malformed idle timeouts in untyped composed descriptors at app construction", () => {
+    for (const value of [-1, 256, 1.5]) {
+      expect(() => defineApp({ routes: {
+        "/bad": { GET: { handler: () => new Response("ok"), before: [], idleTimeoutSeconds: value } },
+      } } as never)).toThrow(expect.objectContaining({ code: "LUGAS_ROUTE_006" }));
+    }
+  });
+
   test("route override beats listener reset on two listeners and sibling resets", async () => {
     const sleepRoute = async (): Promise<Response> => {
       await Bun.sleep(6_500);

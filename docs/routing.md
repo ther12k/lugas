@@ -77,7 +77,7 @@ route({
 route({ idleTimeoutSeconds: 0, handler: () => sse({ start: () => {} }) });
 ```
 
-The compiled pipeline applies this policy once at entry through the **receiving listener** (`server.timeout(request, seconds)`), before validation, guards, body reading, or the handler. Thus the same app can be served by multiple listeners without capturing the wrong server, and a slow upload/guard/handler or quiet SSE response is covered. If dispatching through `app.fetch` or a test harness without a listener, there is no socket and this option is inert. A forwarding `fetch()` creates a separate outbound request with its own idle timer; this route setting does not control that timer. With HTTP/2, Bun's idle timeout is connection-level: the most permissive open request determines the connection timeout.
+The compiled pipeline applies this policy once at entry through the **receiving listener** (`server.timeout(request, seconds)`), before validation, guards, body reading, or the handler. Thus the same app can be served by multiple listeners without capturing the wrong server, and a slow upload/guard/handler or quiet SSE response is covered. For a no-listener test, call the prepared handler directly (`app.prepared.bunRoutes[path][method](request)`); without a Bun server there is no socket, so this option is inert. A forwarding `fetch()` creates a separate outbound request with its own idle timer; this route setting does not control that timer. With HTTP/2, Bun's idle timeout is connection-level: the most permissive open request determines the connection timeout.
 
 ## Modules
 

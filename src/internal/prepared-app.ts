@@ -20,6 +20,7 @@
  * to routing/policy ownership, not service contents.
  */
 import { diagnostic, duplicateRoute } from "./diagnostics";
+import { validateIdleTimeoutSeconds } from "./route-validation";
 import { makeFact, descriptorFacts, type RouteFact } from "./route-fact";
 import { classifyRoute } from "./classify-route";
 import { compileAssets, type AssetsConfig } from "./assets";
@@ -241,6 +242,7 @@ export function prepareApp<TServices>(config: {
     if (typeof budget === "number") budgetsCtx.routeBudgets.push(budget);
     const gated = gateHandler(withErrorPolicy(compileRoute(routeId, descriptor as never, serviceSlots, budgetsCtx).handler, onError, routeId));
     const timeout = (descriptor as { idleTimeoutSeconds?: unknown }).idleTimeoutSeconds;
+    validateIdleTimeoutSeconds(timeout);
     const inner = (request: Request, server?: Bun.Server<unknown>): Response | Promise<Response> => {
       if (timeout !== undefined && server) server.timeout(request, timeout as number);
       return gated(request, server);

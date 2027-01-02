@@ -55,7 +55,7 @@ Passing a non-object, a missing/invalid `handler`, malformed `before` entries, o
 
 ### Request-local idle timeout
 
-The compiled pipeline applies this policy once at entry through the **receiving listener** (`server.timeout(request, seconds)`), before validation, guards, body reading, or the handler. The same app can be served by multiple listeners without capturing the wrong server. A quiet SSE response is covered; use `idleTimeoutSeconds: 0` to disable the request timeout. With `app.fetch` or a test harness without a listener, there is no socket and this option is inert. A forwarding `fetch()` has its own outbound idle timer, unaffected by this route setting. With HTTP/2, Bun's idle timeout is connection-level: the most permissive open request determines the connection timeout.
+The compiled pipeline applies this policy once at entry through the **receiving listener** (`server.timeout(request, seconds)`), before validation, guards, body reading, or the handler. The same app can be served by multiple listeners without capturing the wrong server. A quiet SSE response is covered; use `idleTimeoutSeconds: 0` to disable the request timeout. For a no-listener test, call the prepared handler directly (`app.prepared.bunRoutes[path][method](request)`); without a Bun server there is no socket, so this option is inert. A forwarding `fetch()` has its own outbound idle timer, unaffected by this route setting. With HTTP/2, Bun's idle timeout is connection-level: the most permissive open request determines the connection timeout.
 
 ```ts
 route({ idleTimeoutSeconds: 30, handler: async () => {
