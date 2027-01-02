@@ -50,9 +50,11 @@ export type RouteConfig<
    * Used by `defineApp({ openapi })` when generating API documentation.
    */
   openapi?: OpenApiRouteMetadata;
+  /** Receiving-listener idle timeout for this request, in seconds (0 disables it). */
+  idleTimeoutSeconds?: number;
 };
 
-const ROUTE_KEYS = new Set(["handler", "before", "params", "query", "headers", "body", "budget", "openapi"]);
+const ROUTE_KEYS = new Set(["handler", "before", "params", "query", "headers", "body", "budget", "openapi", "idleTimeoutSeconds"]);
 
 export function route<
   TServices = unknown,
@@ -81,13 +83,19 @@ export function route<
   for (const key of Object.keys(config)) {
     if (!ROUTE_KEYS.has(key)) {
       throw diagnostic("LUGAS_ROUTE_002", `route(): unknown config key '${key}'`, {
-        hint: "allowed keys: handler, before, params, query, headers, body, budget, openapi",
+        hint: `allowed keys: ${[...ROUTE_KEYS].join(", ")}`,
         context: { key },
       });
     }
   }
   if (typeof config.handler !== "function") {
     throw diagnostic("LUGAS_ROUTE_003", "route(): 'handler' must be a function", { hint: "handler receives the validated context and returns a Response" });
+  }
+  if (config.idleTimeoutSeconds !== undefined && (typeof config.idleTimeoutSeconds !== "number" || !Number.isInteger(config.idleTimeoutSeconds) || config.idleTimeoutSeconds < 0 || config.idleTimeoutSeconds > 255)) {
+    throw diagnostic("LUGAS_ROUTE_006", "route(): 'idleTimeoutSeconds' must be an integer from 0 through 255", {
+      hint: "use an integer number of seconds from 0 through 255; 0 disables the request idle timeout",
+      context: { key: "idleTimeoutSeconds" },
+    });
   }
   if (config.budget !== undefined && (typeof config.budget !== "number" || !Number.isSafeInteger(config.budget) || config.budget <= 0)) {
     throw diagnostic("LUGAS_BODY_001", "route(): 'budget' must be a positive integer number of bytes", {
@@ -120,6 +128,7 @@ export function route<
       body: config.body,
       budget: config.budget,
       openapi: config.openapi,
+      idleTimeoutSeconds: config.idleTimeoutSeconds,
     }),
     "RouteDescriptor",
   );

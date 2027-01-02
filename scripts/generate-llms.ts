@@ -116,6 +116,8 @@ const app = defineApp({
 export default app;
 \`\`\`
 
+Route idle policy: \`route({ idleTimeoutSeconds: 0..255, handler })\` applies via the receiving listener; 0 disables it.
+
 ## Canonical client API
 
 \`\`\`ts

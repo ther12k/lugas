@@ -20,7 +20,7 @@ export type DiagnosticCode =
   | "LUGAS_APP_001" | "LUGAS_APP_002" | "LUGAS_APP_003" | "LUGAS_APP_004" | "LUGAS_APP_005" | "LUGAS_APP_006"
   | "LUGAS_ASSET_001" | "LUGAS_ASSET_002" | "LUGAS_ASSET_003" | "LUGAS_ASSET_004"
   | "LUGAS_MODULE_001" | "LUGAS_MODULE_002" | "LUGAS_MODULE_003" | "LUGAS_MODULE_004" | "LUGAS_MODULE_005"
-  | "LUGAS_ROUTE_001" | "LUGAS_ROUTE_002" | "LUGAS_ROUTE_003" | "LUGAS_ROUTE_004" | "LUGAS_ROUTE_005"
+  | "LUGAS_ROUTE_001" | "LUGAS_ROUTE_002" | "LUGAS_ROUTE_003" | "LUGAS_ROUTE_004" | "LUGAS_ROUTE_005" | "LUGAS_ROUTE_006"
   | "LUGAS_GUARD_001" | "LUGAS_GUARD_002" | "LUGAS_GUARD_003" | "LUGAS_GUARD_004"
   | "LUGAS_GUARD_005" | "LUGAS_GUARD_006" | "LUGAS_GUARD_007"
   | "LUGAS_ROUTES_001" | "LUGAS_ROUTES_002" | "LUGAS_ROUTES_003" | "LUGAS_ROUTES_004"
@@ -131,6 +131,7 @@ export const DIAGNOSTIC_CATALOG: ReadonlyArray<CatalogEntry> = [
   { code: "LUGAS_ROUTE_003", thrownBy: "route()", meaning: "'handler' must be a function", hint: "handler receives the validated context and returns a Response" },
   { code: "LUGAS_ROUTE_004", thrownBy: "route()", meaning: "'before' must be an array", hint: "list guards in execution order: before: [authGuard]" },
   { code: "LUGAS_ROUTE_005", thrownBy: "route()", meaning: "'before' entries must be guard() descriptors", hint: "create guards with guard({ name, handler })" },
+  { code: "LUGAS_ROUTE_006", thrownBy: "route()", meaning: "'idleTimeoutSeconds' must be an integer from 0 through 255", hint: "use an integer number of seconds from 0 through 255; 0 disables the request idle timeout" },
   { code: "LUGAS_GUARD_001", thrownBy: "guard()", meaning: "config must be an object", hint: "pass guard({ name, handler })" },
   { code: "LUGAS_GUARD_002", thrownBy: "guard()", meaning: "unknown config key", hint: "allowed keys: name, handler" },
   { code: "LUGAS_GUARD_003", thrownBy: "guard()", meaning: "'name' must be a non-empty string", hint: "guard names appear in manifests; use stable names" },
